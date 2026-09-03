@@ -43,6 +43,12 @@ tickets (priced at ~1% of item value each). A random ticket wins the item.
 - KYC + age verification — likely required given chance-to-win-for-payment mechanics
 - Reward-based raffles are regulated as gambling/lottery in many jurisdictions; confirm
   licensing requirements per target market before launch
+- Iran-related payments carry sanctions exposure: US/EU sanctions restrict many international
+  processors, crypto exchanges, and hosting/infra providers from serving Iranian users or IRR
+  transactions — get legal counsel on sanctions and AML exposure before integrating IRR or
+  crypto rails tied to Iran
+- Crypto payments add AML/KYC and volatility considerations (price swings between deposit and
+  ticket purchase, on-chain transaction monitoring)
 
 ## Open Questions / Next Steps
 - [ ] Target platform: native iOS/Android vs. mobile web/PWA
