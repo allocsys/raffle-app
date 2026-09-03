@@ -14,14 +14,14 @@ Each screen gets mocked up, revised until approved, then marked done below.
 
 1. [x] **Marketplace feed** — browse items, see photo, price/ticket, odds, countdown/progress at a glance (approved)
 2. [x] **Item detail** — full photos/description, ticket purchase flow, odds transparency, watchlist toggle (approved)
-3. [ ] **Draw / winner animation** — the live draw moment (spinning/reveal), winner announcement
+3. [x] **Draw / winner animation** — the live draw moment (spinning/reveal), winner announcement (approved; reveal state designed, live spin/countdown state still TBD when built since motion can't be mocked statically)
 4. [ ] **Wallet / top-up** — balance, crypto + IRR top-up flows, transaction history
 5. [ ] **Referral screen** — referral link, tiered reward status, referred users' activity
 6. [ ] **Winner wall** — past winners feed, social proof
 7. [ ] **Bot `/start` message** — intro + Terms & Conditions + "I Agree" + launch Mini App button
 
 ## Status
-Screens 1-2 approved. Moving to screen 3 (Draw / winner animation).
+Screens 1-3 approved. Moving to screen 4 (Wallet / top-up).
 
 ## Approved Patterns (from Marketplace feed, screen 1)
 - Card layout: photo placeholder on top, info block below, 12px radius, hairline border
@@ -40,6 +40,14 @@ Screens 1-2 approved. Moving to screen 3 (Draw / winner animation).
 - Primary CTA: full-width accent button, verb + live total ("Buy 5 tickets · $5.00")
 - Secondary actions (watchlist) as a quiet text+icon link below the CTA, not another button
 - Time-left as a small accent badge overlaid on the photo (top right)
+
+### Draw / winner, screen 3
+- Result card centered, icon-in-circle (bg-success tint) as the focal point instead of photo
+- Winner identity as the largest text after the icon, item context as a smaller line above it
+- Facts (winning ticket, total tickets, draw seed) as a label/value list inside a nested --surface-1
+  block, draw seed in monospace to read as verifiable data not decoration
+- "Verify this draw" as a quiet ghost button, not competing with the primary CTA
+- Primary CTA ("Back to feed") stays full-width accent button per established pattern
 
 ## Process
 - Design one screen at a time in-conversation (via visual mockup)
