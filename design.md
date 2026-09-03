@@ -16,12 +16,12 @@ Each screen gets mocked up, revised until approved, then marked done below.
 2. [x] **Item detail** — full photos/description, ticket purchase flow, odds transparency, watchlist toggle (approved)
 3. [x] **Draw / winner animation** — the live draw moment (spinning/reveal), winner announcement (approved; reveal state designed, live spin/countdown state still TBD when built since motion can't be mocked statically)
 4. [x] **Wallet / top-up** — balance, crypto + IRR top-up flows, transaction history (approved)
-5. [ ] **Referral screen** — referral link, tiered reward status, referred users' activity
+5. [x] **Referral screen** — referral link, tiered reward status, referred users' activity (approved)
 6. [ ] **Winner wall** — past winners feed, social proof
 7. [ ] **Bot `/start` message** — intro + Terms & Conditions + "I Agree" + launch Mini App button
 
 ## Status
-Screens 1-4 approved. Moving to screen 5 (Referral screen).
+Screens 1-5 approved. Moving to screen 6 (Winner wall).
 
 ## Approved Patterns (from Marketplace feed, screen 1)
 - Card layout: photo placeholder on top, info block below, 12px radius, hairline border
@@ -57,6 +57,19 @@ Screens 1-4 approved. Moving to screen 5 (Referral screen).
 - Transaction history as a bordered row list (list pattern), not cards — dense financial data
   reads better as rows; amount color-coded (text-success for credits, text-primary for spend)
 - Section labels ("Top-up method", "Transaction history") as 13px text-secondary, no card wrapper
+
+### Referral screen, screen 5
+- Referral link card: monospace link text in text-accent, centered, share CTA below
+- Quick stats (referred / earned) as two side-by-side mini metric cards, matching item-detail
+  stat pair pattern
+- Tier progress bar is SEGMENTED, not single-fill: solid fill-accent segment = referrals who
+  verified KYC or topped up wallet (the ones that count toward the tier), lighter bg-accent
+  segment = referrals who only started the bot but haven't converted yet
+- Segmented bar always paired with a small dot-legend below (solid dot + label + count, tint dot
+  + label + count) so the two segments are unambiguous, and helper copy specifies the tier target
+  counts verified referrals only
+- Referred users list: avatar-initial circles (bg-accent tint) + handle + activity note, same row-
+  list pattern as wallet transaction history
 
 ## Process
 - Design one screen at a time in-conversation (via visual mockup)
