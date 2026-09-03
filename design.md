@@ -17,11 +17,11 @@ Each screen gets mocked up, revised until approved, then marked done below.
 3. [x] **Draw / winner animation** — the live draw moment (spinning/reveal), winner announcement (approved; reveal state designed, live spin/countdown state still TBD when built since motion can't be mocked statically)
 4. [x] **Wallet / top-up** — balance, crypto + IRR top-up flows, transaction history (approved)
 5. [x] **Referral screen** — referral link, tiered reward status, referred users' activity (approved)
-6. [ ] **Winner wall** — past winners feed, social proof
+6. [x] **Winner wall** — past winners feed, social proof (approved)
 7. [ ] **Bot `/start` message** — intro + Terms & Conditions + "I Agree" + launch Mini App button
 
 ## Status
-Screens 1-5 approved. Moving to screen 6 (Winner wall).
+Screens 1-6 approved. Moving to screen 7 (Bot /start message).
 
 ## Approved Patterns (from Marketplace feed, screen 1)
 - Card layout: photo placeholder on top, info block below, 12px radius, hairline border
@@ -70,6 +70,13 @@ Screens 1-5 approved. Moving to screen 6 (Winner wall).
   counts verified referrals only
 - Referred users list: avatar-initial circles (bg-accent tint) + handle + activity note, same row-
   list pattern as wallet transaction history
+
+### Winner wall, screen 6
+- Compact horizontal rows, not the full item-card pattern — this screen prioritizes scanability
+  and volume over detail
+- Row layout: small square thumbnail (40px, 8px radius) + item name/winner on the left, timestamp
+  + odds right-aligned on the right
+- No progress bars or CTAs here — purely a trust/social-proof feed, kept deliberately quiet
 
 ## Process
 - Design one screen at a time in-conversation (via visual mockup)
