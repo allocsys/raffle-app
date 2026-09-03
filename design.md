@@ -15,13 +15,13 @@ Each screen gets mocked up, revised until approved, then marked done below.
 1. [x] **Marketplace feed** — browse items, see photo, price/ticket, odds, countdown/progress at a glance (approved)
 2. [x] **Item detail** — full photos/description, ticket purchase flow, odds transparency, watchlist toggle (approved)
 3. [x] **Draw / winner animation** — the live draw moment (spinning/reveal), winner announcement (approved; reveal state designed, live spin/countdown state still TBD when built since motion can't be mocked statically)
-4. [ ] **Wallet / top-up** — balance, crypto + IRR top-up flows, transaction history
+4. [x] **Wallet / top-up** — balance, crypto + IRR top-up flows, transaction history (approved)
 5. [ ] **Referral screen** — referral link, tiered reward status, referred users' activity
 6. [ ] **Winner wall** — past winners feed, social proof
 7. [ ] **Bot `/start` message** — intro + Terms & Conditions + "I Agree" + launch Mini App button
 
 ## Status
-Screens 1-3 approved. Moving to screen 4 (Wallet / top-up).
+Screens 1-4 approved. Moving to screen 5 (Referral screen).
 
 ## Approved Patterns (from Marketplace feed, screen 1)
 - Card layout: photo placeholder on top, info block below, 12px radius, hairline border
@@ -48,6 +48,15 @@ Screens 1-3 approved. Moving to screen 4 (Wallet / top-up).
   block, draw seed in monospace to read as verifiable data not decoration
 - "Verify this draw" as a quiet ghost button, not competing with the primary CTA
 - Primary CTA ("Back to feed") stays full-width accent button per established pattern
+
+### Wallet / top-up, screen 4
+- Balance as a hero card: large centered number, small label above, top-up CTA as a compact
+  (not full-width) accent button directly beneath it
+- Payment methods as expandable list rows: icon, title + description, chevron affordance
+  (rotated chevron-down used for "expand sideways", consistent icon language)
+- Transaction history as a bordered row list (list pattern), not cards — dense financial data
+  reads better as rows; amount color-coded (text-success for credits, text-primary for spend)
+- Section labels ("Top-up method", "Transaction history") as 13px text-secondary, no card wrapper
 
 ## Process
 - Design one screen at a time in-conversation (via visual mockup)
