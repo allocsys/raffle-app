@@ -13,7 +13,7 @@ Each screen gets mocked up, revised until approved, then marked done below.
 ## Screens to Design
 
 1. [x] **Marketplace feed** — browse items, see photo, price/ticket, odds, countdown/progress at a glance (approved)
-2. [ ] **Item detail** — full photos/description, ticket purchase flow, odds transparency, watchlist toggle
+2. [x] **Item detail** — full photos/description, ticket purchase flow, odds transparency, watchlist toggle (approved)
 3. [ ] **Draw / winner animation** — the live draw moment (spinning/reveal), winner announcement
 4. [ ] **Wallet / top-up** — balance, crypto + IRR top-up flows, transaction history
 5. [ ] **Referral screen** — referral link, tiered reward status, referred users' activity
@@ -21,7 +21,7 @@ Each screen gets mocked up, revised until approved, then marked done below.
 7. [ ] **Bot `/start` message** — intro + Terms & Conditions + "I Agree" + launch Mini App button
 
 ## Status
-Screen 1 (Marketplace feed) approved. Moving to screen 2 (Item detail).
+Screens 1-2 approved. Moving to screen 3 (Draw / winner animation).
 
 ## Approved Patterns (from Marketplace feed, screen 1)
 - Card layout: photo placeholder on top, info block below, 12px radius, hairline border
@@ -32,6 +32,14 @@ Screen 1 (Marketplace feed) approved. Moving to screen 2 (Item detail).
   inactive = text-muted
 - Icons: Tabler outline set throughout
 - Keep this pattern (card structure, info hierarchy, tab bar) consistent across all screens
+
+### Item detail, screen 2
+- Stat pairs (item value / per ticket) as two side-by-side mini-cards, --surface-1 bg, 12px label
+  above 15px/500 value
+- Ticket quantity stepper: minus/plus icon buttons flanking a centered count
+- Primary CTA: full-width accent button, verb + live total ("Buy 5 tickets · $5.00")
+- Secondary actions (watchlist) as a quiet text+icon link below the CTA, not another button
+- Time-left as a small accent badge overlaid on the photo (top right)
 
 ## Process
 - Design one screen at a time in-conversation (via visual mockup)
