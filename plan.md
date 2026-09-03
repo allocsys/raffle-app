@@ -14,9 +14,11 @@ Telegram Bot + Telegram Mini App (WebApp), identifying users by their Telegram u
 
 ## Platform: Telegram
 
-- **Primary client:** Telegram Bot (for notifications, commands, referral link generation) paired
-  with a Telegram Mini App / WebApp (for browsing listings, buying tickets, watching the draw
-  animation, wallet UI) launched from the bot.
+- **Primary client:** Telegram Bot is intentionally thin — it only handles `/start` (a short intro
+  message + Terms & Conditions, e.g. with an inline "I Agree" button) and outbound notifications.
+  No other bot commands. All actual functionality (browsing listings, buying tickets, referral link
+  generation, wallet UI, watchlist, draw animation) lives in the Telegram Mini App / WebApp,
+  launched from the bot's `/start` response.
 - **Identity:** users are identified by their Telegram user ID (from `Telegram.WebApp.initDataUnsafe.user.id`
   in the Mini App, or `message.from.id` in the bot). No separate signup/login flow needed — Telegram
   auth via `initData` validation (HMAC check against the bot token) replaces passwords.
@@ -30,8 +32,9 @@ Telegram Bot + Telegram Mini App (WebApp), identifying users by their Telegram u
 
 - Every user gets a unique referral link in the form `https://t.me/<bot_username>?start=ref_<user_id>`
   (or a short encoded referral code instead of raw user ID, to avoid exposing IDs directly).
-- Bot generates and sends this link on request (e.g. `/invite` command or a "Get my referral link"
-  button in the Mini App); link is also shareable directly via Telegram's native share sheet.
+- Referral link is generated and surfaced entirely from the Mini App (e.g. a "Get my referral link"
+  button/screen) — not via a bot command; link is also shareable directly via Telegram's native
+  share sheet.
 - When a new user opens the bot via a referral link, the `start` payload is read from the
   `/start ref_<code>` command and attributed to the referring user before any other onboarding step.
 - Tiered rewards scale with referred users' activity (not a flat one-time bonus) — track referred
@@ -54,8 +57,8 @@ Telegram Bot + Telegram Mini App (WebApp), identifying users by their Telegram u
 - Tiered referral system via Telegram deep links (see above): unique referral links per user,
   rewards that scale with referred activity (not flat)
 - First-charge bonus: extra credit/tickets on a user's first payment
-- Push notifications via Telegram Bot messages: ticket sold, draw starting soon, draw results,
-  "you won" — native to the platform, no separate push infra needed
+- Push notifications via Telegram Bot messages (outbound only, no commands involved): ticket sold,
+  draw starting soon, draw results, "you won" — native to the platform, no separate push infra needed
 - Social share cards: auto-generated image when someone buys a ticket or wins, shareable directly
   through Telegram's forward/share sheet
 
@@ -90,8 +93,9 @@ Telegram Bot + Telegram Mini App (WebApp), identifying users by their Telegram u
   reviewed before launch
 
 ## Open Questions / Next Steps
-- [ ] Bot framework/hosting choice (e.g. Node.js + Telegraf/grammY, or Python + aiogram) and
-      webhook infra
+- [ ] Bot framework/hosting choice — scope is now minimal (webhook handler for `/start` +
+      outbound notification sending only, no command routing needed), e.g. Node.js + Telegraf/grammY,
+      or Python + aiogram
 - [ ] Mini App hosting and `initData` validation implementation details
 - [ ] Payment processor and payout/escrow model for item value + fees
 - [ ] Legal review of raffle/lottery regulations per launch market, and Telegram platform policy fit
