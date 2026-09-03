@@ -18,10 +18,12 @@ Each screen gets mocked up, revised until approved, then marked done below.
 4. [x] **Wallet / top-up** — balance, crypto + IRR top-up flows, transaction history (approved)
 5. [x] **Referral screen** — referral link, tiered reward status, referred users' activity (approved)
 6. [x] **Winner wall** — past winners feed, social proof (approved)
-7. [ ] **Bot `/start` message** — intro + Terms & Conditions + "I Agree" + launch Mini App button
+7. [x] **Bot `/start` message** — intro + Terms & Conditions + "I Agree" + launch Mini App button (approved)
 
 ## Status
-Screens 1-6 approved. Moving to screen 7 (Bot /start message).
+All 7 screens approved. UI/UX design pass for v1 is complete. Next: use this file as the source
+of truth when scaffolding the actual frontend, so implementation doesn't drift from what was
+approved here.
 
 ## Approved Patterns (from Marketplace feed, screen 1)
 - Card layout: photo placeholder on top, info block below, 12px radius, hairline border
@@ -77,6 +79,17 @@ Screens 1-6 approved. Moving to screen 7 (Bot /start message).
 - Row layout: small square thumbnail (40px, 8px radius) + item name/winner on the left, timestamp
   + odds right-aligned on the right
 - No progress bars or CTAs here — purely a trust/social-proof feed, kept deliberately quiet
+
+### Bot /start message, screen 7
+- Rendered as a native Telegram chat bubble (rounded, bottom-left corner squared to 4px, avatar
+  circle to the left) — not a Mini-App-style card, since this literally is a Telegram message
+- Copy: one short welcome line, one line covering the fairness claim + inline T&C link, no wall
+  of legal text in the bubble itself
+- Actions live below the bubble, indented to align with it: primary full-width accent button
+  ("I agree, open app") launches the Mini App; secondary quiet text button ("Read terms first")
+  for anyone who wants to review before agreeing
+- This is the only screen that departs from the --surface-1/--surface-2 card system, since it's
+  chat UI, not app UI — intentional exception, don't carry chat-bubble styling into app screens
 
 ## Process
 - Design one screen at a time in-conversation (via visual mockup)
