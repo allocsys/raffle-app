@@ -12,7 +12,7 @@ Each screen gets mocked up, revised until approved, then marked done below.
 
 ## Screens to Design
 
-1. [ ] **Marketplace feed** — browse items, see photo, price/ticket, odds, countdown/progress at a glance
+1. [x] **Marketplace feed** — browse items, see photo, price/ticket, odds, countdown/progress at a glance (approved)
 2. [ ] **Item detail** — full photos/description, ticket purchase flow, odds transparency, watchlist toggle
 3. [ ] **Draw / winner animation** — the live draw moment (spinning/reveal), winner announcement
 4. [ ] **Wallet / top-up** — balance, crypto + IRR top-up flows, transaction history
@@ -21,7 +21,17 @@ Each screen gets mocked up, revised until approved, then marked done below.
 7. [ ] **Bot `/start` message** — intro + Terms & Conditions + "I Agree" + launch Mini App button
 
 ## Status
-Not started — kicking off with screen 1 (Marketplace feed).
+Screen 1 (Marketplace feed) approved. Moving to screen 2 (Item detail).
+
+## Approved Patterns (from Marketplace feed, screen 1)
+- Card layout: photo placeholder on top, info block below, 12px radius, hairline border
+- Info hierarchy per item: title + time-left on top row, price/ticket + odds as one secondary line,
+  progress bar (tickets sold) directly below, tickets-sold count + watchlist heart on bottom row
+- Progress bars: 6px height, accent fill, track in --surface-1
+- Bottom tab bar: Feed / Watchlist / Wallet / Profile, icon + 11px label, active = text-primary,
+  inactive = text-muted
+- Icons: Tabler outline set throughout
+- Keep this pattern (card structure, info hierarchy, tab bar) consistent across all screens
 
 ## Process
 - Design one screen at a time in-conversation (via visual mockup)
