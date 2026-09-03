@@ -1,43 +1,74 @@
 # Raffle App — Product Plan
 
-Mobile-friendly app where users list items with photos/descriptions, and others buy chance-based
-tickets (priced at ~1% of item value each). A random ticket wins the item.
+Telegram-first app where users list items with photos/descriptions, and others buy chance-based
+tickets (priced at ~1% of item value each). A random ticket wins the item. Primary surface is a
+Telegram Bot + Telegram Mini App (WebApp), identifying users by their Telegram user ID.
 
 ## Core Pitch
 - List an item: photos + description
 - Buy tickets: ~1% of item value per ticket, multiple tickets = better odds
 - Random draw: one ticket number wins the item
-- Referral system with bonuses
+- Referral system with bonuses, using per-user Telegram deep links
 - First-charge bonus (reward for a user's first payment)
-- Animated, mobile-first frontend
+- Animated, mobile-first frontend (Telegram Mini App / WebApp)
+
+## Platform: Telegram
+
+- **Primary client:** Telegram Bot (for notifications, commands, referral link generation) paired
+  with a Telegram Mini App / WebApp (for browsing listings, buying tickets, watching the draw
+  animation, wallet UI) launched from the bot.
+- **Identity:** users are identified by their Telegram user ID (from `Telegram.WebApp.initDataUnsafe.user.id`
+  in the Mini App, or `message.from.id` in the bot). No separate signup/login flow needed — Telegram
+  auth via `initData` validation (HMAC check against the bot token) replaces passwords.
+- **User record:** store Telegram user ID as the primary key, plus username, first/last name, and
+  language code (all available from Telegram) to prefill profile data.
+- **Backend:** Telegram Bot API (webhook-based) for bot commands/notifications; Mini App served over
+  HTTPS and opened via `WebApp` button; a regular backend API behind both for listings, tickets,
+  wallet, and draws.
+
+## Referral System (Telegram deep links)
+
+- Every user gets a unique referral link in the form `https://t.me/<bot_username>?start=ref_<user_id>`
+  (or a short encoded referral code instead of raw user ID, to avoid exposing IDs directly).
+- Bot generates and sends this link on request (e.g. `/invite` command or a "Get my referral link"
+  button in the Mini App); link is also shareable directly via Telegram's native share sheet.
+- When a new user opens the bot via a referral link, the `start` payload is read from the
+  `/start ref_<code>` command and attributed to the referring user before any other onboarding step.
+- Tiered rewards scale with referred users' activity (not a flat one-time bonus) — track referred
+  user IDs per referrer and their lifetime ticket spend to compute payouts.
+- Abuse prevention: one referral attribution per new Telegram user ID (can't self-refer with the
+  same account), rate limits on referral link generation, and monitoring for clusters of low-activity
+  referred accounts (bot farm pattern).
 
 ## Additional Features
 
 ### Trust & Fairness
-- Live draw animation (spinning wheel / number reveal) for a visible, verifiable draw moment
+- Live draw animation (spinning wheel / number reveal) inside the Mini App for a visible, verifiable
+  draw moment
 - Odds transparency: show total tickets sold and win probability per ticket clearly on each listing
 - Winner wall / past winners feed to build credibility for new users
 - Auto-refund or reroll if an item doesn't sell enough tickets by its deadline
+- Draw result also posted to the bot chat / a public Telegram channel for extra visibility
 
 ### Growth & Retention
-- Tiered referral system: unique referral links, rewards that scale with referred activity (not flat)
+- Tiered referral system via Telegram deep links (see above): unique referral links per user,
+  rewards that scale with referred activity (not flat)
 - First-charge bonus: extra credit/tickets on a user's first payment
-- Instagram post/story engagement bonus: user posts/shares a story (e.g. tagging the app or a
-  listing) and submits proof (screenshot or story link) to claim a free ticket — which item(s) the
-  free ticket applies to still TBD
-  - Needs a verification method (manual review, screenshot upload, or Instagram API story-mention
-    check) and fraud/abuse prevention (rate limits, one claim per post, duplicate-image detection)
-- Push notifications: ticket sold, draw starting soon, draw results, "you won"
-- Social share cards: auto-generated image when someone buys a ticket or wins, for sharing
+- Push notifications via Telegram Bot messages: ticket sold, draw starting soon, draw results,
+  "you won" — native to the platform, no separate push infra needed
+- Social share cards: auto-generated image when someone buys a ticket or wins, shareable directly
+  through Telegram's forward/share sheet
 
 ### Core UX
-- Live countdown + progress bar per item (tickets sold vs. total available) to drive urgency
+- Live countdown + progress bar per item (tickets sold vs. total available) to drive urgency,
+  shown in the Mini App
 - Save/watchlist for items a user is interested in
-- Wallet/credits system to hold bonuses, refunds, and referral payouts
+- Wallet/credits system to hold bonuses, refunds, and referral payouts, tied to Telegram user ID
 
 ### Payments — Wallet Top-Up
 - Crypto top-up: accept major coins/stablecoins (e.g. USDT) via a crypto payment processor or
-  direct wallet address + on-chain confirmation
+  direct wallet address + on-chain confirmation; consider Telegram's native TON/Stars integration
+  as an additional in-platform option
 - Iranian Rial (IRR) top-up: integrate a local Iranian payment gateway (e.g. ZarinPal, IDPay,
   ZibPay) since major international processors (Stripe, PayPal, etc.) generally don't support Iran
 - Wallet stores balance in a normalized unit (credits) with clear conversion rates shown for both
@@ -45,7 +76,8 @@ tickets (priced at ~1% of item value each). A random ticket wins the item.
 - Transaction history and receipts per top-up method for support/dispute handling
 
 ### Compliance (flag before launch)
-- KYC + age verification — likely required given chance-to-win-for-payment mechanics
+- KYC + age verification — likely required given chance-to-win-for-payment mechanics; Telegram
+  identity alone is not sufficient KYC
 - Reward-based raffles are regulated as gambling/lottery in many jurisdictions; confirm
   licensing requirements per target market before launch
 - Iran-related payments carry sanctions exposure: US/EU sanctions restrict many international
@@ -54,11 +86,16 @@ tickets (priced at ~1% of item value each). A random ticket wins the item.
   crypto rails tied to Iran
 - Crypto payments add AML/KYC and volatility considerations (price swings between deposit and
   ticket purchase, on-chain transaction monitoring)
+- Telegram Bot API / Mini App platform policies (e.g. around gambling-adjacent content) should be
+  reviewed before launch
 
 ## Open Questions / Next Steps
-- [ ] Target platform: native iOS/Android vs. mobile web/PWA
+- [ ] Bot framework/hosting choice (e.g. Node.js + Telegraf/grammY, or Python + aiogram) and
+      webhook infra
+- [ ] Mini App hosting and `initData` validation implementation details
 - [ ] Payment processor and payout/escrow model for item value + fees
-- [ ] Legal review of raffle/lottery regulations per launch market
+- [ ] Legal review of raffle/lottery regulations per launch market, and Telegram platform policy fit
 - [ ] Draw randomness: verifiable/provably-fair mechanism (e.g. commit-reveal, on-chain VRF, or
       trusted third-party RNG)
-- [ ] Referral reward structure and abuse prevention (fraud detection for fake referrals)
+- [ ] Referral code format: raw Telegram user ID vs. short encoded/obfuscated code in the deep link
+- [ ] Referral abuse prevention details (fraud detection for fake/bot-farm referrals)
