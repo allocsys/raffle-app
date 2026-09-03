@@ -22,6 +22,11 @@ tickets (priced at ~1% of item value each). A random ticket wins the item.
 ### Growth & Retention
 - Tiered referral system: unique referral links, rewards that scale with referred activity (not flat)
 - First-charge bonus: extra credit/tickets on a user's first payment
+- Instagram post/story engagement bonus: user posts/shares a story (e.g. tagging the app or a
+  listing) and submits proof (screenshot or story link) to claim a free ticket — which item(s) the
+  free ticket applies to still TBD
+  - Needs a verification method (manual review, screenshot upload, or Instagram API story-mention
+    check) and fraud/abuse prevention (rate limits, one claim per post, duplicate-image detection)
 - Push notifications: ticket sold, draw starting soon, draw results, "you won"
 - Social share cards: auto-generated image when someone buys a ticket or wins, for sharing
 
