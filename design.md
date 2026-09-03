@@ -21,9 +21,27 @@ Each screen gets mocked up, revised until approved, then marked done below.
 7. [x] **Bot `/start` message** — intro + Terms & Conditions + "I Agree" + launch Mini App button (approved)
 
 ## Status
-All 7 screens approved. UI/UX design pass for v1 is complete. Next: use this file as the source
-of truth when scaffolding the actual frontend, so implementation doesn't drift from what was
-approved here.
+Batch 1 (7 screens) approved. Reviewed against plan.md and found gaps — batch 2 below.
+Moving to screen 8 (Watchlist).
+
+## Screens to Design — Batch 2 (gaps found vs. plan.md)
+
+8. [ ] **Watchlist** — saved items list, referenced as a bottom-tab destination in screen 1 but
+       never actually designed
+9. [ ] **Top-up detail / confirm flow** — what happens after tapping USDT or IRR in the wallet
+       screen (deposit address/QR for crypto, or gateway redirect + amount entry for IRR)
+10. [ ] **KYC / age verification flow** — flagged as a compliance requirement in plan.md; also the
+       thing that gates the "verified" segment in the referral tier progress bar, so it's a real
+       functional gap, not just nice-to-have
+11. [ ] **First-charge bonus moment** — no screen/state currently shows this bonus being granted
+       to a new user on their first payment
+12. [ ] **Auto-refund / reroll outcome** — no state exists for "this item didn't sell enough
+       tickets by its deadline"
+13. [ ] **Social share card** — the auto-generated shareable image for a ticket purchase or a win,
+       shared via Telegram's forward/share sheet
+
+Note: licensing/legal review, sanctions/AML posture, and draw-result-to-channel posting from
+plan.md are backend/legal/ops concerns, not UI — intentionally out of scope for this file.
 
 ## Approved Patterns (from Marketplace feed, screen 1)
 - Card layout: photo placeholder on top, info block below, 12px radius, hairline border
