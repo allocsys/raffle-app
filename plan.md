@@ -30,6 +30,15 @@ tickets (priced at ~1% of item value each). A random ticket wins the item.
 - Save/watchlist for items a user is interested in
 - Wallet/credits system to hold bonuses, refunds, and referral payouts
 
+### Payments — Wallet Top-Up
+- Crypto top-up: accept major coins/stablecoins (e.g. USDT) via a crypto payment processor or
+  direct wallet address + on-chain confirmation
+- Iranian Rial (IRR) top-up: integrate a local Iranian payment gateway (e.g. ZarinPal, IDPay,
+  ZibPay) since major international processors (Stripe, PayPal, etc.) generally don't support Iran
+- Wallet stores balance in a normalized unit (credits) with clear conversion rates shown for both
+  crypto and IRR deposits
+- Transaction history and receipts per top-up method for support/dispute handling
+
 ### Compliance (flag before launch)
 - KYC + age verification — likely required given chance-to-win-for-payment mechanics
 - Reward-based raffles are regulated as gambling/lottery in many jurisdictions; confirm
