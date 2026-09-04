@@ -50,7 +50,10 @@ Telegram Bot + Telegram Mini App (WebApp), identifying users by their Telegram u
   draw moment
 - Odds transparency: show total tickets sold and win probability per ticket clearly on each listing
 - Winner wall / past winners feed to build credibility for new users
-- Auto-refund or reroll if an item doesn't sell enough tickets by its deadline
+- Auto-refund or reroll if an item doesn't sell enough tickets by its deadline, decided by a
+  threshold on percent of tickets sold: if tickets sold reach 80% or more of the item's total,
+  the draw proceeds anyway among the tickets already sold (reroll, odds improve for existing
+  ticket-holders); below 80%, all tickets for that item are refunded in full to buyers' wallets
 - Draw result also posted to the bot chat / a public Telegram channel for extra visibility
 
 ### Growth & Retention
