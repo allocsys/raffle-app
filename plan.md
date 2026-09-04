@@ -110,6 +110,10 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
 - **Per-item configurable fields:** ticket price (default $1, overridable), margin % (default 15%),
   ticket count (derived from margin by default, but overridable directly), reroll threshold (always
   computed fluidly from margin — not directly editable, to preserve the payout-safety guarantee).
+- **Platform-wide setting:** USD → toman exchange rate, manually set/updated by an admin rather than
+  pulled from a live FX feed — IRR/USD is volatile and distorted by sanctions (official vs. market
+  rate can diverge significantly), so a manual reference rate is more reliable than an automated one.
+  USD remains the source of truth for all pricing/margin math; toman is a derived display value only.
 - **Guardrails:** cautionary checks before a listing can be published/saved with non-default values
   — e.g. warn (not necessarily hard-block) on a margin at or below 0%, or a manually-overridden
   ticket count that would produce a margin below a sane floor — so an admin can't accidentally
@@ -123,9 +127,16 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
   `XTR` currency) — this uses Telegram's own payment sheet, not custom UI; simplest top-up path
   since it requires no external gateway or on-chain confirmation
 - Iranian Rial (IRR) top-up: integrate a local Iranian payment gateway (e.g. ZarinPal, IDPay,
-  ZibPay) since major international processors (Stripe, PayPal, etc.) generally don't support Iran
-- Wallet stores balance in a normalized unit (credits) with clear conversion rates shown for both
-  crypto and IRR deposits
+  ZibPay) since major international processors (Stripe, PayPal, etc.) generally don't support Iran.
+  Gateways operate in Rials internally, but all user-facing IRR amounts are displayed in **toman**
+  (1 toman = 10 rials), matching how Iranian users actually read and write prices; toman is a
+  computed display value using the admin-set USD→toman rate (see Admin Panel section), not a
+  separate stored currency.
+- Toman prices are shown wherever a price appears to users, not just at top-up: item value, ticket
+  price, and wallet balance should all show a toman-equivalent line alongside the USD figure so
+  Iranian users have a consistent local-currency reference throughout the app, not only at checkout.
+- Wallet stores balance in a normalized unit (credits, USD-denominated) with clear conversion rates
+  shown for both crypto and IRR deposits
 - Transaction history and receipts per top-up method for support/dispute handling
 
 ### Compliance (flag before launch)
