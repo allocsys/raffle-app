@@ -8,7 +8,7 @@
 // hero item isn't duplicated in the list underneath.
 import { useState, useEffect } from "react";
 import { ItemCard, ItemImage, type Item } from "@/components/ItemCard";
-import { useLanguage, Num, OddsText, formatCountdown } from "@/lib/i18n";
+import { useLanguage, Num, OddsText, Countdown } from "@/lib/i18n";
 
 const MOCK_ITEMS: Item[] = [
   {
@@ -170,7 +170,7 @@ function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => v
           <div style={{ textAlign: "end" }}>
             <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 2 }}>{strings.feed.heroDrawIn}</div>
             <div style={{ fontFamily: "var(--font-heading)", fontSize: 20, fontWeight: 600, color: "var(--coral)", fontVariantNumeric: "tabular-nums" }}>
-              <Num>{formatCountdown(msRemaining, strings.common, "clock")}</Num>
+              <Countdown msRemaining={msRemaining} common={strings.common} style="clock" />
             </div>
           </div>
         </div>
