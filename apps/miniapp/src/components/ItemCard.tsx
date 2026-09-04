@@ -24,12 +24,10 @@ interface ItemCardProps {
 export function ItemImage({
   imageUrl,
   title,
-  aspectRatio = "100%",
   iconSize = 28,
 }: {
   imageUrl?: string;
   title: string;
-  aspectRatio?: string;
   iconSize?: number;
 }) {
   const [status, setStatus] = useState<"loading" | "loaded" | "error">(imageUrl ? "loading" : "error");
@@ -88,7 +86,7 @@ export function ItemCard({ item, onSelect, onToggleWatchlist }: ItemCardProps) {
       className="stub"
     >
       <div className="stub-photo">
-        <ItemImage imageUrl={item.imageUrl} title={item.title} aspectRatio="100%" />
+        <ItemImage imageUrl={item.imageUrl} title={item.title} />
       </div>
 
       <div className="stub-perf" />
