@@ -32,6 +32,8 @@ interface Strings {
     removeFromWatchlist: string;
   };
   watchlist: {
+    title: string;
+    savedLabel: string;
     emptyHeadline: string;
     emptyBody: string;
     browseFeed: string;
