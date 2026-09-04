@@ -6,7 +6,7 @@
 // circles. Scaffold: mock data, share/copy are stubs (no real Telegram share-sheet call yet).
 import { useState } from "react";
 import { IconShare } from "@tabler/icons-react";
-import { useLanguage, Ltr } from "@/lib/i18n";
+import { useLanguage, Ltr, Num } from "@/lib/i18n";
 
 interface ReferralProps {
   onBack?: () => void;
@@ -93,8 +93,8 @@ export function Referral({ onBack }: ReferralProps) {
       </div>
 
       <div style={{ display: "flex", gap: 12 }}>
-        <StatCard label={strings.referral.referredLabel} value={<Ltr>{MOCK_STATS.referred}</Ltr>} />
-        <StatCard label={strings.referral.earnedLabel} value={<Ltr>${MOCK_STATS.earnedUsd.toFixed(2)}</Ltr>} />
+        <StatCard label={strings.referral.referredLabel} value={<Num>{MOCK_STATS.referred}</Num>} />
+        <StatCard label={strings.referral.earnedLabel} value={<Num>${MOCK_STATS.earnedUsd.toFixed(2)}</Num>} />
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -107,7 +107,7 @@ export function Referral({ onBack }: ReferralProps) {
           <LegendDot color="var(--bg-accent)" label={strings.referral.pendingLegend} count={MOCK_PENDING} />
         </div>
         <p style={{ fontSize: 12, color: "var(--text-2)", margin: 0 }}>
-          {strings.referral.tierHelperPrefix} <Ltr>{remaining}</Ltr> {strings.referral.tierHelperSuffix}
+          {strings.referral.tierHelperPrefix} <Num>{remaining}</Num> {strings.referral.tierHelperSuffix}
         </p>
       </div>
 
@@ -177,7 +177,7 @@ function LegendDot({ color, label, count }: { color: string; label: string; coun
   return (
     <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
       <span style={{ width: 8, height: 8, borderRadius: "50%", background: color, flexShrink: 0 }} />
-      {label} (<Ltr>{count}</Ltr>)
+      {label} (<Num>{count}</Num>)
     </span>
   );
 }
