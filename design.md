@@ -95,11 +95,12 @@ that requirement existed and need a pass to add it:
 Not a new visual language, just extending the existing stat-pair / mini-card pattern with a second,
 muted toman line — same treatment used in screens 14/15 above.
 
-## Screens to Design — Batch 5 (Persian + English localization, RTL) — PRE-SCOPING DECIDED, screens not yet designed
+## Screens to Design — Batch 5 (Persian + English localization, RTL) — DONE for the decided scope
 
-plan.md now calls for a bilingual app (Persian + English, user-toggleable) — see plan.md
-"Localization" section. Pre-scoping questions are now resolved; the actual screen-by-screen RTL/
-Persian retrofit has not started yet.
+plan.md calls for a bilingual app (Persian + English, user-toggleable) — see plan.md
+"Localization" section. Pre-scoping questions are resolved, and the screen-by-screen RTL/Persian
+retrofit is complete for every miniapp screen. The Admin Panel is explicitly excluded from this
+scope (decided: internal-only surface, stays English/LTR).
 
 - All approved screens (1-19, batches 1-4, plus 16-18) were designed English/LTR-only, before this
   requirement existed. Adding Persian means an RTL layout pass, not just translated strings —
@@ -118,17 +119,26 @@ Persian retrofit has not started yet.
   out of sync as screens change. Caveat: content that must stay LTR regardless of layout direction
   (monospace addresses, draw seeds, USD figures) needs an explicit `dir="ltr"` override per element —
   this is a per-element exception on top of the logical-properties approach, not a competing strategy.
-- **Retrofit progress:** Feed, ItemDetail, Draw, and Wallet (screens 1, 2, 3, 4) are now wired to
-  the i18n dictionary via `useLanguage()`; Watchlist (screen 8) is partially wired (empty state
-  only — the screen header is still hardcoded English). A pass across the wired screens found and
-  fixed several RTL/bidi bugs: numeric content (odds labels) rendered without the `<Ltr>` wrapper
-  and scrambling under RTL (Feed's "Live now" list, ItemDetail's stats box, the Feed hero card), a
-  dictionary-function anti-pattern in ItemDetail's buy button (a function that pre-concatenated a
-  ticket count into a translated string, rather than composing a plain `<Ltr>` number with a
-  separate word string), a hardcoded "Quantity" label, ItemDetail's back arrow not flipping
-  direction under `dir="rtl"`, and a low-contrast (white-on-gold) button on Draw. Fixed in commit
-  2351d87. Remaining: the rest of the admin panel and referral/KYC/etc. screens (9-19) still need
-  their RTL/Persian pass, and Watchlist's header strings still need wiring.
+- **Retrofit progress: complete.** Every miniapp screen (Feed, ItemDetail, Draw, Wallet, Watchlist,
+  Settings/Profile, Referral, TopUpDetail, Kyc, FirstChargeBonus, Outcome, ShareCard) is wired to
+  the i18n dictionary via `useLanguage()`, with no hardcoded English strings remaining. Multiple
+  RTL/bidi bug-fix passes have run across this retrofit:
+  - Numeric content (odds labels, ticket counts) rendered without the `<Ltr>` wrapper and scrambling
+    under RTL (Feed's "Live now" list, ItemDetail's stats box, the Feed hero card) — fixed.
+  - A dictionary-function anti-pattern in ItemDetail's buy button (pre-concatenating a ticket count
+    into a translated string instead of composing a plain `<Ltr>` number with a separate word
+    string) — fixed and established as the pattern to avoid; no recurrence found anywhere else in
+    the codebase on later review.
+  - A hardcoded "Quantity" label, a non-flipping back arrow, and a low-contrast button on Draw —
+    fixed.
+  - Watchlist's header ("Watchlist." title, "Saved raffles" label) was hardcoded English — fixed
+    (wired into the dictionary, en+fa).
+  - A later, broader class of bug: `textAlign: "left"`/`"right"` hardcoded instead of the logical
+    `"start"`/`"end"`, found in the back buttons of Referral, ItemDetail, TopUpDetail, and Kyc, plus
+    the Feed hero countdown block — fixed. This slipped past the earlier passes because those
+    focused on `<Ltr>`-wrapping and dictionary wiring, not hardcoded physical-direction CSS.
+  - An AI-assisted linguistic QA pass over the full Persian dictionary found no grammar errors or
+    translation artifacts; a human native-speaker sign-off is still recommended before launch.
 - **Settings/profile screen (screen 20) — designed and approved** (see "Screens to Design — Batch 5
 additions" and pattern notes below). Closes the Profile tab's prior dead end.
 - Resolved: screen 18's "new listing defaults" card (ticket price, margin %) is confirmed in scope —
@@ -141,8 +151,10 @@ additions" and pattern notes below). Closes the Profile tab's prior dead end.
   Exchange rate card. Screen 15 keeps a toman-equivalent line but it's read-only, computed live from
   the platform rate, with a small note pointing to Settings to change it. Screen 15's bullet above
   updated to match; implemented as of the admin-panel-screens branch.
-- Numeral formatting (Persian numerals alongside toman/USD figures) remains an implementation detail,
-  not yet decided — still listed in plan.md Open Questions.
+- Numeral formatting (Persian numerals alongside toman/USD figures) is implemented: a `<Num>`/
+  `<OddsText>`/`toPersianDigits` set converts genuine numeric quantities to Persian digit glyphs,
+  applied across Feed, ItemDetail, Draw, Wallet, Referral, TopUpDetail, FirstChargeBonus, Outcome,
+  and ShareCard. No longer an open question in plan.md.
 
 ## Screens to Design — Batch 5 additions
 
