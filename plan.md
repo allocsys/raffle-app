@@ -229,7 +229,7 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
 - [ ] Admin panel implementation details: login/password auth mechanism (hashing, session handling,
       MFA?), exact guardrail thresholds/copy for risky margin or ticket-count overrides, and which
       other settings (beyond per-item pricing) belong in the panel
-- [ ] Localization implementation: i18n string storage/translation management, RTL layout strategy
-      (mirrored components vs. CSS logical properties), language-toggle UX + default source
-      (Telegram `language_code` vs. explicit user choice), Persian numeral formatting alongside
-      toman/USD figures
+- [ ] Localization implementation, partially decided (see design.md Batch 5): RTL layout strategy
+      is CSS logical properties (not mirrored component variants); language toggle lives on a new
+      settings/profile screen (not yet designed); Persian font is Vazirmatn. Still open: i18n string
+      storage/translation management, Persian numeral formatting alongside toman/USD figures.
