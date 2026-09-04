@@ -166,6 +166,16 @@ additions" and pattern notes below). Closes the Profile tab's prior dead end.
   isolate — the same safe pattern already used for `progressPct`/ticket-count displays. Every
   screen showing odds (Feed hero card, ItemCard, ItemDetail, Outcome, ShareCard) now shows a
   percentage rather than a ratio; call sites were unaffected since `OddsText` owns the formatting.
+- **Follow-up sweep found the same bug class in the countdown display, fixed.** `formatCountdown`
+  built a single string like `${days}${daysShort} ${hours}${hoursShort} ${left}` and every call site
+  wrapped the whole thing in one `<Num>` isolate — but `daysShort`/`hoursShort`/`minutesShort`/
+  `secondsShort`/`left` are full translated words under fa (" روز", " ساعت", " دقیقه", " ثانیه",
+  "مانده"), not neutral abbreviations, so this was the identical anti-pattern to the odds bug above,
+  just not yet found when that pass was done. Fixed the same way: replaced the string-returning
+  `formatCountdown` with a `Countdown` component that gives each number its own `<Num>` isolate and
+  renders translated words outside any isolate. Used by Feed's hero clock and ItemDetail's granular
+  countdown. This closes out the "broader sweep for other Num/Ltr word-mixing sites" item that was
+  left open after the odds fix — no further instances found on this pass.
 
 ## Screens to Design — Batch 5 additions
 
