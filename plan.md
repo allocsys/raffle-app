@@ -193,10 +193,14 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
 - [x] Mini App hosting and `initData` validation implementation details — separate frontend/backend
       Workers in one monorepo (see Tech Stack section above)
 - [x] Payment processor and payout/escrow model for item value + fees — platform-as-escrow via
-      wallet ledger, single lister (the platform), 1.13x ticket pricing, cash payout to winner in
-      lieu of physical delivery, 91% reroll threshold (see Trust & Fairness / Payments sections)
+      wallet ledger, single lister (the platform), flat $1 tickets sized to a 15%-default per-item
+      margin, cash payout to winner in lieu of physical delivery, fluid margin-derived reroll
+      threshold (see Trust & Fairness / Payments sections)
 - [ ] Legal review of raffle/lottery regulations per launch market, and Telegram platform policy fit
 - [ ] Draw randomness: verifiable/provably-fair mechanism (e.g. commit-reveal, on-chain VRF, or
       trusted third-party RNG)
 - [ ] Referral code format: raw Telegram user ID vs. short encoded/obfuscated code in the deep link
 - [ ] Referral abuse prevention details (fraud detection for fake/bot-farm referrals)
+- [ ] Admin panel implementation details: login/password auth mechanism (hashing, session handling,
+      MFA?), exact guardrail thresholds/copy for risky margin or ticket-count overrides, and which
+      other settings (beyond per-item pricing) belong in the panel
