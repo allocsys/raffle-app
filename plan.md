@@ -123,6 +123,25 @@ Telegram Bot + Telegram Mini App (WebApp), identifying users by their Telegram u
   status='open'`) to prevent double-selling tickets and ensure exactly-once draw execution.
   Considered Durable Objects for this but decided against it — adds a second consistency system
   and a separate cost line for a problem plain Postgres transactions already solve.
+- **Mini App hosting/deployment topology:** monorepo, two independent deploy targets, each with its
+  own `wrangler.toml`: `/apps/bot-api` (backend worker — bot webhook + Mini App API, holds the
+  Hyperdrive/Postgres binding) and `/apps/miniapp` (frontend, deployed as its own Worker using
+  Static Assets — the current unified replacement for the old Workers Sites/Pages split — pointing
+  `assets.directory` at the built frontend). Deployed on separate subdomains (e.g. `api.` vs `app.`),
+  each `wrangler deploy` independently so frontend and backend can ship on their own schedules.
+  Considered a single combined worker (same-origin, no CORS) but chose to keep them separate for
+  independent deploys and tighter binding isolation (only the backend worker touches Hyperdrive).
+  Requires CORS on the backend worker to allow the frontend origin.
+- **`initData` validation:** standard Telegram algorithm, done server-side on the backend worker for
+  every request touching sensitive data. Frontend sends the raw `Telegram.WebApp.initData` string as
+  a header (e.g. `Authorization: tma <initData>`) on each cross-origin API call. Backend parses the
+  query string, builds the sorted `key=value\n...` check-string (excluding `hash`), computes
+  `secret_key = HMAC-SHA256(bot_token, "WebAppData")` then `HMAC-SHA256(check_string, secret_key)`,
+  and compares to the provided `hash`. Also checks `auth_date` freshness (short window for write
+  actions like buying tickets, more lenient for read-only views). On success, trusts the embedded
+  `user` object as the authenticated identity. Validation is stateless per-request (no session
+  store, no JWT layer) — HMAC-SHA256 is cheap enough that a second trust mechanism isn't worth the
+  added complexity unless a concrete need for it shows up later.
 
 ## Open Questions / Next Steps
 - [x] Bot framework/hosting choice — Node.js + TypeScript + grammY, deployed on Cloudflare Workers
