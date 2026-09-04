@@ -2,7 +2,6 @@
 // data fetching, watchlist toggle is local-only state (not persisted).
 import { useState } from "react";
 import { ItemCard, type Item } from "@/components/ItemCard";
-import { useLanguage } from "@/lib/i18n";
 
 const MOCK_ITEMS: Item[] = [
   {
@@ -34,7 +33,6 @@ interface FeedProps {
 }
 
 export function Feed({ onSelectItem }: FeedProps) {
-  useLanguage();
   const [items, setItems] = useState(MOCK_ITEMS);
 
   function toggleWatchlist(id: string) {
