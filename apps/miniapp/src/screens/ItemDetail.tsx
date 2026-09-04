@@ -8,7 +8,7 @@
 // elsewhere in the codebase reads either field, so this doesn't affect Feed/Watchlist's own Item type.
 import { useState, useEffect, type CSSProperties } from "react";
 import { ItemImage } from "@/components/ItemCard";
-import { useLanguage, Num, OddsText, formatCountdown } from "@/lib/i18n";
+import { useLanguage, Num, OddsText, Countdown } from "@/lib/i18n";
 import type { OutcomeVariant } from "@/screens/Outcome";
 import type { ShareCardVariant } from "@/screens/ShareCard";
 
@@ -51,7 +51,6 @@ export function ItemDetail({ onBack, onPreviewOutcome, onPreviewShare }: ItemDet
 
   const total = (qty * MOCK.priceUsd).toFixed(2);
   const progressPct = Math.min(100, Math.round((MOCK.ticketsSold / MOCK.ticketsTotal) * 100));
-  const countdownLabel = formatCountdown(msRemaining, strings.common, "words");
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20, paddingTop: 16 }}>
@@ -84,7 +83,7 @@ export function ItemDetail({ onBack, onPreviewOutcome, onPreviewShare }: ItemDet
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, color: "var(--text-2)" }}>
           <span><OddsText n={MOCK.oddsDenominator} /></span>
           <span style={{ color: "var(--coral)", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
-            <Num>{countdownLabel}</Num>
+            <Countdown msRemaining={msRemaining} common={strings.common} style="words" />
           </span>
         </div>
 
