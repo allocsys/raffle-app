@@ -21,8 +21,15 @@ Each screen gets mocked up, revised until approved, then marked done below.
 7. [x] **Bot `/start` message** — intro + Terms & Conditions + "I Agree" + launch Mini App button (approved)
 
 ## Status
-Batch 1 (7 screens) and batch 2 (screens 8–13) all approved. Design work is complete pending any
-future gaps found once build starts. Next milestone: tech stack decision + scaffolding.
+Batch 1 (7 screens) and batch 2 (screens 8–13) all approved. Tech stack is now decided (see
+plan.md). A batch 3 gap has since opened: plan.md added an Admin Panel (separate login/password
+auth, per-item listing creation with ticket price/margin/count overrides, guardrails) that has no
+design yet — see "Screens to Design — Batch 3" below. Also note: plan.md's pricing model changed
+since batch 1/2 were designed (flat $1 tickets sized to a 15%-default margin per item, fluid
+margin-derived reroll threshold, replacing the earlier ~1%-of-item-value ticket pricing and the
+flat 80% reroll threshold) — screen 12's threshold copy below has been corrected to match; other
+screens weren't affected since they never hardcoded the old numbers into their layouts, only screen
+12's written pattern notes referenced the old 80% figure directly.
 
 ## Screens to Design — Batch 2 (gaps found vs. plan.md)
 
@@ -43,6 +50,18 @@ future gaps found once build starts. Next milestone: tech stack decision + scaff
 
 Note: licensing/legal review, sanctions/AML posture, and draw-result-to-channel posting from
 plan.md are backend/legal/ops concerns, not UI — intentionally out of scope for this file.
+
+## Screens to Design — Batch 3 (gap opened by Admin Panel addition to plan.md)
+
+14. [ ] **Admin login** — separate login + password form, intentionally not Telegram-`initData`-based;
+        needs its own visual language decision since it's the one surface outside the Mini App/bot
+15. [ ] **Listing create/edit form** — item photos/description plus the new per-item economics
+        fields: ticket price (default $1), margin % (default 15%), ticket count (derived, but
+        overridable), read-only computed reroll threshold; needs the guardrail-warning treatment
+        (non-blocking confirmation) for risky overrides called for in plan.md
+16. [ ] **Admin listing dashboard** — likely needed to see/manage existing listings and their
+        live ticket-sold progress from the admin side; not yet scoped in plan.md beyond "admin
+        panel for listings and settings", worth confirming scope before designing
 
 ## Approved Patterns (from Marketplace feed, screen 1)
 - Card layout: photo placeholder on top, info block below, 12px radius, hairline border
@@ -144,9 +163,13 @@ plan.md are backend/legal/ops concerns, not UI — intentionally out of scope fo
 - Single "Continue" CTA dismisses back to wallet, no secondary action needed
 
 ### Auto-refund / reroll outcome, screen 12
-- Threshold rule (also in plan.md): 80% or more of an item's tickets sold by deadline -> reroll;
-  below 80% -> full refund. Same card shape and gray (surface-1, not accent/success) icon-in-circle
-  for both variants — neither is a win or a bonus, so both stay visually flat/neutral, distinct from
+- Threshold rule (also in plan.md, since updated): reroll threshold is computed per item from that
+  item's margin (`ceil(100 / (1 + margin))`), not a flat number — at the 15% default margin this is
+  87%. Tickets sold at/above the item's threshold -> reroll; below it -> full refund. The screen
+  itself doesn't hardcode a percentage anywhere in copy or layout, so no visual change is needed —
+  just noting the underlying rule here matches plan.md's fluid-threshold model, not the earlier flat
+  80% figure. Same card shape and gray (surface-1, not accent/success) icon-in-circle for both
+  variants — neither is a win or a bonus, so both stay visually flat/neutral, distinct from
   the draw/winner reveal (screen 3) and first-charge bonus (screen 11) circle treatments
 - Refund variant: ti-rotate icon, headline "Not enough tickets sold", copy leads with the plain
   reason before the mechanic ("didn't reach its minimum... refunded to your wallet"), breakdown
