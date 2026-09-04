@@ -12,6 +12,18 @@ export type Language = "en" | "fa";
 
 interface Strings {
   tabs: { feed: string; watchlist: string; wallet: string; profile: string };
+  feed: {
+    brand: string;
+    liveNow: string;
+    winnerWall: string;
+    wonBadge: string;
+    heroEndingSoon: string;
+    heroTicketPrice: string;
+    heroDrawIn: string;
+    heroTicketsCaption: (sold: number, total: number) => string;
+    heroOddsCaption: (oddsLabel: string) => string;
+    heroBuyButton: string;
+  };
   itemCard: {
     perTicket: string;
     toman: string;
@@ -63,6 +75,18 @@ interface Strings {
 
 const en: Strings = {
   tabs: { feed: "Feed", watchlist: "Watchlist", wallet: "Wallet", profile: "Profile" },
+  feed: {
+    brand: "Raffle",
+    liveNow: "Live now",
+    winnerWall: "Winner wall",
+    wonBadge: "won",
+    heroEndingSoon: "ending soon",
+    heroTicketPrice: "ticket price",
+    heroDrawIn: "draw in",
+    heroTicketsCaption: (sold, total) => `${sold} / ${total} tickets`,
+    heroOddsCaption: (oddsLabel) => `${oddsLabel} odds`,
+    heroBuyButton: "Buy a ticket",
+  },
   itemCard: {
     perTicket: "/ticket",
     toman: "toman",
@@ -116,6 +140,18 @@ const en: Strings = {
 // review — flag for a linguistic QA pass before this ships to real Persian-speaking users.
 const fa: Strings = {
   tabs: { feed: "فید", watchlist: "علاقه‌مندی‌ها", wallet: "کیف پول", profile: "پروفایل" },
+  feed: {
+    brand: "رافل",
+    liveNow: "در حال حاضر",
+    winnerWall: "دیوار برندگان",
+    wonBadge: "برنده",
+    heroEndingSoon: "در حال پایان",
+    heroTicketPrice: "قیمت بلیت",
+    heroDrawIn: "زمان قرعه‌کشی",
+    heroTicketsCaption: (sold, total) => `${sold} / ${total} بلیت`,
+    heroOddsCaption: (oddsLabel) => `${oddsLabel} شانس`,
+    heroBuyButton: "خرید بلیت",
+  },
   itemCard: {
     perTicket: "/بلیت",
     toman: "تومان",
