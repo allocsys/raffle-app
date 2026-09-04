@@ -100,8 +100,8 @@ export function App() {
             refundUsd={5}
             ticketsSold={410}
             ticketsNeeded={740}
-            originalOddsLabel="1 in 850"
-            newOddsLabel="1 in 410"
+            originalOddsDenominator={850}
+            newOddsDenominator={410}
             onBack={() => setRoute({ screen: "tabs" })}
           />
         )}
@@ -109,7 +109,7 @@ export function App() {
           <ShareCard
             variant={route.variant}
             itemTitle="iPhone 16 Pro"
-            oddsLabel="1 in 850"
+            oddsDenominator={850}
             onBack={() => setRoute({ screen: "tabs" })}
           />
         )}
