@@ -37,12 +37,12 @@ export function Watchlist({ onSelectItem, onNavigateToFeed }: WatchlistProps) {
     <div style={{ display: "flex", flexDirection: "column", gap: 16, paddingTop: 16 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <h1 style={{ fontFamily: "var(--font-heading)", fontSize: 22, fontWeight: 700, color: "var(--text-1)", margin: 0 }}>
-          Watchlist<span style={{ color: "var(--gold)" }}>.</span>
+          {strings.watchlist.title}<span style={{ color: "var(--gold)" }}>.</span>
         </h1>
       </div>
 
       <div style={{ fontSize: 13, fontFamily: "var(--font-heading)", fontWeight: 600, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-        Saved raffles
+        {strings.watchlist.savedLabel}
       </div>
 
       {items.length === 0 ? (
