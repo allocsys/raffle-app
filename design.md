@@ -70,12 +70,14 @@ plan.md now calls for a toman-equivalent price shown alongside USD everywhere a 
 just in admin (see Payments — Wallet Top-Up section). These batch 1/2 screens were approved before
 that requirement existed and need a pass to add it:
 
-17. [ ] **Marketplace feed** (screen 1) — price/ticket line needs a toman-equivalent added
-18. [ ] **Item detail** (screen 2) — the item value / per-ticket stat-pair mini-cards need a toman
-        line under each USD figure
-19. [ ] **Wallet / top-up** (screen 4) — hero balance card needs a toman-equivalent under the USD
-        balance; IRR top-up detail (screen 9) already collects a toman amount at the gateway step,
-        so that one's arguably already covered — worth confirming once the others are done
+17. [x] **Marketplace feed** (screen 1) — price/ticket line needs a toman-equivalent added
+        (approved: muted line under the price/odds row on each card)
+18. [x] **Item detail** (screen 2) — the item value / per-ticket stat-pair mini-cards need a toman
+        line under each USD figure (approved: also extended to the purchase CTA total, not just the
+        two stat cards)
+19. [x] **Wallet / top-up** (screen 4) — hero balance card needs a toman-equivalent under the USD
+        balance (approved). IRR top-up detail (screen 9) already collects a toman amount at the
+        gateway step so needs no change.
 
 Not a new visual language, just extending the existing stat-pair / mini-card pattern with a second,
 muted toman line — same treatment used in screens 14/15 above.
