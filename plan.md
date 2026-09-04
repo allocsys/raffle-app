@@ -256,6 +256,18 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
   store, no JWT layer) — HMAC-SHA256 is cheap enough that a second trust mechanism isn't worth the
   added complexity unless a concrete need for it shows up later.
 
+## Backend Status
+- **`apps/bot-api` scaffolded.** Hono app on Cloudflare Workers, grammY bot, Postgres via
+  Hyperdrive (`postgres.js`), Cloudflare Queues for draw execution — matches the Tech Stack
+  section above. Real (not stubbed): `initData` validation, the ticket-purchase transaction
+  (row-locked with `SELECT...FOR UPDATE`, wallet-balance-checked, enqueues the draw on sell-out),
+  the `/start` handler with referral attribution, and the DB schema (`migrations/0001_init.sql`
+  — users, items, tickets, an append-only `wallet_transactions` ledger, draws, referrals,
+  platform_settings). See `apps/bot-api/README.md` for setup steps and a full list of what's
+  stubbed (draw randomness mechanism, crypto payment confirmation polling, wallet top-up
+  endpoints, admin-facing routes — `apps/admin` still runs on mock data). Not yet exercised
+  against a real Postgres instance — no DB available in the sandbox this was built in.
+
 ## Open Questions / Next Steps
 - [x] Bot framework/hosting choice — Node.js + TypeScript + grammY, deployed on Cloudflare Workers
       (see Tech Stack section above)
