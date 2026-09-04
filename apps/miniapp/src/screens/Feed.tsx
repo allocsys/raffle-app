@@ -8,7 +8,7 @@
 // hero item isn't duplicated in the list underneath.
 import { useState, useEffect } from "react";
 import { ItemCard, ItemImage, type Item } from "@/components/ItemCard";
-import { useLanguage, Ltr } from "@/lib/i18n";
+import { useLanguage, Num, OddsText, formatCountdown } from "@/lib/i18n";
 
 const MOCK_ITEMS: Item[] = [
   {
@@ -18,7 +18,7 @@ const MOCK_ITEMS: Item[] = [
       "https://images.unsplash.com/photo-1592286927505-1def25115481?w=640&h=400&fit=crop",
     priceUsd: 1,
     priceToman: 580_000,
-    oddsLabel: "1 in 850",
+    oddsDenominator: 850,
     timeLeftLabel: "2d left",
     endsAt: Date.now() + 1000 * 60 * 60 * 24 * 2, // ~2d out, matches timeLeftLabel above
     ticketsSold: 620,
@@ -31,7 +31,7 @@ const MOCK_ITEMS: Item[] = [
     // Intentionally left without an imageUrl to exercise ItemImage's no-photo fallback state too.
     priceUsd: 1,
     priceToman: 580_000,
-    oddsLabel: "1 in 520",
+    oddsDenominator: 520,
     timeLeftLabel: "5h left",
     endsAt: Date.now() + 1000 * 60 * 60 * 5, // ~5h out, matches timeLeftLabel above — most urgent, becomes the hero
     ticketsSold: 480,
@@ -106,19 +106,6 @@ function pickFeatured(items: Item[]): Item | undefined {
   }, undefined);
 }
 
-function formatHeroCountdown(msRemaining: number): string {
-  if (msRemaining <= 0) return "00:00:00";
-  const totalSeconds = Math.floor(msRemaining / 1000);
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return days > 0
-    ? `${days}d ${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
-    : `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
-}
-
 function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => void }) {
   const { strings } = useLanguage();
   const [msRemaining, setMsRemaining] = useState(() =>
@@ -174,16 +161,16 @@ function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => v
           <div>
             <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 2 }}>{strings.feed.heroTicketPrice}</div>
             <div style={{ fontFamily: "var(--font-heading)", fontSize: 20, fontWeight: 600, color: "var(--gold)", fontVariantNumeric: "tabular-nums" }}>
-              <Ltr>${item.priceUsd.toFixed(2)}</Ltr>
+              <Num>${item.priceUsd.toFixed(2)}</Num>
             </div>
             <div style={{ fontSize: 12, color: "var(--text-2)", marginTop: 2 }}>
-              (<Ltr>{item.priceToman.toLocaleString()}</Ltr> {strings.itemCard.toman})
+              (<Num>{item.priceToman.toLocaleString()}</Num> {strings.itemCard.toman})
             </div>
           </div>
           <div style={{ textAlign: "right" }}>
             <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 2 }}>{strings.feed.heroDrawIn}</div>
             <div style={{ fontFamily: "var(--font-heading)", fontSize: 20, fontWeight: 600, color: "var(--coral)", fontVariantNumeric: "tabular-nums" }}>
-              <Ltr>{formatHeroCountdown(msRemaining)}</Ltr>
+              <Num>{formatCountdown(msRemaining, strings.common, "clock")}</Num>
             </div>
           </div>
         </div>
@@ -193,8 +180,8 @@ function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => v
             <div style={{ width: `${progressPct}%`, height: "100%", background: "var(--gold)", borderRadius: 100 }} />
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--text-3)" }}>
-            <span><Ltr>{item.ticketsSold} / {item.ticketsTotal}</Ltr> {strings.feed.heroTicketsWord}</span>
-            <span><Ltr>{item.oddsLabel}</Ltr> {strings.feed.heroOddsWord}</span>
+            <span><Num>{`${item.ticketsSold} / ${item.ticketsTotal}`}</Num> {strings.feed.heroTicketsWord}</span>
+            <span><OddsText n={item.oddsDenominator} /> {strings.feed.heroOddsWord}</span>
           </div>
         </div>
 
