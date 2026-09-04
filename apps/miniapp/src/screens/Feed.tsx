@@ -43,6 +43,59 @@ interface FeedProps {
   onSelectItem?: (id: string) => void;
 }
 
+interface Winner {
+  id: string;
+  name: string;
+  itemWon: string;
+}
+
+const MOCK_WINNERS: Winner[] = [
+  { id: "w1", name: "Aria K.", itemWon: "AirPods Pro 2" },
+  { id: "w2", name: "Milad R.", itemWon: "Nintendo Switch 2" },
+  { id: "w3", name: "Sara T.", itemWon: "Gold coin, 5g" },
+];
+
+function WinnerWall({ winners }: { winners: Winner[] }) {
+  return (
+    <div style={{ display: "flex", gap: 10, overflowX: "auto" }}>
+      {winners.map((winner) => (
+        <div
+          key={winner.id}
+          style={{
+            flexShrink: 0,
+            width: 120,
+            background: "var(--card)",
+            border: "1px solid var(--hairline)",
+            borderRadius: 14,
+            padding: 10,
+          }}
+        >
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              background: "rgba(47,191,143,0.12)",
+              color: "var(--teal)",
+              fontSize: 10,
+              fontWeight: 600,
+              padding: "3px 8px",
+              borderRadius: 100,
+              marginBottom: 8,
+            }}
+          >
+            ● won
+          </div>
+          <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 2, color: "var(--text-1)" }}>
+            {winner.name}
+          </div>
+          <div style={{ fontSize: 11, color: "var(--text-2)" }}>{winner.itemWon}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function pickFeatured(items: Item[]): Item | undefined {
   return items.reduce<Item | undefined>((soonest, item) => {
     if (item.endsAt == null) return soonest;
@@ -197,6 +250,12 @@ export function Feed({ onSelectItem }: FeedProps) {
           />
         ))}
       </div>
+
+      <div style={{ fontSize: 13, fontFamily: "var(--font-heading)", fontWeight: 600, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+        Winner wall
+      </div>
+
+      <WinnerWall winners={MOCK_WINNERS} />
     </div>
   );
 }
