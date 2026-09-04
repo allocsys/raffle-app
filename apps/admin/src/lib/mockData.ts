@@ -1,4 +1,4 @@
-// Scaffold-only mock data for the Admin Panel. apps/bot-api (which would hold the real
+// Scaffold-only mock data for the Admin Panel. apps/backend (which would hold the real
 // Postgres-backed listings/stats/settings) is not scaffolded yet — see plan.md Tech Stack. Every
 // screen here reads/writes this in-memory data so the panel is fully click-through-able without a
 // backend, matching the same mock-data approach used throughout apps/miniapp's screens.
