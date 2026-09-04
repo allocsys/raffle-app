@@ -53,15 +53,32 @@ plan.md are backend/legal/ops concerns, not UI — intentionally out of scope fo
 
 ## Screens to Design — Batch 3 (gap opened by Admin Panel addition to plan.md)
 
-14. [ ] **Admin login** — separate login + password form, intentionally not Telegram-`initData`-based;
+14. [x] **Admin login** — separate login + password form, intentionally not Telegram-`initData`-based;
         needs its own visual language decision since it's the one surface outside the Mini App/bot
-15. [ ] **Listing create/edit form** — item photos/description plus the new per-item economics
+        (approved: neutral non-accent CTA, plain lock icon, inline validation)
+15. [x] **Listing create/edit form** — item photos/description plus the new per-item economics
         fields: ticket price (default $1), margin % (default 15%), ticket count (derived, but
-        overridable), read-only computed reroll threshold; needs the guardrail-warning treatment
-        (non-blocking confirmation) for risky overrides called for in plan.md
+        overridable), read-only computed reroll threshold, non-blocking guardrail warning for risky
+        overrides, and a toman-equivalent display + admin-editable USD→toman rate field (approved)
 16. [ ] **Admin listing dashboard** — likely needed to see/manage existing listings and their
         live ticket-sold progress from the admin side; not yet scoped in plan.md beyond "admin
         panel for listings and settings", worth confirming scope before designing
+
+## Screens to Design — Batch 4 (toman display retrofit)
+
+plan.md now calls for a toman-equivalent price shown alongside USD everywhere a price appears, not
+just in admin (see Payments — Wallet Top-Up section). These batch 1/2 screens were approved before
+that requirement existed and need a pass to add it:
+
+17. [ ] **Marketplace feed** (screen 1) — price/ticket line needs a toman-equivalent added
+18. [ ] **Item detail** (screen 2) — the item value / per-ticket stat-pair mini-cards need a toman
+        line under each USD figure
+19. [ ] **Wallet / top-up** (screen 4) — hero balance card needs a toman-equivalent under the USD
+        balance; IRR top-up detail (screen 9) already collects a toman amount at the gateway step,
+        so that one's arguably already covered — worth confirming once the others are done
+
+Not a new visual language, just extending the existing stat-pair / mini-card pattern with a second,
+muted toman line — same treatment used in screens 14/15 above.
 
 ## Approved Patterns (from Marketplace feed, screen 1)
 - Card layout: photo placeholder on top, info block below, 12px radius, hairline border
