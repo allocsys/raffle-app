@@ -1,6 +1,8 @@
 // Screen 3 — Draw / winner reveal. Only the reveal state is scaffolded (per design.md, the live
 // spin/countdown state is still TBD since motion can't be mocked statically). Facts list uses
 // monospace for the draw seed to read as verifiable data.
+import { useLanguage, Ltr } from "@/lib/i18n";
+
 interface DrawProps {
   onBack?: () => void;
 }
@@ -14,6 +16,8 @@ const MOCK = {
 };
 
 export function Draw({ onBack }: DrawProps) {
+  const { strings } = useLanguage();
+
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, padding: "24px 0" }}>
       <div
@@ -33,7 +37,9 @@ export function Draw({ onBack }: DrawProps) {
       </div>
 
       <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: 0 }}>{MOCK.itemTitle}</p>
-      <p style={{ fontSize: 20, fontWeight: 500, margin: 0 }}>{MOCK.winnerHandle} won</p>
+      <p style={{ fontSize: 20, fontWeight: 500, margin: 0 }}>
+        <Ltr>{MOCK.winnerHandle}</Ltr> {strings.draw.wonSuffix}
+      </p>
 
       <div
         style={{
@@ -46,13 +52,23 @@ export function Draw({ onBack }: DrawProps) {
           gap: 6,
         }}
       >
-        <FactRow label="Winning ticket" value={String(MOCK.winningTicket)} />
-        <FactRow label="Total tickets" value={String(MOCK.totalTickets)} />
-        <FactRow label="Draw seed" value={MOCK.drawSeed} mono />
+        <FactRow
+          label={strings.draw.winningTicket}
+          value={<Ltr>{String(MOCK.winningTicket)}</Ltr>}
+        />
+        <FactRow
+          label={strings.draw.totalTickets}
+          value={<Ltr>{String(MOCK.totalTickets)}</Ltr>}
+        />
+        <FactRow
+          label={strings.draw.drawSeed}
+          value={<Ltr mono>{MOCK.drawSeed}</Ltr>}
+          mono
+        />
       </div>
 
       <button style={{ background: "none", border: "none", color: "var(--text-secondary)", fontSize: 13 }}>
-        Verify this draw
+        {strings.draw.verify}
       </button>
 
       <button
@@ -68,13 +84,13 @@ export function Draw({ onBack }: DrawProps) {
           fontWeight: 500,
         }}
       >
-        Back to feed
+        {strings.draw.backToFeed}
       </button>
     </div>
   );
 }
 
-function FactRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+function FactRow({ label, value, mono }: { label: string; value: React.ReactNode; mono?: boolean }) {
   return (
     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
       <span style={{ color: "var(--text-secondary)" }}>{label}</span>
