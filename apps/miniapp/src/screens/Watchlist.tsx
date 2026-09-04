@@ -1,0 +1,73 @@
+// Screen 8 — Watchlist. Reuses the Feed's card pattern exactly per design.md; the only difference
+// is the filtered dataset and the filled-heart affordance (handled inside ItemCard by `watchlisted`)
+// plus an empty state per design.md's CDS empty-state convention. Scaffold: mock data only.
+import { useState } from "react";
+import { ItemCard, type Item } from "@/components/ItemCard";
+
+const MOCK_WATCHLISTED: Item[] = [
+  {
+    id: "2",
+    title: "PS5 Pro bundle",
+    priceUsd: 1,
+    priceToman: 580_000,
+    oddsLabel: "1 in 520",
+    timeLeftLabel: "5h left",
+    ticketsSold: 480,
+    ticketsTotal: 520,
+    watchlisted: true,
+  },
+];
+
+interface WatchlistProps {
+  onSelectItem?: (id: string) => void;
+  onNavigateToFeed?: () => void;
+}
+
+export function Watchlist({ onSelectItem, onNavigateToFeed }: WatchlistProps) {
+  const [items, setItems] = useState(MOCK_WATCHLISTED);
+
+  function toggleWatchlist(id: string) {
+    setItems((prev) => prev.filter((item) => item.id !== id));
+  }
+
+  if (items.length === 0) {
+    return (
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          textAlign: "center",
+          gap: 8,
+          padding: "48px 16px",
+          color: "var(--text-muted)",
+        }}
+      >
+        <span style={{ fontSize: 28 }}>♡</span>
+        <p style={{ fontSize: 15, fontWeight: 500, color: "var(--text-primary)", margin: 0 }}>
+          Nothing saved yet
+        </p>
+        <p style={{ fontSize: 13, margin: 0 }}>Items you save show up here.</p>
+        <button
+          onClick={onNavigateToFeed}
+          style={{ background: "none", border: "none", color: "var(--text-accent)", fontSize: 13 }}
+        >
+          Browse the feed
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {items.map((item) => (
+        <ItemCard
+          key={item.id}
+          item={item}
+          onSelect={onSelectItem}
+          onToggleWatchlist={toggleWatchlist}
+        />
+      ))}
+    </div>
+  );
+}
