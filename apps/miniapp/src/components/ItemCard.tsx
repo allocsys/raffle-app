@@ -1,9 +1,3 @@
-// Shared card pattern per design.md "Approved Patterns" (screen 1) — reused as-is on the
-// Watchlist screen (8), which is the feed filtered to saved items, not a distinct visual language.
-// Scaffold: no live countdown/progress logic yet. Image loading and the watchlist icon are real
-// (see ItemImage in this file) — items without an imageUrl fall back to an IconPhoto placeholder
-// tile rather than literal "photo" text, matching the pattern used on screen 2 (ItemDetail).
-
 import { useState } from "react";
 import { IconHeart, IconHeartFilled, IconPhoto } from "@tabler/icons-react";
 import { useLanguage, Ltr } from "@/lib/i18n";
@@ -27,14 +21,10 @@ interface ItemCardProps {
   onToggleWatchlist?: (id: string) => void;
 }
 
-// Real <img> with a loading skeleton and a graceful fallback to the IconPhoto tile if there's no
-// imageUrl or the load fails (broken URL, offline, etc.) — never leaves a dead/broken-image icon
-// visible to the user. Exported so screen 2 (ItemDetail) can reuse the exact same image/fallback
-// behavior instead of duplicating it with a different aspect ratio wrapper.
 export function ItemImage({
   imageUrl,
   title,
-  aspectRatio = "16 / 10",
+  aspectRatio = "100%",
   iconSize = 28,
 }: {
   imageUrl?: string;
@@ -48,7 +38,8 @@ export function ItemImage({
     <div
       style={{
         position: "relative",
-        aspectRatio,
+        width: "100%",
+        height: "100%",
         background: "var(--surface-1)",
         overflow: "hidden",
       }}
@@ -77,7 +68,7 @@ export function ItemImage({
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            color: "var(--text-muted)",
+            color: "var(--text-3)",
           }}
         >
           <IconPhoto size={iconSize} stroke={1.5} />
@@ -94,49 +85,18 @@ export function ItemCard({ item, onSelect, onToggleWatchlist }: ItemCardProps) {
   return (
     <div
       onClick={() => onSelect?.(item.id)}
-      style={{
-        background: "var(--surface-2)",
-        border: "1px solid var(--border)",
-        borderRadius: "var(--radius-card)",
-        overflow: "hidden",
-        cursor: "pointer",
-      }}
+      className="stub"
     >
-      <ItemImage imageUrl={item.imageUrl} title={item.title} />
+      <div className="stub-photo">
+        <ItemImage imageUrl={item.imageUrl} title={item.title} aspectRatio="100%" />
+      </div>
 
-      <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 6 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-          <span style={{ fontSize: 14, fontWeight: 500 }}>{item.title}</span>
-          <span style={{ fontSize: 12, color: "var(--text-muted)" }}>{item.timeLeftLabel}</span>
-        </div>
+      <div className="stub-perf" />
 
-        <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
-          <Ltr>${item.priceUsd.toFixed(2)}</Ltr>{strings.itemCard.perTicket} · {item.oddsLabel}
-          <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-            ≈ <Ltr>{item.priceToman.toLocaleString()}</Ltr> {strings.itemCard.toman}
-          </div>
-        </div>
-
-        <div
-          style={{
-            height: 6,
-            borderRadius: 3,
-            background: "var(--surface-1)",
-            overflow: "hidden",
-          }}
-        >
-          <div
-            style={{
-              width: `${progressPct}%`,
-              height: "100%",
-              background: "var(--accent)",
-            }}
-          />
-        </div>
-
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
-            <Ltr>{item.ticketsSold}/{item.ticketsTotal}</Ltr> {strings.itemCard.sold}
+      <div className="stub-info">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+          <span style={{ fontFamily: "var(--font-heading)", fontSize: 15, fontWeight: 600, color: "var(--text-1)", lineHeight: 1.25 }}>
+            {item.title}
           </span>
           <button
             aria-label={item.watchlisted ? strings.itemCard.removeFromWatchlist : strings.itemCard.addToWatchlist}
@@ -147,9 +107,11 @@ export function ItemCard({ item, onSelect, onToggleWatchlist }: ItemCardProps) {
             style={{
               background: "none",
               border: "none",
-              padding: 4,
+              padding: 0,
               display: "flex",
-              color: item.watchlisted ? "var(--text-accent)" : "var(--text-muted)",
+              cursor: "pointer",
+              color: item.watchlisted ? "var(--gold)" : "var(--text-3)",
+              flexShrink: 0,
             }}
           >
             {item.watchlisted ? (
@@ -158,6 +120,20 @@ export function ItemCard({ item, onSelect, onToggleWatchlist }: ItemCardProps) {
               <IconHeart size={18} stroke={1.75} />
             )}
           </button>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
+          <span style={{ fontSize: 14, fontWeight: 700, color: "var(--gold)" }}>
+            <Ltr>${item.priceUsd.toFixed(2)}</Ltr>
+          </span>
+          <span style={{ fontSize: 12, color: "var(--text-2)" }}>
+            ({<Ltr>{item.priceToman.toLocaleString()}</Ltr>} {strings.itemCard.toman})
+          </span>
+        </div>
+
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--text-2)" }}>
+          <span>{item.oddsLabel}</span>
+          <span><Ltr>{item.ticketsSold}/{item.ticketsTotal}</Ltr> {strings.itemCard.sold} ({progressPct}%)</span>
         </div>
       </div>
     </div>
