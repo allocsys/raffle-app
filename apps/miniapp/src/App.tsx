@@ -5,10 +5,11 @@ import { Watchlist } from "@/screens/Watchlist";
 import { Wallet } from "@/screens/Wallet";
 import { ItemDetail } from "@/screens/ItemDetail";
 import { Draw } from "@/screens/Draw";
+import { Settings } from "@/screens/Settings";
 
 // Navigation: bottom tabs (Feed/Watchlist/Wallet/Profile) plus a lightweight stack for
-// item detail / draw reveal, which sit outside the tab bar. Profile has no destination screen
-// yet (Batch 5, screen 20 designed but not built) so it still shows a placeholder.
+// item detail / draw reveal, which sit outside the tab bar. Profile now renders the Settings
+// screen (20, Batch 5) — this closes the tab's prior dead end and is the language toggle's home.
 type Route = { screen: "tabs" } | { screen: "itemDetail"; itemId: string } | { screen: "draw" };
 
 export function App() {
@@ -29,11 +30,7 @@ export function App() {
       case "wallet":
         return <Wallet />;
       case "profile":
-        return (
-          <p style={{ color: "var(--text-secondary)" }}>
-            Profile / settings — designed (screen 20) but not yet built (Batch 5)
-          </p>
-        );
+        return <Settings />;
     }
   }
 
