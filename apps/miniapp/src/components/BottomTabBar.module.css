@@ -3,8 +3,8 @@
   inset-inline: 0;
   bottom: 0;
   display: flex;
-  background: var(--surface-2);
-  border-top: 1px solid var(--border);
+  background: var(--card);
+  border-top: 1px solid var(--hairline);
   padding-bottom: env(safe-area-inset-bottom, 0);
 }
 
@@ -17,12 +17,12 @@
   padding: 8px 0 6px;
   background: none;
   border: none;
-  color: var(--text-muted);
+  color: var(--text-3);
   cursor: pointer;
 }
 
 .tab[data-active="true"] {
-  color: var(--text-primary);
+  color: var(--gold);
 }
 
 .label {
