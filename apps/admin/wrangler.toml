@@ -14,6 +14,9 @@ compatibility_date = "2024-09-25"
 [build]
 command = "npm run build"
 
+# NOTE: no [vars] here on purpose -- this Worker has no custom script (just [assets] below),
+# so it never executes code and can't read Workers runtime vars. Frontend config (e.g. the
+# backend API URL) belongs in .env.production instead -- see that file.
 [assets]
 directory = "./dist"
 not_found_handling = "single-page-application"
