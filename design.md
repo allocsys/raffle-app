@@ -119,10 +119,9 @@ Persian retrofit has not started yet.
   this is a per-element exception on top of the logical-properties approach, not a competing strategy.
 - Still open: the actual per-screen RTL/Persian retrofit pass itself (screens 1-19 plus 16-18), and
   designing the new settings/profile screen that will host the language toggle.
-- Note: screen 18's "new listing defaults" card (ticket price, margin %) is a design-originated
-  addition — plan.md's Admin Panel section only names USD→toman rate as a platform-wide setting.
-  Worth confirming with product/plan.md that seeding new-listing defaults belongs in Settings
-  rather than being dropped, since it wasn't explicitly scoped there.
+- Resolved: screen 18's "new listing defaults" card (ticket price, margin %) is confirmed in scope —
+  plan.md's Admin Panel section now lists it as a platform-wide setting alongside the USD→toman
+  rate (see plan.md Admin Panel section). No design change needed; the screen already matched.
 - Numeral formatting (Persian numerals alongside toman/USD figures) remains an implementation detail,
   not yet decided — still listed in plan.md Open Questions.
 
