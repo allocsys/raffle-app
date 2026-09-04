@@ -1,15 +1,17 @@
 # Raffle App — Product Plan
 
 Telegram-first app where the platform (not end users) lists items with photos/descriptions, and
-users buy chance-based tickets (priced at item_value × 1.13 / total_tickets each, i.e. ticket
-revenue is 113% of item value at full sell-out) for a chance to win. A random ticket wins; since all
+users buy chance-based tickets — flat $1 each, with the total ticket count sized per item so that
+full sell-out yields the item's target margin (15% by default, admin-adjustable per item) — for a
+chance to win; buying multiple $1 tickets increases a user's odds. A random ticket wins; since all
 items are physical, winners are paid the item's cash value in wallet credits instead of receiving
 the physical item, avoiding shipping/delivery logistics entirely. Primary surface is a Telegram Bot
 + Telegram Mini App (WebApp), identifying users by their Telegram user ID.
 
 ## Core Pitch
 - Platform lists an item (single lister — the platform itself, not end users): photos + description
-- Buy tickets: item value × 1.13 spread evenly across all tickets, multiple tickets = better odds
+- Buy tickets: flat $1 each, more tickets bought = better odds; total ticket count is sized per item
+  to hit the item's target margin at sell-out (15% default, admin-adjustable)
 - Random draw: one ticket number wins the item
 - Referral system with bonuses, using per-user Telegram deep links
 - First-charge bonus (reward for a user's first payment)
@@ -54,12 +56,14 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
 - Odds transparency: show total tickets sold and win probability per ticket clearly on each listing
 - Winner wall / past winners feed to build credibility for new users
 - Auto-refund or reroll if an item doesn't sell enough tickets by its deadline, decided by a
-  threshold on percent of tickets sold: if tickets sold reach 91% or more of the item's total,
+  threshold on percent of tickets sold: if tickets sold reach the item's reroll threshold or more,
   the draw proceeds anyway among the tickets already sold (reroll, odds improve for existing
-  ticket-holders); below 91%, all tickets for that item are refunded in full to buyers' wallets.
-  Threshold set at 91% (not a round 90%) so that revenue at the floor (0.91 × 1.13 ≈ 1.028× item
-  value) stays above the fixed item-value payout to the winner even in the worst-case reroll
-  scenario, preserving margin instead of risking a payout that exceeds ticket revenue collected.
+  ticket-holders); below the threshold, all tickets for that item are refunded in full to buyers'
+  wallets. The threshold is computed fluidly per item from that item's margin, not hardcoded:
+  `reroll_threshold = ceil(100 / (1 + margin))`, e.g. at the 15% default margin this is
+  `ceil(100 / 1.15) = 87%` — the percent-sold point at which revenue collected first equals the
+  fixed item-value payout. This guarantees reroll never pays out more than was collected,
+  automatically, no matter what margin an admin sets for a given item.
   Refunds are paid out via whichever method the user requests (wallet credits, or converted back to
   a top-up method) with a conversion fee applied to cover processing/exchange-rate cost.
 - Draw result also posted to the bot chat / a public Telegram channel for extra visibility
@@ -86,14 +90,30 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
 - Platform-as-escrow: ticket payments are wallet credits logged against that item's pool in
   Postgres — the existing wallet ledger doubles as the escrow record, no separate escrow provider
   needed.
-- Ticket pricing: item_value × 1.13, spread evenly across the item's total ticket count. At full
-  sell-out this yields a 13% margin (covers platform running costs, not just profit); margin
-  compresses toward ~2.8% at the 91% reroll floor (see Trust & Fairness section) and is negative
-  below that floor, which is exactly why refund (not reroll) kicks in below 91%.
+- Ticket pricing: flat $1 per ticket. Ticket count for an item is derived from its target margin:
+  `ticket_count = ceil(item_value × (1 + margin) / $1)`. Default margin is 15% (e.g. a $500 item
+  defaults to 575 tickets at $1 = $575 revenue at sell-out, $500 payout, $75 margin). `ceil`
+  rounding means actual margin is always at or slightly above the target, never below. Reroll
+  threshold is computed per item from its margin (see Trust & Fairness section) so changing an
+  item's margin automatically keeps the reroll floor safe.
 - Payout: winner is paid the item's stated cash value in wallet credits at draw resolution (not the
   physical item) — all items are physical, but the platform ships nothing; this removes delivery
   confirmation/custody risk from the payout timing entirely. Winner can then withdraw those credits
   via the standard top-up rails in reverse, subject to the same conversion fee as refunds.
+
+### Admin Panel
+- Separate admin surface (not part of the Telegram Mini App) for creating/editing listings and
+  tuning platform economics, since the platform is the sole lister.
+- **Auth:** its own login + password, deliberately independent of Telegram `initData` auth used by
+  the Mini App — admin access shouldn't ride on a Telegram identity, and a separate credential
+  reduces blast radius if a Telegram account is ever compromised.
+- **Per-item configurable fields:** ticket price (default $1, overridable), margin % (default 15%),
+  ticket count (derived from margin by default, but overridable directly), reroll threshold (always
+  computed fluidly from margin — not directly editable, to preserve the payout-safety guarantee).
+- **Guardrails:** cautionary checks before a listing can be published/saved with non-default values
+  — e.g. warn (not necessarily hard-block) on a margin at or below 0%, or a manually-overridden
+  ticket count that would produce a margin below a sane floor — so an admin can't accidentally
+  fat-finger a listing into a guaranteed loss without at least a confirmation step.
 
 ### Payments — Wallet Top-Up
 - Crypto top-up: accept USDT (TRC20) and BNB (BEP20) via a crypto payment processor or direct
