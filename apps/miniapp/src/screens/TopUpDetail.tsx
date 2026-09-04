@@ -10,7 +10,7 @@
 // a real trigger to hang off of in this scaffold.
 import { useState } from "react";
 import { IconCopy, IconCheck, IconQrcode } from "@tabler/icons-react";
-import { useLanguage, Ltr } from "@/lib/i18n";
+import { useLanguage, Ltr, Num } from "@/lib/i18n";
 
 export type TopUpMethodId = "usdt" | "bnb" | "irr";
 
@@ -122,7 +122,7 @@ export function TopUpDetail({ methodId, onBack, onComplete }: TopUpDetailProps) 
             cursor: "pointer",
           }}
         >
-          {strings.topup.continueTo} {selectedGatewayLabel} · <Ltr>{Number(amountToman || 0).toLocaleString()} IRR</Ltr>
+          {strings.topup.continueTo} {selectedGatewayLabel} · <Num>{Number(amountToman || 0).toLocaleString()}</Num> IRR
         </button>
       </div>
     );
