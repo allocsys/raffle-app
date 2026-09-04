@@ -38,7 +38,7 @@ export function Settings() {
     }
 
     setError(null);
-    // TODO: persist to apps/bot-api once it exists — this only updates in-memory mock state.
+    // TODO: persist to apps/backend once it exists — this only updates in-memory mock state.
     const now = new Date();
     const updatedAt = now.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
     setSettings({
