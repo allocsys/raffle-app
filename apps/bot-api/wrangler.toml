@@ -7,6 +7,11 @@ main = "src/index.ts"
 compatibility_date = "2024-09-25"
 compatibility_flags = ["nodejs_compat"]
 
+# Typecheck gate before deploy (wrangler bundles TS itself via esbuild regardless of this,
+# but this catches type errors in CI/dashboard-driven deploys before they ship).
+[build]
+command = "npm run build"
+
 # Non-secret config. Secrets (BOT_TOKEN, ADMIN_JWT_SECRET, etc.) are set via
 # `wrangler secret put <NAME>` and must never be committed here.
 [vars]
