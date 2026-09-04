@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "@/App";
+import { LanguageProvider } from "@/lib/i18n";
 import { initTelegramWebApp } from "@/lib/telegram";
 import "@/styles/global.css";
 
@@ -13,6 +14,8 @@ if (!rootEl) {
 
 createRoot(rootEl).render(
   <StrictMode>
-    <App />
+    <LanguageProvider>
+      <App />
+    </LanguageProvider>
   </StrictMode>,
 );
