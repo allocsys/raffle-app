@@ -16,7 +16,7 @@ interface Strings {
   // old "1 in 850" / "2d 14h left" strings couldn't be numeral-formatted or translated at all —
   // see OddsText/formatCountdown below, which compose these with <Num> instead).
   common: {
-    oddsConnector: string; // composed as `1 ${oddsConnector} ${n}` — "1 in 850" / "۱ از ۸۵۰"
+    oddsConnector: string; // composed as `1 ${oddsConnector} ${n}` — "1 in 850" / "۱ در ۸۵۰"
     daysShort: string;
     hoursShort: string;
     minutesShort: string;
