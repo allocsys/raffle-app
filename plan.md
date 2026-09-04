@@ -167,34 +167,39 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
 - **Scope (decided):** bilingual app — Persian and English, user-toggleable. Not Persian-only, and
   not silently auto-switched based on Telegram `language_code` alone — though `language_code` can
   inform the initial default before a user makes an explicit choice.
-- **Coverage:** applies everywhere text appears — Mini App UI, Admin Panel, bot `/start` message,
-  outbound notifications, and generated social share cards.
+- **Coverage (decided):** applies to the Mini App UI, bot `/start` message, outbound notifications,
+  and generated social share cards. The Admin Panel (`apps/admin`) is explicitly scoped OUT of
+  localization — it's an internal-only surface and stays English/LTR-only. It has no `useLanguage`/
+  `LanguageProvider` infrastructure and none is planned.
 - **RTL:** Persian is RTL, so this is a layout-level requirement, not just a string-swap — nav
   direction, icon placement (chevrons, back arrows), text alignment, and numeral direction all need
   per-screen review when mirrored.
-- **Design status:** batches 1-4 (screens 1-19) were all approved in English/LTR only, before this
-  requirement existed. Screen 20 (settings/profile) is BUILT (implemented in commit bea4272, wired into App.tsx's Profile tab in commit 0c82afa) and provides the language toggle UI.
-- **Implementation status (in progress):** `apps/miniapp/src/lib/i18n.tsx` now has a working
-  `LanguageProvider` — a two-language (en/fa) string dictionary, `dir`/`lang` set on the document
-  root, and language choice persisted to `localStorage`. RTL strategy is CSS logical properties
-  (one codebase auto-mirrors under `dir="rtl"`), plus an `<Ltr>` wrapper component for content that
-  must stay left-to-right regardless of layout direction (USD/toman figures, ticket counts, draw
-  seeds, @handles). Feed, Watchlist, ItemDetail, Draw, and Wallet screens have matching dictionary
-  entries.
-  **Wiring status (updated):** Feed, ItemDetail, Draw, and Wallet now call `useLanguage()` and consume
-  the dictionary, alongside Settings.tsx (the first screen wired). Watchlist is partially wired —
-  its empty state uses the dictionary, but the screen header ("Watchlist." title, "Saved raffles"
-  label) is still hardcoded English; this is the one remaining wiring gap.
-  A round of RTL/bidi bugs was found and fixed across the wired screens: numeric content
-  (odds labels, ticket counts) that wasn't isolated in `<Ltr>` and was scrambling under RTL layout
-  (ItemCard "Live now" row, ItemDetail stats box, HeroCard), a dictionary-function anti-pattern
-  (`itemDetail.buyLabel(qty)`, which pre-concatenated a number into a translated string instead of
-  composing `<Ltr>{qty}</Ltr>` with a plain word string — since corrected, and established as the
-  pattern to avoid going forward), a hardcoded English "Quantity" label, a back-arrow that didn't
-  flip direction under RTL, and a low-contrast button on the Draw screen found during the same pass.
-  All fixed in commit 2351d87 (built on the HeroCard/i18n-string fixes in a6d2d3e and c88b212).
-  Persian numeral formatting is intentionally not implemented (numbers stay Western/Latin digits).
-  Persian translations are a first pass, flagged in code for native-speaker QA before launch.
+- **Design status:** all 20 designed screens are BUILT (miniapp: Feed, ItemDetail, Draw, Wallet,
+  Watchlist, Settings/Profile, Referral, TopUpDetail, Kyc, FirstChargeBonus, Outcome, ShareCard;
+  admin: Login, Overview, Listings, Settings, ListingForm).
+- **Implementation status:** `apps/miniapp/src/lib/i18n.tsx` has a working `LanguageProvider` — a
+  two-language (en/fa) string dictionary, `dir`/`lang` set on the document root, and language choice
+  persisted to `localStorage`. RTL strategy is CSS logical properties (one codebase auto-mirrors
+  under `dir="rtl"`), plus an `<Ltr>` wrapper component for content that must stay left-to-right
+  regardless of layout direction (crypto addresses, network names, draw seeds, @handles) and a
+  `<Num>`/`<OddsText>`/`toPersianDigits` set for converting genuine numeric quantities (prices,
+  ticket counts, balances, countdowns) to Persian digit glyphs.
+  **Wiring status: complete.** Every miniapp screen calls `useLanguage()` and consumes the
+  dictionary; no screen has hardcoded English left in its UI strings, and no dictionary-function
+  anti-pattern (pre-concatenating a number into a translated string) exists anywhere in the codebase.
+  Persian numeral formatting, once listed as deferred, is now implemented across Feed, ItemDetail,
+  Draw, Wallet, Referral, TopUpDetail, FirstChargeBonus, Outcome, and ShareCard.
+  A recurring class of RTL layout bug — hardcoded `textAlign: "left"`/`"right"` instead of the
+  logical `"start"`/`"end"` — was found and fixed across five spots (back buttons in Referral,
+  ItemDetail, TopUpDetail, Kyc; the Feed hero countdown block). This bug had slipped past an earlier
+  RTL fix pass because that pass focused on `<Ltr>`-wrapping and dictionary wiring, not hardcoded
+  physical-direction CSS properties.
+  **Persian translation QA:** an AI-assisted linguistic review of the full `fa` dictionary (~150
+  strings) found no grammar errors, no machine-translation artifacts, and consistent terminology and
+  register across all screens. Two subjective/stylistic notes were flagged (not fixed, since they're
+  not errors): `referral.tierHelperPrefix` reads slightly more like a noun phrase than an imperative
+  CTA, and `itemDetail.itemValue` uses the loanword "آیتم" where other strings lean more native. A
+  human native-speaker sign-off is still recommended before launch as a final check.
 
 ## Tech Stack (decided)
 - **Language/runtime:** Node.js + TypeScript end-to-end — bot, Mini App backend, and Mini App
