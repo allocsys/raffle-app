@@ -1,8 +1,12 @@
 // Screen 2 — Item detail. See design.md pattern notes: hero rounded photo area at top,
-// title in Sora font, gold progress bar, stat row (price and time-left using existing data fields
-// and timeLeftLabel string), full-width gold CTA button with var(--gold). Keep all existing quantity
-// stepper and purchase logic completely intact.
-import { useState, type CSSProperties } from "react";
+// title in Sora font, gold progress bar, stat row (price and time-left), full-width gold CTA
+// button with var(--gold). Keep all existing quantity stepper and purchase logic completely intact.
+//
+// Countdown: docs/index.html's mockup has a live setInterval countdown. This screen now mirrors
+// that with a real ticking countdown derived from MOCK.endsAt, styled in --coral like the mockup.
+// timeLeftLabel is kept as a static fallback string (used only if endsAt is ever absent) — nothing
+// elsewhere in the codebase reads either field, so this doesn't affect Feed/Watchlist's own Item type.
+import { useState, useEffect, type CSSProperties } from "react";
 import { ItemImage } from "@/components/ItemCard";
 import { useLanguage, Ltr } from "@/lib/i18n";
 
@@ -13,22 +17,45 @@ interface ItemDetailProps {
 
 const MOCK = {
   title: "iPhone 16 Pro",
-  imageUrl: undefined as string | undefined,
+  imageUrl: "https://images.unsplash.com/photo-1512941937669-90a1b58e7e9c?auto=format&fit=crop&w=800&q=80" as string | undefined,
   priceUsd: 1,
   priceToman: 580_000,
   oddsLabel: "1 in 850",
   timeLeftLabel: "2d left",
+  endsAt: Date.now() + 1000 * 60 * 60 * (24 * 2 + 14), // ~2d 14h out, matches timeLeftLabel above
   ticketsSold: 620,
   ticketsTotal: 850,
   watchlisted: false,
 };
 
+function formatCountdown(msRemaining: number): string {
+  if (msRemaining <= 0) return "Ended";
+  const totalSeconds = Math.floor(msRemaining / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (days > 0) return `${days}d ${hours}h left`;
+  if (hours > 0) return `${hours}h ${minutes}m left`;
+  return `${minutes}m ${seconds}s left`;
+}
+
 export function ItemDetail({ onBack }: ItemDetailProps) {
   const { strings } = useLanguage();
   const [qty, setQty] = useState(1);
   const [watchlisted, setWatchlisted] = useState(MOCK.watchlisted);
+  const [msRemaining, setMsRemaining] = useState(() => Math.max(0, MOCK.endsAt - Date.now()));
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setMsRemaining(Math.max(0, MOCK.endsAt - Date.now()));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, []);
+
   const total = (qty * MOCK.priceUsd).toFixed(2);
   const progressPct = Math.min(100, Math.round((MOCK.ticketsSold / MOCK.ticketsTotal) * 100));
+  const countdownLabel = formatCountdown(msRemaining);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20, paddingTop: 16 }}>
@@ -39,7 +66,7 @@ export function ItemDetail({ onBack }: ItemDetailProps) {
         ← {strings.itemDetail.back}
       </button>
 
-      <div style={{ position: "relative", borderRadius: "var(--radius-card)", overflow: "hidden", border: "1px solid var(--hairline)" }}>
+      <div style={{ position: "relative", aspectRatio: "16 / 10", borderRadius: "var(--radius-card)", overflow: "hidden", border: "1px solid var(--hairline)" }}>
         <ItemImage imageUrl={MOCK.imageUrl} title={MOCK.title} iconSize={40} />
       </div>
 
@@ -60,7 +87,9 @@ export function ItemDetail({ onBack }: ItemDetailProps) {
       <div style={{ display: "flex", flexDirection: "column", gap: 8, background: "var(--card)", border: "1px solid var(--hairline)", borderRadius: "var(--radius-card)", padding: 16 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, color: "var(--text-2)" }}>
           <span>{MOCK.oddsLabel}</span>
-          <span>{MOCK.timeLeftLabel}</span>
+          <span style={{ color: "var(--coral)", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+            <Ltr>{countdownLabel}</Ltr>
+          </span>
         </div>
 
         <div
