@@ -10,7 +10,7 @@
 // Telegram share-sheet handoff aren't wired yet — "Share" is a stub.
 import { IconPhoto, IconTrophy } from "@tabler/icons-react";
 import { ItemImage } from "@/components/ItemCard";
-import { useLanguage, Ltr } from "@/lib/i18n";
+import { useLanguage, OddsText } from "@/lib/i18n";
 
 export type ShareCardVariant = "purchase" | "win";
 
@@ -18,11 +18,11 @@ interface ShareCardProps {
   variant: ShareCardVariant;
   itemTitle: string;
   imageUrl?: string;
-  oddsLabel: string;
+  oddsDenominator: number;
   onBack?: () => void;
 }
 
-export function ShareCard({ variant, itemTitle, imageUrl, oddsLabel, onBack }: ShareCardProps) {
+export function ShareCard({ variant, itemTitle, imageUrl, oddsDenominator, onBack }: ShareCardProps) {
   const { strings, dir } = useLanguage();
   const isWin = variant === "win";
 
@@ -72,7 +72,7 @@ export function ShareCard({ variant, itemTitle, imageUrl, oddsLabel, onBack }: S
               <p style={{ fontSize: 13, color: "var(--text-2)", margin: 0 }}>{strings.share.purchaseCaption}</p>
               <p style={{ fontSize: 15, fontWeight: 600, color: "var(--text-1)", margin: 0 }}>{itemTitle}</p>
               <p style={{ fontSize: 12, color: "var(--text-2)", margin: 0 }}>
-                <Ltr>{oddsLabel}</Ltr> {strings.share.oddsWord}
+                <OddsText n={oddsDenominator} /> {strings.share.oddsWord}
               </p>
             </div>
           </>
@@ -89,7 +89,7 @@ export function ShareCard({ variant, itemTitle, imageUrl, oddsLabel, onBack }: S
             opacity: 0.8,
           }}
         >
-          <Ltr>{strings.share.brand}</Ltr>
+          {strings.share.brand}
         </span>
       </div>
 
