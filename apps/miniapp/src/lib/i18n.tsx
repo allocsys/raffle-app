@@ -319,7 +319,7 @@ const en: Strings = {
 // referralProgram/title dropped an unidiomatic "به". Everything else reviewed and left as-is.
 const fa: Strings = {
   common: {
-    oddsConnector: "از",
+    oddsConnector: "در",
     daysShort: " روز",
     hoursShort: " ساعت",
     minutesShort: " دقیقه",
