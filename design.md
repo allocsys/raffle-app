@@ -64,13 +64,17 @@ plan.md are backend/legal/ops concerns, not UI — intentionally out of scope fo
         Listings / Settings top nav, pill-tab style), this screen is the Overview page (approved:
         platform-wide stat cards — total users, all-time tickets sold, active listings, 30-day
         revenue — plus a listings list below with live ticket-sold progress bars and inline
-        edit/pause-resume controls per row). Listings and Settings as separate full pages are a
-        new scope item, not yet designed — see Batch 3 note below.
-
-NEW OPEN ITEM (this session): admin panel is now confirmed multi-page (Overview / Listings /
-Settings), but only the Overview page (screen 16) is designed. Listings (full listing management
-beyond the Overview summary rows) and Settings (platform-wide config, e.g. USD→toman rate from
-plan.md's Admin Panel section) are separate pages still needing scope + design.
+        edit/pause-resume controls per row).
+17. [x] **Admin listings management** — the Listings tab (full listing management beyond the
+        Overview summary rows): search field, status filter pills (All/Active/Paused/Ended),
+        compact "New listing" button, and a full row-list of every listing reusing screen 16's
+        row pattern exactly (title + edit/pause-resume icons, progress bar, tickets-sold/total +
+        margin caption), plus an empty state for a filtered-to-nothing view (approved).
+18. [x] **Admin settings** — the Settings tab (platform-wide config): exchange rate card
+        (USD→toman rate, manual entry, last-updated-by/when note reinforcing it's not a live feed)
+        and a new-listing-defaults card (ticket price, margin %, explicitly scoped to apply only
+        to new listings since existing ones can already override at creation) with inline-validated
+        save (approved).
 
 ## Screens to Design — Batch 4 (toman display retrofit)
 
