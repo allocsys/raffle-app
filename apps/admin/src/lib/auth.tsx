@@ -25,7 +25,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (password.length < 6) {
       return { ok: false, error: "Password must be at least 6 characters." };
     }
-    // TODO: real credential check against apps/bot-api once it exists.
+    // TODO: real credential check against apps/backend once it exists.
     setAdminEmail(email.trim());
     return { ok: true };
   }
