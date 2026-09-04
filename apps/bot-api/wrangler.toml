@@ -2,7 +2,10 @@
 # apps/miniapp (see plan.md Tech Stack — Mini App hosting/deployment topology). This is the
 # only worker that touches Postgres (via Hyperdrive) — the frontend worker calls this one
 # cross-origin, hence the CORS handling in src/api/middleware/cors.ts.
-name = "raffle-app-bot-api"
+# NOTE: this must exactly match the Worker's name in the Cloudflare dashboard, or
+# Workers Builds (git-connected deploys) will fail. Consistent with apps/miniapp ("miniapp")
+# and apps/admin ("admin").
+name = "backend"
 main = "src/index.ts"
 compatibility_date = "2024-09-25"
 compatibility_flags = ["nodejs_compat"]
