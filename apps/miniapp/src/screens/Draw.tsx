@@ -1,7 +1,7 @@
 // Screen 3 — Draw / winner reveal. Only the reveal state is scaffolded (per design.md, the live
 // spin/countdown state is still TBD since motion can't be mocked statically). Facts list uses
 // monospace for the draw seed to read as verifiable data.
-import { useLanguage, Ltr } from "@/lib/i18n";
+import { useLanguage, Ltr, Num } from "@/lib/i18n";
 
 interface DrawProps {
   onBack?: () => void;
@@ -54,11 +54,11 @@ export function Draw({ onBack }: DrawProps) {
       >
         <FactRow
           label={strings.draw.winningTicket}
-          value={<Ltr>{String(MOCK.winningTicket)}</Ltr>}
+          value={<Num>{MOCK.winningTicket}</Num>}
         />
         <FactRow
           label={strings.draw.totalTickets}
-          value={<Ltr>{String(MOCK.totalTickets)}</Ltr>}
+          value={<Num>{MOCK.totalTickets}</Num>}
         />
         <FactRow
           label={strings.draw.drawSeed}
