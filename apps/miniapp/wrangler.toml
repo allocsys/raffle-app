@@ -1,0 +1,13 @@
+# Frontend-only Worker: serves the built Mini App via Cloudflare Workers Static Assets.
+# Deployed independently from apps/bot-api (see plan.md Tech Stack — Mini App hosting/deployment
+# topology). This worker holds no Hyperdrive/Postgres binding; all API calls go cross-origin to
+# the bot-api worker (api.<domain>) with CORS, this one is app.<domain>.
+name = "raffle-app-miniapp"
+compatibility_date = "2024-09-25"
+
+[assets]
+directory = "./dist"
+not_found_handling = "single-page-application"
+
+# [env.production]
+# routes = [{ pattern = "app.example.com", custom_domain = true }]

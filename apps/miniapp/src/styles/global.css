@@ -1,0 +1,74 @@
+/* Design tokens — see design.md "Approved Patterns". Fall back to Telegram theme params where
+   set by lib/telegram.ts (--tg-*), otherwise use our own defaults so the app also looks correct
+   outside Telegram (local dev, previews). */
+:root {
+  --surface-1: var(--tg-secondary-bg-color, #f4f4f5);
+  --surface-2: #ffffff;
+  --border: #e4e4e7;
+
+  --text-primary: var(--tg-text-color, #18181b);
+  --text-secondary: #52525b;
+  --text-muted: var(--tg-hint-color, #a1a1aa);
+
+  --accent: var(--tg-button-color, #3b82f6);
+  --text-accent: var(--tg-link-color, #3b82f6);
+  --bg-accent: color-mix(in srgb, var(--accent) 14%, transparent);
+
+  --success: #16a34a;
+  --text-success: #16a34a;
+  --bg-success: color-mix(in srgb, var(--success) 14%, transparent);
+
+  --danger: #dc2626;
+
+  --radius-card: 12px;
+  --radius-sm: 8px;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  /* Batch 5 (Persian): Vazirmatn stacked ahead of the Latin sans stack once the RTL retrofit lands,
+     e.g. --font-sans: "Vazirmatn", -apple-system, ... — not yet wired in, see design.md Batch 5. */
+}
+
+:root[data-color-scheme="dark"] {
+  --surface-1: var(--tg-secondary-bg-color, #18181b);
+  --surface-2: #09090b;
+  --border: #27272a;
+  --text-primary: var(--tg-text-color, #fafafa);
+  --text-secondary: #a1a1aa;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  /* Logical properties throughout (per design.md Batch 5 RTL strategy) so the app auto-mirrors
+     under dir="rtl" without maintaining parallel layouts. */
+  text-align: start;
+}
+
+button,
+input {
+  font-family: inherit;
+}
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding-bottom: 64px; /* space for fixed bottom tab bar */
+}
+
+.app-content {
+  flex: 1;
+  padding: 16px;
+}
