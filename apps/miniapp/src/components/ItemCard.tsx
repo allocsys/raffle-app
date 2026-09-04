@@ -10,6 +10,10 @@ export interface Item {
   priceToman: number;
   oddsLabel: string;
   timeLeftLabel: string;
+  /** Optional live-countdown deadline (ms epoch). If present, screens may show a ticking
+   * countdown instead of the static timeLeftLabel — e.g. Feed's hero card. timeLeftLabel is
+   * always kept as the non-JS fallback/display default for plain ItemCard list rows. */
+  endsAt?: number;
   ticketsSold: number;
   ticketsTotal: number;
   watchlisted: boolean;
