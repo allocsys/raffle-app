@@ -117,13 +117,19 @@ Persian retrofit has not started yet.
   out of sync as screens change. Caveat: content that must stay LTR regardless of layout direction
   (monospace addresses, draw seeds, USD figures) needs an explicit `dir="ltr"` override per element —
   this is a per-element exception on top of the logical-properties approach, not a competing strategy.
-- Still open: the actual per-screen RTL/Persian retrofit pass itself (screens 1-19 plus 16-18), and
-  designing the new settings/profile screen that will host the language toggle.
+- Still open: the actual per-screen RTL/Persian retrofit pass itself (screens 1-19 plus 16-18).
+- **Settings/profile screen (screen 20) — designed and approved** (see "Screens to Design — Batch 5
+additions" and pattern notes below). Closes the Profile tab's prior dead end.
 - Resolved: screen 18's "new listing defaults" card (ticket price, margin %) is confirmed in scope —
   plan.md's Admin Panel section now lists it as a platform-wide setting alongside the USD→toman
   rate (see plan.md Admin Panel section). No design change needed; the screen already matched.
 - Numeral formatting (Persian numerals alongside toman/USD figures) remains an implementation detail,
   not yet decided — still listed in plan.md Open Questions.
+
+## Screens to Design — Batch 5 additions
+
+20. [x] **Settings / profile** — new screen hosting the language toggle decided above; also closes
+        the bottom tab bar's Profile tab, which previously had no destination (approved).
 
 ## Approved Patterns (from Marketplace feed, screen 1)
 - Card layout: photo placeholder on top, info block below, 12px radius, hairline border
@@ -302,6 +308,23 @@ Persian retrofit has not started yet.
   the widget system's validation rule) instead of a blocking disabled state — consistent with the
   admin login form's (screen 14) inline-validation approach rather than KYC's (screen 10) resubmit-
   after-the-fact pattern, since this is a single low-stakes settings save
+
+### Settings / profile, screen 20
+- Single raised card (surface-2, hairline border) holding the whole screen, not a row-list page —
+  this is a short, low-density screen so one card reads cleaner than several sectioned blocks
+- Header: avatar-initial circle (bg-accent tint) + display name + @handle, same avatar pattern as
+  the referral screen's referred-users list (screen 5)
+- KYC status shown as a quiet read-only row (icon + label + status word in text-success/muted/danger
+  matching screen 10's three states) — tapping it routes to screen 10's flow rather than editing
+  inline here
+- Language toggle: segmented pill control (English / فارسی), bg-accent fill on the active side —
+  same active-state treatment as the crypto asset tabs (screen 9) and KYC id-type tabs (screen 10),
+  reused here as the two-option language switch that drives the app's `dir="ltr"`/`dir="rtl"` state
+- Links section (referral program, terms and conditions, support): plain row-list, icon + label +
+  trailing chevron-right, same row pattern as wallet transaction history (screen 4) but navigational
+  rather than data
+- Deliberately does not duplicate wallet balance or referral stats — those stay owned by their own
+  screens (4 and 5); this screen links out rather than mirroring their data
 
 ### Watchlist, screen 8
 - Reuses the marketplace feed card pattern exactly (screen 1) — watchlist is the feed filtered to
