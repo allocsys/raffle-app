@@ -14,7 +14,7 @@ interface Strings {
   // Cross-cutting words used to compose numeric phrases (odds ratios, countdowns) from a shared
   // shape across screens, rather than baking pre-formatted English sentences into mock data (the
   // old "1 in 850" / "2d 14h left" strings couldn't be numeral-formatted or translated at all —
-  // see OddsText/formatCountdown below, which compose these with <Num> instead).
+  // see OddsText/Countdown below, which compose these with <Num> instead).
   common: {
     daysShort: string;
     hoursShort: string;
@@ -582,11 +582,31 @@ function formatOddsPercent(n: number): string {
   return `${Math.round(percent)}%`;
 }
 
-// Locale-aware countdown formatter shared by Feed's hero clock and ItemDetail's granular countdown.
-// `style: "clock"` -> "2d 14:23:05" / "۲ روز ۱۴:۲۳:۰۵" (HeroCard). `style: "words"` -> "2d 14h left"
-// / "۲ روز ۱۴ ساعت مانده" (ItemDetail). Callers wrap the result in <Num> to localize the digits.
-export function formatCountdown(msRemaining: number, common: Strings["common"], style: "clock" | "words"): string {
-  if (msRemaining <= 0) return style === "clock" ? "00:00:00" : common.ended;
+// Locale-aware countdown, shared by Feed's hero clock and ItemDetail's granular countdown.
+// `style: "clock"` -> "2d 14:23:05" (HeroCard). `style: "words"` -> "2d 14h left" (ItemDetail).
+//
+// IMPORTANT: this used to be `formatCountdown`, a function returning a single string like
+// `${days}${daysShort} ${pad(hours)}:${pad(minutes)}:${pad(seconds)}` — daysShort/hoursShort/
+// minutesShort/secondsShort/left are full translated words under fa (" روز", " ساعت", "مانده",
+// etc, not neutral abbreviations), so that string mixed translated WORDS with numbers, and every
+// call site wrapped the whole thing in a single <Num> isolate. That's the exact anti-pattern that
+// broke OddsText's reading order under RTL (see OddsText above) — only digits + neutral
+// punctuation (%, /, :, .) are safe inside one Num isolate together. Fixed the same way: each
+// number gets its own <Num>, and translated words render outside any isolate, as plain RTL-flowed
+// text. `days > 0 && style === "clock"` further needs the digit run split in two (the day count,
+// then the HH:MM:SS clock) since a translated word sits between them.
+export function Countdown({
+  msRemaining,
+  common,
+  style,
+}: {
+  msRemaining: number;
+  common: Strings["common"];
+  style: "clock" | "words";
+}): ReactNode {
+  if (msRemaining <= 0) {
+    return style === "clock" ? <Num>00:00:00</Num> : <>{common.ended}</>;
+  }
   const totalSeconds = Math.floor(msRemaining / 1000);
   const days = Math.floor(totalSeconds / 86400);
   const hours = Math.floor((totalSeconds % 86400) / 3600);
@@ -595,12 +615,39 @@ export function formatCountdown(msRemaining: number, common: Strings["common"], 
   const pad = (n: number) => String(n).padStart(2, "0");
 
   if (style === "clock") {
-    return days > 0
-      ? `${days}${common.daysShort} ${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
-      : `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+    const clock = `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+    if (days <= 0) return <Num>{clock}</Num>;
+    return (
+      <>
+        <Num>{days}</Num>
+        {common.daysShort} <Num>{clock}</Num>
+      </>
+    );
   }
 
-  if (days > 0) return `${days}${common.daysShort} ${hours}${common.hoursShort} ${common.left}`;
-  if (hours > 0) return `${hours}${common.hoursShort} ${minutes}${common.minutesShort} ${common.left}`;
-  return `${minutes}${common.minutesShort} ${seconds}${common.secondsShort} ${common.left}`;
+  if (days > 0) {
+    return (
+      <>
+        <Num>{days}</Num>
+        {common.daysShort} <Num>{hours}</Num>
+        {common.hoursShort} {common.left}
+      </>
+    );
+  }
+  if (hours > 0) {
+    return (
+      <>
+        <Num>{hours}</Num>
+        {common.hoursShort} <Num>{minutes}</Num>
+        {common.minutesShort} {common.left}
+      </>
+    );
+  }
+  return (
+    <>
+      <Num>{minutes}</Num>
+      {common.minutesShort} <Num>{seconds}</Num>
+      {common.secondsShort} {common.left}
+    </>
+  );
 }
