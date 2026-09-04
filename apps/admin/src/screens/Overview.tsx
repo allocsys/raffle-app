@@ -3,7 +3,7 @@
 // listings, revenue) with leading icons, listings section as a row-list (reusing ListingRow),
 // compact "New listing" button routing to screen 15's create/edit form.
 import { IconUsers, IconTicket, IconList, IconCash } from "@tabler/icons-react";
-import { MOCK_LISTINGS, MOCK_PLATFORM_STATS, type Listing } from "@/lib/mockData";
+import { MOCK_PLATFORM_STATS, type Listing } from "@/lib/mockData";
 import { ListingRow } from "@/components/ListingRow";
 
 interface OverviewProps {
