@@ -22,7 +22,7 @@ Each screen gets mocked up, revised until approved, then marked done below.
 
 ## Status
 Batch 1 (7 screens) approved. Reviewed against plan.md and found gaps — batch 2 below.
-Screens 8, 9, 10, and 11 approved. Moving to screen 12 (Auto-refund / reroll outcome).
+Screens 8 through 12 approved. Moving to screen 13 (Social share card) — last screen in batch 2.
 
 ## Screens to Design — Batch 2 (gaps found vs. plan.md)
 
@@ -36,8 +36,8 @@ Screens 8, 9, 10, and 11 approved. Moving to screen 12 (Auto-refund / reroll out
        functional gap, not just nice-to-have (approved: submission form + three status states)
 11. [x] **First-charge bonus moment** — no screen/state currently shows this bonus being granted
        to a new user on their first payment (approved: one-time modal with balance breakdown)
-12. [ ] **Auto-refund / reroll outcome** — no state exists for "this item didn't sell enough
-       tickets by its deadline"
+12. [x] **Auto-refund / reroll outcome** — no state exists for "this item didn't sell enough
+       tickets by its deadline" (approved: two variants, refund and reroll, split by 80% threshold)
 13. [ ] **Social share card** — the auto-generated shareable image for a ticket purchase or a win,
        shared via Telegram's forward/share sheet
 
@@ -142,6 +142,21 @@ plan.md are backend/legal/ops concerns, not UI — intentionally out of scope fo
 - No confetti, no motion flourish — stays within the app's own principle that animation reinforces
   trust/urgency, not marketing decoration
 - Single "Continue" CTA dismisses back to wallet, no secondary action needed
+
+### Auto-refund / reroll outcome, screen 12
+- Threshold rule (also in plan.md): 80% or more of an item's tickets sold by deadline -> reroll;
+  below 80% -> full refund. Same card shape and gray (surface-1, not accent/success) icon-in-circle
+  for both variants — neither is a win or a bonus, so both stay visually flat/neutral, distinct from
+  the draw/winner reveal (screen 3) and first-charge bonus (screen 11) circle treatments
+- Refund variant: ti-rotate icon, headline "Not enough tickets sold", copy leads with the plain
+  reason before the mechanic ("didn't reach its minimum... refunded to your wallet"), breakdown
+  block shows the buyer's ticket count, refund amount (+credits, text-success), and tickets-sold-
+  vs-needed so the outcome isn't arbitrary-feeling
+- Reroll variant: ti-refresh icon, headline "Draw proceeding with fewer tickets", copy explicitly
+  reframes the outcome as a benefit ("everyone's odds just improved"), breakdown block shows the
+  buyer's ticket count, original odds, and new odds (new odds in text-success — the genuinely good
+  part of this outcome)
+- Both end in a single CTA ("Back to feed" / "Got it") dismissing the state, no secondary action
 
 ### Watchlist, screen 8
 - Reuses the marketplace feed card pattern exactly (screen 1) — watchlist is the feed filtered to
