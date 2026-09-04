@@ -1,5 +1,5 @@
 # Frontend-only Worker: serves the built Admin Panel via Cloudflare Workers Static Assets.
-# Deployed independently from apps/miniapp and apps/bot-api (see plan.md Tech Stack). This worker
+# Deployed independently from apps/miniapp and apps/backend (see plan.md Tech Stack). This worker
 # holds no Hyperdrive/Postgres binding; all API calls go cross-origin to the bot-api worker
 # (api.<domain>) with CORS. This one is admin.<domain> — a separate origin from app.<domain>,
 # reinforcing that it's a distinct surface with its own auth (design.md screen 14).
