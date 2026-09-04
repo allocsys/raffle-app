@@ -8,6 +8,7 @@
 // hero item isn't duplicated in the list underneath.
 import { useState, useEffect } from "react";
 import { ItemCard, ItemImage, type Item } from "@/components/ItemCard";
+import { useLanguage, Ltr } from "@/lib/i18n";
 
 const MOCK_ITEMS: Item[] = [
   {
@@ -56,6 +57,7 @@ const MOCK_WINNERS: Winner[] = [
 ];
 
 function WinnerWall({ winners }: { winners: Winner[] }) {
+  const { strings } = useLanguage();
   return (
     <div style={{ display: "flex", gap: 10, overflowX: "auto" }}>
       {winners.map((winner) => (
@@ -84,7 +86,7 @@ function WinnerWall({ winners }: { winners: Winner[] }) {
               marginBottom: 8,
             }}
           >
-            ● won
+            ● {strings.feed.wonBadge}
           </div>
           <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 2, color: "var(--text-1)" }}>
             {winner.name}
@@ -118,6 +120,7 @@ function formatHeroCountdown(msRemaining: number): string {
 }
 
 function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => void }) {
+  const { strings } = useLanguage();
   const [msRemaining, setMsRemaining] = useState(() =>
     Math.max(0, (item.endsAt ?? Date.now()) - Date.now())
   );
@@ -156,7 +159,7 @@ function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => v
             borderRadius: 100,
           }}
         >
-          ending soon
+          {strings.feed.heroEndingSoon}
         </div>
       </div>
 
@@ -169,15 +172,15 @@ function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => v
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
           <div>
-            <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 2 }}>ticket price</div>
+            <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 2 }}>{strings.feed.heroTicketPrice}</div>
             <div style={{ fontFamily: "var(--font-heading)", fontSize: 20, fontWeight: 600, color: "var(--gold)", fontVariantNumeric: "tabular-nums" }}>
-              ${item.priceUsd.toFixed(2)}
+              <Ltr>${item.priceUsd.toFixed(2)}</Ltr>
             </div>
           </div>
           <div style={{ textAlign: "right" }}>
-            <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 2 }}>draw in</div>
+            <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 2 }}>{strings.feed.heroDrawIn}</div>
             <div style={{ fontFamily: "var(--font-heading)", fontSize: 20, fontWeight: 600, color: "var(--coral)", fontVariantNumeric: "tabular-nums" }}>
-              {formatHeroCountdown(msRemaining)}
+              <Ltr>{formatHeroCountdown(msRemaining)}</Ltr>
             </div>
           </div>
         </div>
@@ -187,8 +190,8 @@ function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => v
             <div style={{ width: `${progressPct}%`, height: "100%", background: "var(--gold)", borderRadius: 100 }} />
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--text-3)" }}>
-            <span>{item.ticketsSold} / {item.ticketsTotal} tickets</span>
-            <span>{item.oddsLabel} odds</span>
+            <span><Ltr>{strings.feed.heroTicketsCaption(item.ticketsSold, item.ticketsTotal)}</Ltr></span>
+            <span>{strings.feed.heroOddsCaption(item.oddsLabel)}</span>
           </div>
         </div>
 
@@ -207,7 +210,7 @@ function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => v
             cursor: "pointer",
           }}
         >
-          Buy a ticket
+          {strings.feed.heroBuyButton}
         </button>
       </div>
     </div>
@@ -215,6 +218,7 @@ function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => v
 }
 
 export function Feed({ onSelectItem }: FeedProps) {
+  const { strings } = useLanguage();
   const [items, setItems] = useState(MOCK_ITEMS);
 
   function toggleWatchlist(id: string) {
@@ -230,14 +234,14 @@ export function Feed({ onSelectItem }: FeedProps) {
     <div style={{ display: "flex", flexDirection: "column", gap: 16, paddingTop: 16 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <h1 style={{ fontFamily: "var(--font-heading)", fontSize: 22, fontWeight: 700, color: "var(--text-1)", margin: 0 }}>
-          Raffle<span style={{ color: "var(--gold)" }}>.</span>
+          {strings.feed.brand}<span style={{ color: "var(--gold)" }}>.</span>
         </h1>
       </div>
 
       {featured && <HeroCard item={featured} onSelect={onSelectItem} />}
 
       <div style={{ fontSize: 13, fontFamily: "var(--font-heading)", fontWeight: 600, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-        Live now
+        {strings.feed.liveNow}
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -252,7 +256,7 @@ export function Feed({ onSelectItem }: FeedProps) {
       </div>
 
       <div style={{ fontSize: 13, fontFamily: "var(--font-heading)", fontWeight: 600, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-        Winner wall
+        {strings.feed.winnerWall}
       </div>
 
       <WinnerWall winners={MOCK_WINNERS} />
