@@ -22,7 +22,7 @@ Each screen gets mocked up, revised until approved, then marked done below.
 
 ## Status
 Batch 1 (7 screens) approved. Reviewed against plan.md and found gaps — batch 2 below.
-Screens 8, 9, and 10 approved. Moving to screen 11 (First-charge bonus moment).
+Screens 8, 9, 10, and 11 approved. Moving to screen 12 (Auto-refund / reroll outcome).
 
 ## Screens to Design — Batch 2 (gaps found vs. plan.md)
 
@@ -34,8 +34,8 @@ Screens 8, 9, and 10 approved. Moving to screen 11 (First-charge bonus moment).
 10. [x] **KYC / age verification flow** — flagged as a compliance requirement in plan.md; also the
        thing that gates the "verified" segment in the referral tier progress bar, so it's a real
        functional gap, not just nice-to-have (approved: submission form + three status states)
-11. [ ] **First-charge bonus moment** — no screen/state currently shows this bonus being granted
-       to a new user on their first payment
+11. [x] **First-charge bonus moment** — no screen/state currently shows this bonus being granted
+       to a new user on their first payment (approved: one-time modal with balance breakdown)
 12. [ ] **Auto-refund / reroll outcome** — no state exists for "this item didn't sell enough
        tickets by its deadline"
 13. [ ] **Social share card** — the auto-generated shareable image for a ticket purchase or a win,
@@ -129,6 +129,19 @@ plan.md are backend/legal/ops concerns, not UI — intentionally out of scope fo
   - Needs resubmission: plain danger-colored icon (no circle, to avoid implying a positive result),
     copy names the specific problem and fix ( "too blurry... try again in good lighting") rather
     than a generic failure message, paired with a compact resubmit CTA
+
+### First-charge bonus moment, screen 11
+- Modal, not a toast — fires exactly once per user (their first successful top-up of any kind),
+  so it earns a dedicated interruption rather than a passing notification that's easy to miss
+- Icon-in-circle uses bg-accent (not bg-success) — deliberately distinct from the KYC-verified
+  circle treatment; this is a promotional moment, not a confirmation of correctness, and the two
+  shouldn't look identical
+- Balance breakdown (top-up amount / bonus amount / new total) as a nested surface-1 block, same
+  label/value list pattern as the draw/winner facts list — makes the bonus math legible instead of
+  just asserting "you got a bonus"
+- No confetti, no motion flourish — stays within the app's own principle that animation reinforces
+  trust/urgency, not marketing decoration
+- Single "Continue" CTA dismisses back to wallet, no secondary action needed
 
 ### Watchlist, screen 8
 - Reuses the marketplace feed card pattern exactly (screen 1) — watchlist is the feed filtered to
