@@ -182,8 +182,6 @@ const en: Strings = {
     heroEndingSoon: "ending soon",
     heroTicketPrice: "ticket price",
     heroDrawIn: "draw in",
-    // NOTE (en unchanged, fa reworked below): kept here only so this diff context anchors correctly.
-    __anchor: undefined as never,
     heroTicketsWord: "tickets",
     heroOddsWord: "odds",
     heroBuyButton: "Buy a ticket",
