@@ -194,6 +194,16 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
   ItemDetail, TopUpDetail, Kyc; the Feed hero countdown block). This bug had slipped past an earlier
   RTL fix pass because that pass focused on `<Ltr>`-wrapping and dictionary wiring, not hardcoded
   physical-direction CSS properties.
+  A second, subtler bidi bug was found and fixed in `OddsText`: it composed "1 in N" odds
+  (`1 ${oddsConnector} ${n}`, e.g. "1 in 850" / "۱ در ۸۵۰") by baking the translated connector
+  word ("in"/"در") *inside* the same `<Num dir="ltr">` isolate as the numbers. That reads correctly
+  in isolation but scrambles the visual reading order once embedded in the page's surrounding RTL
+  flow — confirmed on-device (screenshot showed "در ۵۲۰ ۱ شانس" instead of "۱ در ۵۲۰ شانس").
+  Root cause: a translated WORD must never sit inside a `Num`/`Ltr` isolate together with numbers —
+  only digits and neutral punctuation (`%`, `/`, `:`, `.`) are safe there, same as the established
+  `progressPct`/ticket-count patterns elsewhere. Fixed by replacing "1 in N" phrasing with a
+  percentage (`100/n`, adaptive precision) across the whole app (both languages, not just Persian) —
+  `oddsConnector` removed from the dictionary entirely as now-unused.
   **Persian translation QA:** an AI-assisted linguistic review of the full `fa` dictionary (~150
   strings) found no grammar errors, no machine-translation artifacts, and consistent terminology and
   register across all screens. Two subjective/stylistic notes were flagged (not fixed, since they're
