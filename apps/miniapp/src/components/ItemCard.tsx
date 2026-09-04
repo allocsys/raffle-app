@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { IconHeart, IconHeartFilled, IconPhoto } from "@tabler/icons-react";
-import { useLanguage, Ltr, Num, OddsText } from "@/lib/i18n";
+import { useLanguage, Num, OddsText } from "@/lib/i18n";
 
 export interface Item {
   id: string;
