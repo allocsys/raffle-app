@@ -1,0 +1,75 @@
+// Mirrors migrations/0001_init.sql. Hand-kept in sync for now — no query-builder/codegen wired
+// up yet (tracked alongside the other open infra items in plan.md).
+
+export interface UserRow {
+  telegram_id: string; // bigint comes back as string from postgres.js by default
+  username: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  language_code: string | null;
+  referred_by: string | null;
+  kyc_status: "none" | "pending" | "verified" | "rejected";
+  created_at: Date;
+}
+
+export interface ItemRow {
+  id: string;
+  title: string;
+  description: string;
+  image_url: string | null;
+  value_usd: string; // numeric comes back as string from postgres.js by default
+  ticket_price_usd: string;
+  margin_pct: string;
+  ticket_count: number;
+  tickets_sold: number;
+  reroll_threshold: number;
+  status: "open" | "drawing" | "sold_out" | "completed" | "rerolled" | "refunded";
+  ends_at: Date;
+  created_at: Date;
+}
+
+export interface TicketRow {
+  id: string;
+  item_id: string;
+  user_id: string;
+  ticket_number: number;
+  created_at: Date;
+}
+
+export type WalletTransactionType =
+  | "topup_crypto"
+  | "topup_stars"
+  | "topup_irr"
+  | "ticket_purchase"
+  | "refund"
+  | "payout"
+  | "referral_bonus"
+  | "first_charge_bonus";
+
+export interface WalletTransactionRow {
+  id: string;
+  user_id: string;
+  amount_usd: string;
+  type: WalletTransactionType;
+  reference_id: string | null;
+  metadata: Record<string, unknown>;
+  created_at: Date;
+}
+
+export interface DrawRow {
+  id: string;
+  item_id: string;
+  winning_ticket_number: number | null;
+  winner_user_id: string | null;
+  seed: string;
+  status: "pending" | "completed" | "rerolled";
+  created_at: Date;
+  completed_at: Date | null;
+}
+
+export interface PlatformSettingsRow {
+  usd_to_toman_rate: string;
+  default_ticket_price_usd: string;
+  default_margin_pct: string;
+  updated_at: Date;
+}

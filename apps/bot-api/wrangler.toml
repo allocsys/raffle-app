@@ -1,0 +1,37 @@
+# Backend Worker: Telegram bot webhook + Mini App API. Deployed independently from
+# apps/miniapp (see plan.md Tech Stack — Mini App hosting/deployment topology). This is the
+# only worker that touches Postgres (via Hyperdrive) — the frontend worker calls this one
+# cross-origin, hence the CORS handling in src/api/middleware/cors.ts.
+name = "raffle-app-bot-api"
+main = "src/index.ts"
+compatibility_date = "2024-09-25"
+compatibility_flags = ["nodejs_compat"]
+
+# Non-secret config. Secrets (BOT_TOKEN, ADMIN_JWT_SECRET, etc.) are set via
+# `wrangler secret put <NAME>` and must never be committed here.
+[vars]
+# Origin allowed to call this API cross-origin — the deployed apps/miniapp Worker's URL.
+MINIAPP_ORIGIN = "https://app.example.com"
+
+# Hyperdrive binding: pools + caches queries against the managed Postgres instance (see
+# plan.md Tech Stack — Database). Replace `id` with the Hyperdrive config id after running
+# `wrangler hyperdrive create raffle-app-db --connection-string="postgres://..."`.
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "REPLACE_WITH_HYPERDRIVE_ID"
+
+# Queue producer binding: this worker enqueues draw-execution and payment-confirmation-polling
+# jobs (see plan.md Tech Stack — Async jobs). The consumer is defined in the same worker
+# (src/queues/consumer.ts) via the [[queues.consumers]] block below — Workers don't run
+# long-lived processes, so BullMQ-style in-process workers aren't an option here.
+[[queues.producers]]
+binding = "DRAW_QUEUE"
+queue = "raffle-app-draw-queue"
+
+[[queues.consumers]]
+queue = "raffle-app-draw-queue"
+max_batch_size = 10
+max_retries = 3
+
+# [env.production]
+# routes = [{ pattern = "api.example.com", custom_domain = true }]
