@@ -69,9 +69,12 @@ Telegram Bot + Telegram Mini App (WebApp), identifying users by their Telegram u
 - Wallet/credits system to hold bonuses, refunds, and referral payouts, tied to Telegram user ID
 
 ### Payments — Wallet Top-Up
-- Crypto top-up: accept major coins/stablecoins (e.g. USDT) via a crypto payment processor or
-  direct wallet address + on-chain confirmation; consider Telegram's native TON/Stars integration
-  as an additional in-platform option
+- Crypto top-up: accept USDT (TRC20) and BNB (BEP20) via a crypto payment processor or direct
+  wallet address + on-chain confirmation; each asset shows its own deposit address/QR and correct
+  network label to avoid misdirected sends
+- Telegram Stars: accepted via Telegram's native in-app payment flow (Bot API `sendInvoice` with
+  `XTR` currency) — this uses Telegram's own payment sheet, not custom UI; simplest top-up path
+  since it requires no external gateway or on-chain confirmation
 - Iranian Rial (IRR) top-up: integrate a local Iranian payment gateway (e.g. ZarinPal, IDPay,
   ZibPay) since major international processors (Stripe, PayPal, etc.) generally don't support Iran
 - Wallet stores balance in a normalized unit (credits) with clear conversion rates shown for both
