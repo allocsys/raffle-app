@@ -18,16 +18,25 @@ command = "npm run build"
 # Non-secret config. Secrets (BOT_TOKEN, ADMIN_JWT_SECRET, etc.) are set via
 # `wrangler secret put <NAME>` and must never be committed here.
 [vars]
-# Origin allowed to call this API cross-origin — the deployed apps/miniapp Worker's URL.
-MINIAPP_ORIGIN = "https://app.example.com"
+# EDIT ME: the deployed apps/miniapp Worker's real URL (workers.dev or custom domain).
+# Origin allowed to call this API cross-origin -- see src/api/middleware/cors.ts.
+MINIAPP_ORIGIN = "https://miniapp.REPLACE_WITH_YOUR_SUBDOMAIN.workers.dev"
 
-# Hyperdrive binding: pools + caches queries against the managed Postgres instance (see
-# plan.md Tech Stack — Database). Replace `id` with the Hyperdrive config id after running
-# `wrangler hyperdrive create raffle-app-db --connection-string="postgres://..."`.
+# EDIT ME: the deployed apps/admin Worker's real URL. Placeholder only for now --
+# not yet read by any CORS middleware, since admin-facing backend routes don't exist
+# yet (see plan.md Backend Status / next-session priority #2). Wire this into
+# cors.ts once those routes are built.
+ADMIN_ORIGIN = "https://admin.REPLACE_WITH_YOUR_SUBDOMAIN.workers.dev"
+
+# EDIT ME: Hyperdrive binding: pools + caches queries against the managed Postgres instance
+# (see plan.md Tech Stack — Database). Replace `id` below with the real Hyperdrive config id
+# after running `wrangler hyperdrive create raffle-app-db --connection-string="postgres://..."`.
 [[hyperdrive]]
 binding = "HYPERDRIVE"
 id = "REPLACE_WITH_HYPERDRIVE_ID"
 
+# EDIT ME (if you rename the queue): must match a queue you've created --
+# `wrangler queues create raffle-app-draw-queue` -- or deploy will fail.
 # Queue producer binding: this worker enqueues draw-execution and payment-confirmation-polling
 # jobs (see plan.md Tech Stack — Async jobs). The consumer is defined in the same worker
 # (src/queues/consumer.ts) via the [[queues.consumers]] block below — Workers don't run
