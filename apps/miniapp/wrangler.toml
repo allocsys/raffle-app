@@ -3,12 +3,9 @@
 # topology). This worker holds no Hyperdrive/Postgres binding; all API calls go cross-origin to
 # the bot-api worker (api.<domain>) with CORS, this one is app.<domain>.
 # NOTE: this must exactly match the Worker's name in the Cloudflare dashboard, or
-# Workers Builds (git-connected deploys) will fail. The dashboard project for this
-# app was originally created as "raffle-app", so we match that here rather than
-# renaming the live Worker (which would require delete+recreate and risks losing
-# routes/secrets). apps/admin and apps/bot-api keep their own "raffle-app-*" names
-# since those dashboard projects were created that way from the start.
-name = "raffle-app"
+# Workers Builds (git-connected deploys) will fail. Consistent with apps/admin
+# (raffle-app-admin) and apps/bot-api (raffle-app-bot-api).
+name = "raffle-app-miniapp"
 compatibility_date = "2024-09-25"
 
 # Wrangler runs this automatically before `deploy`/`dev`, so even a bare `wrangler deploy`
