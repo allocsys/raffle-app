@@ -7,6 +7,8 @@ const MOCK_ITEMS: Item[] = [
   {
     id: "1",
     title: "iPhone 16 Pro",
+    imageUrl:
+      "https://images.unsplash.com/photo-1592286927505-1def25115481?w=640&h=400&fit=crop",
     priceUsd: 1,
     priceToman: 580_000,
     oddsLabel: "1 in 850",
@@ -18,6 +20,7 @@ const MOCK_ITEMS: Item[] = [
   {
     id: "2",
     title: "PS5 Pro bundle",
+    // Intentionally left without an imageUrl to exercise ItemImage's no-photo fallback state too.
     priceUsd: 1,
     priceToman: 580_000,
     oddsLabel: "1 in 520",

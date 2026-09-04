@@ -1,7 +1,9 @@
 // Screen 2 — Item detail. See design.md pattern notes: stat-pair mini-cards (with toman lines per
 // batch 4), quantity stepper, full-width CTA with live total, quiet watchlist link below it.
-// Scaffold: local qty state only, no purchase call, mock item.
+// Scaffold: local qty state only, no purchase call, mock item. Image loading reuses ItemImage
+// (screen 1's card component) so both screens share one real <img>/fallback implementation.
 import { useState, type CSSProperties } from "react";
+import { ItemImage } from "@/components/ItemCard";
 import { useLanguage, Ltr } from "@/lib/i18n";
 
 interface ItemDetailProps {
@@ -11,6 +13,7 @@ interface ItemDetailProps {
 
 const MOCK = {
   title: "iPhone 16 Pro",
+  imageUrl: undefined as string | undefined,
   valueUsd: 999,
   valueToman: 579_000_000,
   ticketUsd: 1,
@@ -27,19 +30,8 @@ export function ItemDetail({ onBack }: ItemDetailProps) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div
-        style={{
-          position: "relative",
-          aspectRatio: "4 / 3",
-          background: "var(--surface-1)",
-          borderRadius: "var(--radius-card)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          color: "var(--text-muted)",
-        }}
-      >
-        photo
+      <div style={{ position: "relative", borderRadius: "var(--radius-card)", overflow: "hidden" }}>
+        <ItemImage imageUrl={MOCK.imageUrl} title={MOCK.title} aspectRatio="4 / 3" iconSize={36} />
         <span
           style={{
             position: "absolute",

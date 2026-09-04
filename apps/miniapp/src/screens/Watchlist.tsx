@@ -2,6 +2,7 @@
 // is the filtered dataset and the filled-heart affordance (handled inside ItemCard by `watchlisted`)
 // plus an empty state per design.md's CDS empty-state convention. Scaffold: mock data only.
 import { useState } from "react";
+import { IconHeart } from "@tabler/icons-react";
 import { ItemCard, type Item } from "@/components/ItemCard";
 import { useLanguage } from "@/lib/i18n";
 
@@ -45,7 +46,7 @@ export function Watchlist({ onSelectItem, onNavigateToFeed }: WatchlistProps) {
           color: "var(--text-muted)",
         }}
       >
-        <span style={{ fontSize: 28 }}>♡</span>
+        <IconHeart size={28} stroke={1.5} />
         <p style={{ fontSize: 15, fontWeight: 500, color: "var(--text-primary)", margin: 0 }}>
           {strings.watchlist.emptyHeadline}
         </p>
