@@ -146,7 +146,8 @@ Telegram Bot + Telegram Mini App (WebApp), identifying users by their Telegram u
 ## Open Questions / Next Steps
 - [x] Bot framework/hosting choice — Node.js + TypeScript + grammY, deployed on Cloudflare Workers
       (see Tech Stack section above)
-- [ ] Mini App hosting and `initData` validation implementation details
+- [x] Mini App hosting and `initData` validation implementation details — separate frontend/backend
+      Workers in one monorepo (see Tech Stack section above)
 - [ ] Payment processor and payout/escrow model for item value + fees
 - [ ] Legal review of raffle/lottery regulations per launch market, and Telegram platform policy fit
 - [ ] Draw randomness: verifiable/provably-fair mechanism (e.g. commit-reveal, on-chain VRF, or
