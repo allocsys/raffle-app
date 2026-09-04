@@ -6,11 +6,24 @@
 // callers so grouping/punctuation doesn't get bidi-reordered under RTL (design.md's "content that
 // must stay LTR regardless of layout direction" caveat — USD/toman figures, ticket counts, draw
 // seeds, @handles).
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, Fragment, type ReactNode } from "react";
 
 export type Language = "en" | "fa";
 
 interface Strings {
+  // Cross-cutting words used to compose numeric phrases (odds ratios, countdowns) from a shared
+  // shape across screens, rather than baking pre-formatted English sentences into mock data (the
+  // old "1 in 850" / "2d 14h left" strings couldn't be numeral-formatted or translated at all —
+  // see OddsText/formatCountdown below, which compose these with <Num> instead).
+  common: {
+    oddsConnector: string; // composed as `1 ${oddsConnector} ${n}` — "1 in 850" / "۱ از ۸۵۰"
+    daysShort: string;
+    hoursShort: string;
+    minutesShort: string;
+    secondsShort: string;
+    left: string;
+    ended: string;
+  };
   tabs: { feed: string; watchlist: string; wallet: string; profile: string };
   feed: {
     brand: string;
@@ -151,6 +164,15 @@ interface Strings {
 }
 
 const en: Strings = {
+  common: {
+    oddsConnector: "in",
+    daysShort: "d",
+    hoursShort: "h",
+    minutesShort: "m",
+    secondsShort: "s",
+    left: "left",
+    ended: "Ended",
+  },
   tabs: { feed: "Feed", watchlist: "Watchlist", wallet: "Wallet", profile: "Profile" },
   feed: {
     brand: "Raffle",
@@ -160,6 +182,8 @@ const en: Strings = {
     heroEndingSoon: "ending soon",
     heroTicketPrice: "ticket price",
     heroDrawIn: "draw in",
+    // NOTE (en unchanged, fa reworked below): kept here only so this diff context anchors correctly.
+    __anchor: undefined as never,
     heroTicketsWord: "tickets",
     heroOddsWord: "odds",
     heroBuyButton: "Buy a ticket",
@@ -290,18 +314,30 @@ const en: Strings = {
   },
 };
 
-// NOTE: translations below are a reasonable first pass for the scaffold, not a final native-speaker
-// review — flag for a linguistic QA pass before this ships to real Persian-speaking users.
+// NOTE: an AI-performed linguistic QA pass (not a substitute for native-speaker sign-off, still
+// flagged in plan.md before real launch) tightened a few entries below: liveNow/heroEndingSoon/
+// heroDrawIn were literal-but-awkward first-pass translations, reworded for how these phrases are
+// actually used as short section/badge labels; watchlist's empty headline was missing "yet";
+// referralProgram/title dropped an unidiomatic "به". Everything else reviewed and left as-is.
 const fa: Strings = {
+  common: {
+    oddsConnector: "از",
+    daysShort: " روز",
+    hoursShort: " ساعت",
+    minutesShort: " دقیقه",
+    secondsShort: " ثانیه",
+    left: "مانده",
+    ended: "پایان یافت",
+  },
   tabs: { feed: "فید", watchlist: "علاقه‌مندی‌ها", wallet: "کیف پول", profile: "پروفایل" },
   feed: {
     brand: "رافل",
-    liveNow: "در حال حاضر",
+    liveNow: "در حال برگزاری",
     winnerWall: "دیوار برندگان",
     wonBadge: "برنده",
-    heroEndingSoon: "در حال پایان",
+    heroEndingSoon: "رو به پایان",
     heroTicketPrice: "قیمت بلیت",
-    heroDrawIn: "زمان قرعه‌کشی",
+    heroDrawIn: "تا قرعه‌کشی",
     heroTicketsWord: "بلیت",
     heroOddsWord: "شانس",
     heroBuyButton: "خرید بلیت",
@@ -316,7 +352,7 @@ const fa: Strings = {
   watchlist: {
     title: "علاقه‌مندی‌ها",
     savedLabel: "قرعه‌کشی‌های ذخیره‌شده",
-    emptyHeadline: "چیزی ذخیره نشده",
+    emptyHeadline: "هنوز چیزی ذخیره نشده",
     emptyBody: "آیتم‌هایی که ذخیره می‌کنید اینجا نمایش داده می‌شوند.",
     browseFeed: "مشاهده فید",
   },
@@ -354,12 +390,12 @@ const fa: Strings = {
     language: "زبان",
     english: "English",
     persian: "فارسی",
-    referralProgram: "برنامه معرفی به دوستان",
+    referralProgram: "برنامه معرفی دوستان",
     terms: "قوانین و مقررات",
     support: "پشتیبانی",
   },
   referral: {
-    title: "برنامه معرفی به دوستان",
+    title: "برنامه معرفی دوستان",
     back: "بازگشت",
     linkCaption: "لینک معرفی شما",
     share: "اشتراک‌گذاری لینک",
@@ -481,13 +517,80 @@ export function useLanguage(): LanguageContextValue {
   return ctx;
 }
 
-// Per-element dir="ltr" override helper (design.md Batch 5 caveat) — wraps numeric/monospace
-// content (USD/toman figures, ticket counts, draw seeds, @handles) so it renders left-to-right
-// and isn't bidi-reordered by the surrounding RTL paragraph, regardless of active language.
+// Per-element dir="ltr" override helper (design.md Batch 5 caveat) — wraps content that must stay
+// exactly as written, byte-for-byte, regardless of layout direction: crypto addresses, protocol/
+// network names (TRC20, BEP20 — these contain digits that are part of a fixed technical name, not
+// a quantity), draw seeds (verifiable hex), @handles, referral links. NEVER run digit conversion
+// on this content — it needs to stay copy-pasteable and verifiable exactly as displayed.
 export function Ltr({ children, mono }: { children: ReactNode; mono?: boolean }) {
   return (
     <span dir="ltr" style={{ fontFamily: mono ? "var(--font-mono)" : undefined, unicodeBidi: "isolate" }}>
       {children}
     </span>
   );
+}
+
+// Persian numeral formatting (plan.md Open Questions: "Persian numeral formatting alongside toman/
+// USD figures" — now implemented). Converts Western 0-9 to Persian ۰-۹ digit glyphs; anything that
+// isn't a digit (commas, currency symbols, decimal points, the ":" in a countdown clock) passes
+// through untouched.
+const PERSIAN_DIGITS = ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"];
+
+export function toPersianDigits(value: string | number): string {
+  return String(value).replace(/[0-9]/g, (d) => PERSIAN_DIGITS[Number(d)]);
+}
+
+function convertNode(node: ReactNode): ReactNode {
+  if (typeof node === "string" || typeof node === "number") return toPersianDigits(node);
+  if (Array.isArray(node)) {
+    return node.map((child, i) => <Fragment key={i}>{convertNode(child)}</Fragment>);
+  }
+  return node;
+}
+
+// For genuine numeric QUANTITIES a person reads as a value — prices, ticket counts, percentages,
+// countdowns, odds — as opposed to Ltr's copy-paste/verify-exact data. Renders Persian numerals
+// under `fa`, Western digits under `en`, same LTR-isolation as Ltr so grouping/punctuation and
+// composed number+word phrases ("۱ از ۸۵۰") don't get bidi-reordered by the surrounding RTL text.
+// Any new dictionary function or literal that pre-bakes a number into an untranslated English
+// sentence (the old "1 in 850" / "2d 14h left" pattern) defeats this — compose plain words with
+// <Num> instead, the same anti-pattern rule that already applies to Ltr.
+export function Num({ children }: { children: ReactNode }) {
+  const { language } = useLanguage();
+  const display = language === "fa" ? convertNode(children) : children;
+  return (
+    <span dir="ltr" style={{ unicodeBidi: "isolate" }}>
+      {display}
+    </span>
+  );
+}
+
+// Composes the "1 in N" / "۱ از ن" odds ratio from a plain denominator, so mock data and props can
+// store a number instead of a pre-formatted, unlocalizable, unformattable sentence.
+export function OddsText({ n }: { n: number }) {
+  const { strings } = useLanguage();
+  return <Num>{`1 ${strings.common.oddsConnector} ${n}`}</Num>;
+}
+
+// Locale-aware countdown formatter shared by Feed's hero clock and ItemDetail's granular countdown.
+// `style: "clock"` -> "2d 14:23:05" / "۲ روز ۱۴:۲۳:۰۵" (HeroCard). `style: "words"` -> "2d 14h left"
+// / "۲ روز ۱۴ ساعت مانده" (ItemDetail). Callers wrap the result in <Num> to localize the digits.
+export function formatCountdown(msRemaining: number, common: Strings["common"], style: "clock" | "words"): string {
+  if (msRemaining <= 0) return style === "clock" ? "00:00:00" : common.ended;
+  const totalSeconds = Math.floor(msRemaining / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+
+  if (style === "clock") {
+    return days > 0
+      ? `${days}${common.daysShort} ${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
+      : `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+  }
+
+  if (days > 0) return `${days}${common.daysShort} ${hours}${common.hoursShort} ${common.left}`;
+  if (hours > 0) return `${hours}${common.hoursShort} ${minutes}${common.minutesShort} ${common.left}`;
+  return `${minutes}${common.minutesShort} ${seconds}${common.secondsShort} ${common.left}`;
 }
