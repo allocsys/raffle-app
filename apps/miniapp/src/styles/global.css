@@ -1,39 +1,38 @@
-/* Design tokens — see design.md "Approved Patterns". Fall back to Telegram theme params where
-   set by lib/telegram.ts (--tg-*), otherwise use our own defaults so the app also looks correct
-   outside Telegram (local dev, previews). */
+/* Design system tokens from docs/index.html ticket-stub mockup */
 :root {
-  --surface-1: var(--tg-secondary-bg-color, #f4f4f5);
-  --surface-2: #ffffff;
-  --border: #e4e4e7;
+  --void: #12101C;
+  --card: #1E1B2E;
+  --gold: #F5B935;
+  --teal: #2FBF8F;
+  --coral: #FF6B4A;
+  --text-1: #F4F2FA;
+  --text-2: #9490AE;
+  --text-3: #6A6684;
+  --hairline: #332F49;
 
-  --text-primary: var(--tg-text-color, #18181b);
-  --text-secondary: #52525b;
-  --text-muted: var(--tg-hint-color, #a1a1aa);
+  --surface-1: #161327;
+  --surface-2: #1E1B2E;
+  --border: #332F49;
 
-  --accent: var(--tg-button-color, #3b82f6);
-  --text-accent: var(--tg-link-color, #3b82f6);
-  --bg-accent: color-mix(in srgb, var(--accent) 14%, transparent);
+  --text-primary: #F4F2FA;
+  --text-secondary: #9490AE;
+  --text-muted: #6A6684;
 
-  --success: #16a34a;
-  --text-success: #16a34a;
-  --bg-success: color-mix(in srgb, var(--success) 14%, transparent);
+  --accent: #F5B935;
+  --text-accent: #F5B935;
+  --bg-accent: rgba(245, 185, 53, 0.15);
 
-  --danger: #dc2626;
+  --success: #2FBF8F;
+  --text-success: #2FBF8F;
+  --bg-success: rgba(47, 191, 143, 0.12);
 
-  --radius-card: 12px;
-  --radius-sm: 8px;
+  --danger: #FF6B4A;
 
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  /* Batch 5 (Persian): Vazirmatn stacked ahead of the Latin sans stack once the RTL retrofit lands,
-     e.g. --font-sans: "Vazirmatn", -apple-system, ... — not yet wired in, see design.md Batch 5. */
-}
+  --radius-card: 20px;
+  --radius-sm: 12px;
 
-:root[data-color-scheme="dark"] {
-  --surface-1: var(--tg-secondary-bg-color, #18181b);
-  --surface-2: #09090b;
-  --border: #27272a;
-  --text-primary: var(--tg-text-color, #fafafa);
-  --text-secondary: #a1a1aa;
+  --font-sans: 'Inter', sans-serif;
+  --font-heading: 'Sora', sans-serif;
 }
 
 * {
@@ -49,10 +48,9 @@ body,
 body {
   margin: 0;
   font-family: var(--font-sans);
-  background: var(--surface-1);
+  background: var(--void);
   color: var(--text-primary);
-  /* Logical properties throughout (per design.md Batch 5 RTL strategy) so the app auto-mirrors
-     under dir="rtl" without maintaining parallel layouts. */
+  -webkit-font-smoothing: antialiased;
   text-align: start;
 }
 
@@ -64,11 +62,13 @@ input {
 .app-shell {
   display: flex;
   flex-direction: column;
+  max-width: 480px;
+  margin: 0 auto;
   min-height: 100%;
-  padding-bottom: 64px; /* space for fixed bottom tab bar */
+  padding-bottom: 72px; /* space for fixed bottom tab bar */
 }
 
 .app-content {
   flex: 1;
-  padding: 16px;
+  padding: 0 20px 20px;
 }
