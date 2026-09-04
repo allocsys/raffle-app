@@ -24,7 +24,7 @@ export function Kyc({ onBack }: KycProps) {
   const backButton = (
     <button
       onClick={onBack}
-      style={{ background: "none", border: "none", color: "var(--text-2)", fontSize: 13, cursor: "pointer", padding: 0, textAlign: "left", width: "fit-content" }}
+      style={{ background: "none", border: "none", color: "var(--text-2)", fontSize: 13, cursor: "pointer", padding: 0, textAlign: "start", width: "fit-content" }}
     >
       {dir === "rtl" ? "→" : "←"} {strings.kyc.back}
     </button>
