@@ -117,8 +117,12 @@ Persian retrofit has not started yet.
   out of sync as screens change. Caveat: content that must stay LTR regardless of layout direction
   (monospace addresses, draw seeds, USD figures) needs an explicit `dir="ltr"` override per element —
   this is a per-element exception on top of the logical-properties approach, not a competing strategy.
-- Still open: the actual per-screen RTL/Persian retrofit pass itself (screens 1-19 plus 16), and
+- Still open: the actual per-screen RTL/Persian retrofit pass itself (screens 1-19 plus 16-18), and
   designing the new settings/profile screen that will host the language toggle.
+- Note: screen 18's "new listing defaults" card (ticket price, margin %) is a design-originated
+  addition — plan.md's Admin Panel section only names USD→toman rate as a platform-wide setting.
+  Worth confirming with product/plan.md that seeding new-listing defaults belongs in Settings
+  rather than being dropped, since it wasn't explicitly scoped there.
 - Numeral formatting (Persian numerals alongside toman/USD figures) remains an implementation detail,
   not yet decided — still listed in plan.md Open Questions.
 
