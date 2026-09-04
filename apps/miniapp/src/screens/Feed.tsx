@@ -176,6 +176,9 @@ function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => v
             <div style={{ fontFamily: "var(--font-heading)", fontSize: 20, fontWeight: 600, color: "var(--gold)", fontVariantNumeric: "tabular-nums" }}>
               <Ltr>${item.priceUsd.toFixed(2)}</Ltr>
             </div>
+            <div style={{ fontSize: 12, color: "var(--text-2)", marginTop: 2 }}>
+              (<Ltr>{item.priceToman.toLocaleString()}</Ltr> {strings.itemCard.toman})
+            </div>
           </div>
           <div style={{ textAlign: "right" }}>
             <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 2 }}>{strings.feed.heroDrawIn}</div>
@@ -190,8 +193,8 @@ function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => v
             <div style={{ width: `${progressPct}%`, height: "100%", background: "var(--gold)", borderRadius: 100 }} />
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--text-3)" }}>
-            <span><Ltr>{strings.feed.heroTicketsCaption(item.ticketsSold, item.ticketsTotal)}</Ltr></span>
-            <span>{strings.feed.heroOddsCaption(item.oddsLabel)}</span>
+            <span><Ltr>{item.ticketsSold} / {item.ticketsTotal}</Ltr> {strings.feed.heroTicketsWord}</span>
+            <span><Ltr>{item.oddsLabel}</Ltr> {strings.feed.heroOddsWord}</span>
           </div>
         </div>
 
