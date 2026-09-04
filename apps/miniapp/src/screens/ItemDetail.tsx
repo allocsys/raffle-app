@@ -8,7 +8,7 @@
 // elsewhere in the codebase reads either field, so this doesn't affect Feed/Watchlist's own Item type.
 import { useState, useEffect, type CSSProperties } from "react";
 import { ItemImage } from "@/components/ItemCard";
-import { useLanguage, Ltr } from "@/lib/i18n";
+import { useLanguage, Ltr, Num, OddsText, formatCountdown } from "@/lib/i18n";
 import type { OutcomeVariant } from "@/screens/Outcome";
 import type { ShareCardVariant } from "@/screens/ShareCard";
 
@@ -28,25 +28,13 @@ const MOCK = {
   imageUrl: "https://images.unsplash.com/photo-1512941937669-90a1b58e7e9c?auto=format&fit=crop&w=800&q=80" as string | undefined,
   priceUsd: 1,
   priceToman: 580_000,
-  oddsLabel: "1 in 850",
+  oddsDenominator: 850,
   timeLeftLabel: "2d left",
   endsAt: Date.now() + 1000 * 60 * 60 * (24 * 2 + 14), // ~2d 14h out, matches timeLeftLabel above
   ticketsSold: 620,
   ticketsTotal: 850,
   watchlisted: false,
 };
-
-function formatCountdown(msRemaining: number): string {
-  if (msRemaining <= 0) return "Ended";
-  const totalSeconds = Math.floor(msRemaining / 1000);
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  if (days > 0) return `${days}d ${hours}h left`;
-  if (hours > 0) return `${hours}h ${minutes}m left`;
-  return `${minutes}m ${seconds}s left`;
-}
 
 export function ItemDetail({ onBack, onPreviewOutcome, onPreviewShare }: ItemDetailProps) {
   const { strings, dir } = useLanguage();
@@ -63,7 +51,7 @@ export function ItemDetail({ onBack, onPreviewOutcome, onPreviewShare }: ItemDet
 
   const total = (qty * MOCK.priceUsd).toFixed(2);
   const progressPct = Math.min(100, Math.round((MOCK.ticketsSold / MOCK.ticketsTotal) * 100));
-  const countdownLabel = formatCountdown(msRemaining);
+  const countdownLabel = formatCountdown(msRemaining, strings.common, "words");
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20, paddingTop: 16 }}>
@@ -84,19 +72,19 @@ export function ItemDetail({ onBack, onPreviewOutcome, onPreviewShare }: ItemDet
         </h2>
         <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
           <span style={{ fontSize: 18, fontWeight: 700, color: "var(--gold)" }}>
-            <Ltr>${MOCK.priceUsd.toFixed(2)}</Ltr>
+            <Num>${MOCK.priceUsd.toFixed(2)}</Num>
           </span>
           <span style={{ fontSize: 13, color: "var(--text-2)" }}>
-            ({<Ltr>{MOCK.priceToman.toLocaleString()}</Ltr>} {strings.itemCard.toman} {strings.itemCard.perTicket})
+            (<Num>{MOCK.priceToman.toLocaleString()}</Num> {strings.itemCard.toman} {strings.itemCard.perTicket})
           </span>
         </div>
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 8, background: "var(--card)", border: "1px solid var(--hairline)", borderRadius: "var(--radius-card)", padding: 16 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, color: "var(--text-2)" }}>
-          <span><Ltr>{MOCK.oddsLabel}</Ltr></span>
+          <span><OddsText n={MOCK.oddsDenominator} /></span>
           <span style={{ color: "var(--coral)", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
-            <Ltr>{countdownLabel}</Ltr>
+            <Num>{countdownLabel}</Num>
           </span>
         </div>
 
@@ -118,8 +106,8 @@ export function ItemDetail({ onBack, onPreviewOutcome, onPreviewShare }: ItemDet
         </div>
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--text-2)" }}>
-          <span><Ltr>{MOCK.ticketsSold}/{MOCK.ticketsTotal}</Ltr> {strings.itemCard.sold}</span>
-          <span>{progressPct}%</span>
+          <span><Num>{`${MOCK.ticketsSold}/${MOCK.ticketsTotal}`}</Num> {strings.itemCard.sold}</span>
+          <span><Num>{progressPct}%</Num></span>
         </div>
       </div>
 
@@ -130,7 +118,7 @@ export function ItemDetail({ onBack, onPreviewOutcome, onPreviewShare }: ItemDet
             −
           </button>
           <span style={{ fontSize: 16, fontWeight: 600, color: "var(--text-1)", minWidth: 20, textAlign: "center" }}>
-            <Ltr>{qty}</Ltr>
+            <Num>{qty}</Num>
           </span>
           <button onClick={() => setQty((q) => q + 1)} style={stepperBtn}>
             +
@@ -151,7 +139,7 @@ export function ItemDetail({ onBack, onPreviewOutcome, onPreviewShare }: ItemDet
           boxShadow: "0 4px 12px rgba(245, 185, 53, 0.2)",
         }}
       >
-        {strings.itemDetail.buyWord} <Ltr>{qty}</Ltr> {qty > 1 ? strings.itemDetail.ticketsWord : strings.itemDetail.ticketWord} · <Ltr>${total}</Ltr>
+        {strings.itemDetail.buyWord} <Num>{qty}</Num> {qty > 1 ? strings.itemDetail.ticketsWord : strings.itemDetail.ticketWord} · <Num>${total}</Num>
       </button>
 
       <button
