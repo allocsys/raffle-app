@@ -1,12 +1,15 @@
 # Raffle App — Product Plan
 
-Telegram-first app where users list items with photos/descriptions, and others buy chance-based
-tickets (priced at ~1% of item value each). A random ticket wins the item. Primary surface is a
-Telegram Bot + Telegram Mini App (WebApp), identifying users by their Telegram user ID.
+Telegram-first app where the platform (not end users) lists items with photos/descriptions, and
+users buy chance-based tickets (priced at item_value × 1.13 / total_tickets each, i.e. ticket
+revenue is 113% of item value at full sell-out) for a chance to win. A random ticket wins; since all
+items are physical, winners are paid the item's cash value in wallet credits instead of receiving
+the physical item, avoiding shipping/delivery logistics entirely. Primary surface is a Telegram Bot
++ Telegram Mini App (WebApp), identifying users by their Telegram user ID.
 
 ## Core Pitch
-- List an item: photos + description
-- Buy tickets: ~1% of item value per ticket, multiple tickets = better odds
+- Platform lists an item (single lister — the platform itself, not end users): photos + description
+- Buy tickets: item value × 1.13 spread evenly across all tickets, multiple tickets = better odds
 - Random draw: one ticket number wins the item
 - Referral system with bonuses, using per-user Telegram deep links
 - First-charge bonus (reward for a user's first payment)
@@ -51,9 +54,14 @@ Telegram Bot + Telegram Mini App (WebApp), identifying users by their Telegram u
 - Odds transparency: show total tickets sold and win probability per ticket clearly on each listing
 - Winner wall / past winners feed to build credibility for new users
 - Auto-refund or reroll if an item doesn't sell enough tickets by its deadline, decided by a
-  threshold on percent of tickets sold: if tickets sold reach 80% or more of the item's total,
+  threshold on percent of tickets sold: if tickets sold reach 91% or more of the item's total,
   the draw proceeds anyway among the tickets already sold (reroll, odds improve for existing
-  ticket-holders); below 80%, all tickets for that item are refunded in full to buyers' wallets
+  ticket-holders); below 91%, all tickets for that item are refunded in full to buyers' wallets.
+  Threshold set at 91% (not a round 90%) so that revenue at the floor (0.91 × 1.13 ≈ 1.028× item
+  value) stays above the fixed item-value payout to the winner even in the worst-case reroll
+  scenario, preserving margin instead of risking a payout that exceeds ticket revenue collected.
+  Refunds are paid out via whichever method the user requests (wallet credits, or converted back to
+  a top-up method) with a conversion fee applied to cover processing/exchange-rate cost.
 - Draw result also posted to the bot chat / a public Telegram channel for extra visibility
 
 ### Growth & Retention
@@ -70,6 +78,22 @@ Telegram Bot + Telegram Mini App (WebApp), identifying users by their Telegram u
   shown in the Mini App
 - Save/watchlist for items a user is interested in
 - Wallet/credits system to hold bonuses, refunds, and referral payouts, tied to Telegram user ID
+
+### Payments — Escrow & Payout Model
+- Since the platform is the sole lister, there is no third-party seller payout — the only payout
+  event is the winner's prize. This collapses the escrow model to: ticket revenue in, one prize
+  payout out per item, no lister settlement step.
+- Platform-as-escrow: ticket payments are wallet credits logged against that item's pool in
+  Postgres — the existing wallet ledger doubles as the escrow record, no separate escrow provider
+  needed.
+- Ticket pricing: item_value × 1.13, spread evenly across the item's total ticket count. At full
+  sell-out this yields a 13% margin (covers platform running costs, not just profit); margin
+  compresses toward ~2.8% at the 91% reroll floor (see Trust & Fairness section) and is negative
+  below that floor, which is exactly why refund (not reroll) kicks in below 91%.
+- Payout: winner is paid the item's stated cash value in wallet credits at draw resolution (not the
+  physical item) — all items are physical, but the platform ships nothing; this removes delivery
+  confirmation/custody risk from the payout timing entirely. Winner can then withdraw those credits
+  via the standard top-up rails in reverse, subject to the same conversion fee as refunds.
 
 ### Payments — Wallet Top-Up
 - Crypto top-up: accept USDT (TRC20) and BNB (BEP20) via a crypto payment processor or direct
