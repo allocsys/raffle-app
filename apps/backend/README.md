@@ -1,4 +1,4 @@
-# @raffle-app/bot-api
+# @raffle-app/backend
 
 Backend Worker: Telegram bot webhook + Mini App API. See `plan.md` (repo root) — Tech Stack
 section — for the full architecture rationale.
