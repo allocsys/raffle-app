@@ -59,7 +59,8 @@ plan.md are backend/legal/ops concerns, not UI — intentionally out of scope fo
 15. [x] **Listing create/edit form** — item photos/description plus the new per-item economics
         fields: ticket price (default $1), margin % (default 15%), ticket count (derived, but
         overridable), read-only computed reroll threshold, non-blocking guardrail warning for risky
-        overrides, and a toman-equivalent display + admin-editable USD→toman rate field (approved)
+        overrides, and a read-only toman-equivalent display computed from the platform rate — the
+        rate itself is edited only on screen 18, not here (see "Resolved" note below; approved)
 16. [x] **Admin listing dashboard** — scope confirmed: admin panel is multi-page (Overview /
         Listings / Settings top nav, pill-tab style), this screen is the Overview page (approved:
         platform-wide stat cards — total users, all-time tickets sold, active listings, 30-day
@@ -123,6 +124,13 @@ additions" and pattern notes below). Closes the Profile tab's prior dead end.
 - Resolved: screen 18's "new listing defaults" card (ticket price, margin %) is confirmed in scope —
   plan.md's Admin Panel section now lists it as a platform-wide setting alongside the USD→toman
   rate (see plan.md Admin Panel section). No design change needed; the screen already matched.
+- Resolved: screen 15's original bullet called for an "admin-editable USD→toman rate field" on the
+  listing form itself, alongside screen 18 already owning that same rate as a platform-wide setting
+  — two editable copies of the same rate risked silent drift (edit it on a listing, Settings still
+  shows the old value, or vice versa). Decision: the rate has exactly one editable home, screen 18's
+  Exchange rate card. Screen 15 keeps a toman-equivalent line but it's read-only, computed live from
+  the platform rate, with a small note pointing to Settings to change it. Screen 15's bullet above
+  updated to match; implemented as of the admin-panel-screens branch.
 - Numeral formatting (Persian numerals alongside toman/USD figures) remains an implementation detail,
   not yet decided — still listed in plan.md Open Questions.
 
@@ -261,6 +269,29 @@ additions" and pattern notes below). Closes the Profile tab's prior dead end.
 - Both cards carry an app/bot wordmark bottom-right for brand recognition when forwarded
 - No link or QR baked into the image itself — a static image can't be clickable, so the actual
   item/referral link should travel as text alongside the image in the share message, not on it
+
+### Listing create/edit form, screen 15
+- Single raised card (surface-2, hairline border), same card-as-whole-screen treatment as the
+  admin login form (screen 14) and settings/profile (screen 20) — this is a single-purpose form,
+  not a multi-section page, so one card reads cleaner than sectioned blocks
+- Economics fields (item value, margin %, ticket price, ticket count) as 2-col field grids, same
+  grid pattern as screen 18's new-listing-defaults card, so the two forms' number-entry areas read
+  as one system
+- Ticket count field shows the derived value by default with a muted caption underneath stating
+  the formula, but remains directly editable — an override is visually distinguished by relabeling
+  the field ("Ticket count (overridden)") rather than a separate control, keeping one field instead
+  of two competing inputs
+- Reroll threshold shown read-only in a nested surface-1 label/value block, same block pattern as
+  the draw/winner facts list (screen 3) and first-charge bonus breakdown (screen 11) — reinforces
+  "this is computed, not entered" the same way those screens use the pattern for "this is fact, not
+  editable copy"
+- Guardrail warnings (low margin, override below the derived count) use a quiet inline banner
+  (warning-triangle icon + one line of copy in a surface-1 block) rather than a blocking dialog —
+  matches plan.md's "warn, don't necessarily hard-block" guardrail philosophy
+- Toman-equivalent is a **read-only** line inside the same reroll-threshold surface-1 block,
+  computed live from the platform USD→toman rate, with a one-line note pointing to Settings (screen
+  18) to change the rate itself — see the Batch 3 "Resolved" note above for why this isn't a second
+  editable rate field on this form
 
 ### Admin listing dashboard, screen 16
 - Top page nav: pill tabs (Overview / Listings / Settings), same pill-tab visual language as the
