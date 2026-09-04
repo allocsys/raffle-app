@@ -5,7 +5,7 @@
 // surface-1 label/value block, same pattern as the draw/winner facts list. No confetti/motion
 // flourish. Single "Continue" CTA dismisses back to wallet.
 import { IconGift } from "@tabler/icons-react";
-import { useLanguage, Ltr } from "@/lib/i18n";
+import { useLanguage, Num } from "@/lib/i18n";
 
 interface FirstChargeBonusProps {
   topUpUsd: number;
@@ -73,9 +73,9 @@ export function FirstChargeBonus({ topUpUsd, bonusUsd, onContinue }: FirstCharge
             gap: 6,
           }}
         >
-          <FactRow label={strings.bonus.topUpLabel} value={<Ltr>${topUpUsd.toFixed(2)}</Ltr>} />
-          <FactRow label={strings.bonus.bonusLabel} value={<Ltr>+${bonusUsd.toFixed(2)}</Ltr>} valueColor="var(--text-success)" />
-          <FactRow label={strings.bonus.newTotalLabel} value={<Ltr>${total.toFixed(2)}</Ltr>} bold />
+          <FactRow label={strings.bonus.topUpLabel} value={<Num>${topUpUsd.toFixed(2)}</Num>} />
+          <FactRow label={strings.bonus.bonusLabel} value={<Num>+${bonusUsd.toFixed(2)}</Num>} valueColor="var(--text-success)" />
+          <FactRow label={strings.bonus.newTotalLabel} value={<Num>${total.toFixed(2)}</Num>} bold />
         </div>
 
         <button
