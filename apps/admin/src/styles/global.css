@@ -1,0 +1,71 @@
+/* Design tokens — same palette as apps/miniapp (see design.md "Approved Patterns") but without
+   the Telegram --tg-* theme param fallbacks, since the Admin Panel is a plain desktop web surface,
+   not a Telegram Mini App (see design.md screen 14: "needs its own visual language decision since
+   it's the one surface outside the Mini App/bot"). No dark-mode variant here yet — plan.md/design.md
+   don't call for one in admin, unlike the Mini App's Telegram-driven light/dark. */
+:root {
+  --surface-1: #f4f4f5;
+  --surface-2: #ffffff;
+  --border: #e4e4e7;
+
+  --text-primary: #18181b;
+  --text-secondary: #52525b;
+  --text-muted: #a1a1aa;
+
+  --accent: #3b82f6;
+  --text-accent: #3b82f6;
+  --bg-accent: color-mix(in srgb, var(--accent) 14%, transparent);
+  --accent-tint: color-mix(in srgb, var(--accent) 12%, transparent);
+
+  --success: #16a34a;
+  --text-success: #16a34a;
+  --bg-success: color-mix(in srgb, var(--success) 14%, transparent);
+
+  --danger: #dc2626;
+
+  --radius-card: 12px;
+  --radius-sm: 8px;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  text-align: start;
+}
+
+button,
+input {
+  font-family: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+.admin-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.admin-content {
+  flex: 1;
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 24px 20px 48px;
+}
