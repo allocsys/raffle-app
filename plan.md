@@ -170,9 +170,18 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
   direction, icon placement (chevrons, back arrows), text alignment, and numeral direction all need
   per-screen review when mirrored.
 - **Design status:** batches 1-4 (screens 1-19) were all approved in English/LTR only, before this
-  requirement existed. Retrofit intentionally deferred — see design.md "Batch 5" for tracking.
-- Implementation details (string storage/translation management, RTL CSS strategy, language-toggle
-  UX, Persian numeral formatting alongside toman/USD figures) are still open — see Open Questions.
+  requirement existed. Screen 20 (settings/profile) has since been designed and approved to host the
+  language toggle — see design.md "Batch 5" for tracking.
+- **Implementation status (in progress):** `apps/miniapp/src/lib/i18n.tsx` now has a working
+  `LanguageProvider` — a two-language (en/fa) string dictionary, `dir`/`lang` set on the document
+  root, and language choice persisted to `localStorage`. RTL strategy is CSS logical properties
+  (one codebase auto-mirrors under `dir="rtl"`), plus an `<Ltr>` wrapper component for content that
+  must stay left-to-right regardless of layout direction (USD/toman figures, ticket counts, draw
+  seeds, @handles). Feed, Watchlist, ItemDetail, Draw, and Wallet screens have matching dictionary
+  entries. **Not yet done:** the settings/profile screen itself (screen 20) has not been built —
+  `App.tsx`'s Profile tab is still a placeholder, so the language toggle has no UI entry point yet.
+  Persian numeral formatting is intentionally not implemented (numbers stay Western/Latin digits).
+  Persian translations are a first pass, flagged in code for native-speaker QA before launch.
 
 ## Tech Stack (decided)
 - **Language/runtime:** Node.js + TypeScript end-to-end — bot, Mini App backend, and Mini App
