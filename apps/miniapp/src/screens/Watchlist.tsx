@@ -3,6 +3,7 @@
 // plus an empty state per design.md's CDS empty-state convention. Scaffold: mock data only.
 import { useState } from "react";
 import { ItemCard, type Item } from "@/components/ItemCard";
+import { useLanguage } from "@/lib/i18n";
 
 const MOCK_WATCHLISTED: Item[] = [
   {
@@ -24,6 +25,7 @@ interface WatchlistProps {
 }
 
 export function Watchlist({ onSelectItem, onNavigateToFeed }: WatchlistProps) {
+  const { strings } = useLanguage();
   const [items, setItems] = useState(MOCK_WATCHLISTED);
 
   function toggleWatchlist(id: string) {
@@ -45,14 +47,14 @@ export function Watchlist({ onSelectItem, onNavigateToFeed }: WatchlistProps) {
       >
         <span style={{ fontSize: 28 }}>♡</span>
         <p style={{ fontSize: 15, fontWeight: 500, color: "var(--text-primary)", margin: 0 }}>
-          Nothing saved yet
+          {strings.watchlist.emptyHeadline}
         </p>
-        <p style={{ fontSize: 13, margin: 0 }}>Items you save show up here.</p>
+        <p style={{ fontSize: 13, margin: 0 }}>{strings.watchlist.emptyBody}</p>
         <button
           onClick={onNavigateToFeed}
           style={{ background: "none", border: "none", color: "var(--text-accent)", fontSize: 13 }}
         >
-          Browse the feed
+          {strings.watchlist.browseFeed}
         </button>
       </div>
     );
