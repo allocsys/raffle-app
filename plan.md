@@ -98,10 +98,35 @@ Telegram Bot + Telegram Mini App (WebApp), identifying users by their Telegram u
 - Telegram Bot API / Mini App platform policies (e.g. around gambling-adjacent content) should be
   reviewed before launch
 
+## Tech Stack (decided)
+- **Language/runtime:** Node.js + TypeScript end-to-end — bot, Mini App backend, and Mini App
+  frontend all share one language. Rationale: the Mini App frontend is JS/TS by necessity (WebView),
+  so a single language lets us share types and validation logic (especially `initData` HMAC
+  validation) across bot, backend, and frontend rather than duplicating it in a second language.
+- **Bot framework:** grammY (over Telegraf) — more actively maintained, better TypeScript support,
+  richer plugin ecosystem (sessions, rate-limiting, conversations), and native support for
+  webhook-based / edge deployment.
+- **Deployment:** Cloudflare Workers for both the bot (webhook handler, `/start` + outbound
+  notifications only) and the Mini App backend API. Workers auto-scale across Cloudflare's edge
+  network per-request — no manual instance/pod management or load balancer config needed (this
+  replaces a Kubernetes-style deploy model, which doesn't map cleanly onto Workers' serverless model).
+  Use webhooks, not long polling, for the bot once past hobby scale.
+- **Database:** managed Postgres (e.g. Neon or RDS) with primary + standby replica for HA, accessed
+  from Workers via Cloudflare Hyperdrive (connection pooling + query caching; Hyperdrive itself has
+  no separate bill — it's bundled into the Workers plan, free plan capped at 100k queries/day,
+  unlimited on Workers Paid at $5/mo min). Postgres chosen over D1 for full transactional guarantees
+  needed around wallet balances and ticket purchases.
+- **Async jobs:** Cloudflare Queues (not BullMQ — Workers don't run long-lived Node processes) for
+  draw execution and payment confirmation polling.
+- **Concurrency control:** plain Postgres transactions/row-level locks (e.g. `SELECT ... FOR UPDATE`,
+  atomic conditional status updates like `UPDATE items SET status='drawing' WHERE id=$1 AND
+  status='open'`) to prevent double-selling tickets and ensure exactly-once draw execution.
+  Considered Durable Objects for this but decided against it — adds a second consistency system
+  and a separate cost line for a problem plain Postgres transactions already solve.
+
 ## Open Questions / Next Steps
-- [ ] Bot framework/hosting choice — scope is now minimal (webhook handler for `/start` +
-      outbound notification sending only, no command routing needed), e.g. Node.js + Telegraf/grammY,
-      or Python + aiogram
+- [x] Bot framework/hosting choice — Node.js + TypeScript + grammY, deployed on Cloudflare Workers
+      (see Tech Stack section above)
 - [ ] Mini App hosting and `initData` validation implementation details
 - [ ] Payment processor and payout/escrow model for item value + fees
 - [ ] Legal review of raffle/lottery regulations per launch market, and Telegram platform policy fit
