@@ -25,7 +25,7 @@ itemsRoute.get("/:id", requireAuth("read"), async (c) => {
 
 function toItemResponse(row: ItemRow) {
   // Mirrors apps/miniapp/src/components/ItemCard.tsx's `Item` shape — the frontend contract to
-  // keep in sync with by hand until there's a shared package between apps/miniapp and apps/bot-api.
+  // keep in sync with by hand until there's a shared package between apps/miniapp and apps/backend.
   return {
     id: row.id,
     title: row.title,
