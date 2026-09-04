@@ -76,7 +76,7 @@ export function Draw({ onBack }: DrawProps) {
         style={{
           width: "100%",
           background: "var(--accent)",
-          color: "#fff",
+          color: "var(--void)",
           border: "none",
           borderRadius: "var(--radius-sm)",
           padding: "14px 0",

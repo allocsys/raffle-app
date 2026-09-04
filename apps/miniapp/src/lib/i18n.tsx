@@ -40,7 +40,10 @@ interface Strings {
     itemValue: string;
     perTicket: string;
     toman: string;
-    buyLabel: (qty: number) => string;
+    buyWord: string;
+    ticketWord: string;
+    ticketsWord: string;
+    quantity: string;
     addToWatchlist: string;
     removeFromWatchlist: string;
     back: string;
@@ -103,7 +106,10 @@ const en: Strings = {
     itemValue: "Item value",
     perTicket: "Per ticket",
     toman: "toman",
-    buyLabel: (qty) => `Buy ${qty} ticket${qty > 1 ? "s" : ""}`,
+    buyWord: "Buy",
+    ticketWord: "ticket",
+    ticketsWord: "tickets",
+    quantity: "Quantity",
     addToWatchlist: "♡ Add to watchlist",
     removeFromWatchlist: "♥ Remove from watchlist",
     back: "Back",
@@ -168,7 +174,10 @@ const fa: Strings = {
     itemValue: "ارزش آیتم",
     perTicket: "هر بلیت",
     toman: "تومان",
-    buyLabel: (qty) => `خرید ${qty} بلیت`,
+    buyWord: "خرید",
+    ticketWord: "بلیت",
+    ticketsWord: "بلیت",
+    quantity: "مقدار",
     addToWatchlist: "♡ افزودن به علاقه‌مندی‌ها",
     removeFromWatchlist: "♥ حذف از علاقه‌مندی‌ها",
     back: "بازگشت",

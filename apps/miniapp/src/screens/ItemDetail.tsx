@@ -41,7 +41,7 @@ function formatCountdown(msRemaining: number): string {
 }
 
 export function ItemDetail({ onBack }: ItemDetailProps) {
-  const { strings } = useLanguage();
+  const { strings, dir } = useLanguage();
   const [qty, setQty] = useState(1);
   const [watchlisted, setWatchlisted] = useState(MOCK.watchlisted);
   const [msRemaining, setMsRemaining] = useState(() => Math.max(0, MOCK.endsAt - Date.now()));
@@ -63,7 +63,7 @@ export function ItemDetail({ onBack }: ItemDetailProps) {
         onClick={onBack}
         style={{ background: "none", border: "none", color: "var(--text-2)", fontSize: 13, cursor: "pointer", padding: 0, textAlign: "left", width: "fit-content" }}
       >
-        ← {strings.itemDetail.back}
+        {dir === "rtl" ? "→" : "←"} {strings.itemDetail.back}
       </button>
 
       <div style={{ position: "relative", aspectRatio: "16 / 10", borderRadius: "var(--radius-card)", overflow: "hidden", border: "1px solid var(--hairline)" }}>
@@ -86,7 +86,7 @@ export function ItemDetail({ onBack }: ItemDetailProps) {
 
       <div style={{ display: "flex", flexDirection: "column", gap: 8, background: "var(--card)", border: "1px solid var(--hairline)", borderRadius: "var(--radius-card)", padding: 16 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, color: "var(--text-2)" }}>
-          <span>{MOCK.oddsLabel}</span>
+          <span><Ltr>{MOCK.oddsLabel}</Ltr></span>
           <span style={{ color: "var(--coral)", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
             <Ltr>{countdownLabel}</Ltr>
           </span>
@@ -116,7 +116,7 @@ export function ItemDetail({ onBack }: ItemDetailProps) {
       </div>
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--card)", border: "1px solid var(--hairline)", borderRadius: "var(--radius-card)", padding: "12px 16px" }}>
-        <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-1)" }}>Quantity</span>
+        <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-1)" }}>{strings.itemDetail.quantity}</span>
         <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
           <button onClick={() => setQty((q) => Math.max(1, q - 1))} style={stepperBtn}>
             −
@@ -143,7 +143,7 @@ export function ItemDetail({ onBack }: ItemDetailProps) {
           boxShadow: "0 4px 12px rgba(245, 185, 53, 0.2)",
         }}
       >
-        {strings.itemDetail.buyLabel(qty)} · <Ltr>${total}</Ltr>
+        {strings.itemDetail.buyWord} <Ltr>{qty}</Ltr> {qty > 1 ? strings.itemDetail.ticketsWord : strings.itemDetail.ticketWord} · <Ltr>${total}</Ltr>
       </button>
 
       <button

@@ -134,7 +134,7 @@ export function ItemCard({ item, onSelect, onToggleWatchlist }: ItemCardProps) {
         </div>
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--text-2)" }}>
-          <span>{item.oddsLabel}</span>
+          <span><Ltr>{item.oddsLabel}</Ltr></span>
           <span><Ltr>{item.ticketsSold}/{item.ticketsTotal}</Ltr> {strings.itemCard.sold} ({progressPct}%)</span>
         </div>
       </div>
