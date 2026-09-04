@@ -153,6 +153,20 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
 - Telegram Bot API / Mini App platform policies (e.g. around gambling-adjacent content) should be
   reviewed before launch
 
+## Localization (Persian + English)
+- **Scope (decided):** bilingual app — Persian and English, user-toggleable. Not Persian-only, and
+  not silently auto-switched based on Telegram `language_code` alone — though `language_code` can
+  inform the initial default before a user makes an explicit choice.
+- **Coverage:** applies everywhere text appears — Mini App UI, Admin Panel, bot `/start` message,
+  outbound notifications, and generated social share cards.
+- **RTL:** Persian is RTL, so this is a layout-level requirement, not just a string-swap — nav
+  direction, icon placement (chevrons, back arrows), text alignment, and numeral direction all need
+  per-screen review when mirrored.
+- **Design status:** batches 1-4 (screens 1-19) were all approved in English/LTR only, before this
+  requirement existed. Retrofit intentionally deferred — see design.md "Batch 5" for tracking.
+- Implementation details (string storage/translation management, RTL CSS strategy, language-toggle
+  UX, Persian numeral formatting alongside toman/USD figures) are still open — see Open Questions.
+
 ## Tech Stack (decided)
 - **Language/runtime:** Node.js + TypeScript end-to-end — bot, Mini App backend, and Mini App
   frontend all share one language. Rationale: the Mini App frontend is JS/TS by necessity (WebView),
@@ -215,3 +229,7 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
 - [ ] Admin panel implementation details: login/password auth mechanism (hashing, session handling,
       MFA?), exact guardrail thresholds/copy for risky margin or ticket-count overrides, and which
       other settings (beyond per-item pricing) belong in the panel
+- [ ] Localization implementation: i18n string storage/translation management, RTL layout strategy
+      (mirrored components vs. CSS logical properties), language-toggle UX + default source
+      (Telegram `language_code` vs. explicit user choice), Persian numeral formatting alongside
+      toman/USD figures
