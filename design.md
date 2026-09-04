@@ -60,9 +60,12 @@ plan.md are backend/legal/ops concerns, not UI — intentionally out of scope fo
         fields: ticket price (default $1), margin % (default 15%), ticket count (derived, but
         overridable), read-only computed reroll threshold, non-blocking guardrail warning for risky
         overrides, and a toman-equivalent display + admin-editable USD→toman rate field (approved)
-16. [ ] **Admin listing dashboard** — likely needed to see/manage existing listings and their
-        live ticket-sold progress from the admin side; not yet scoped in plan.md beyond "admin
-        panel for listings and settings", worth confirming scope before designing
+16. [x] **Admin listing dashboard** — scope confirmed: admin panel is multi-page (Overview /
+        Listings / Settings top nav, pill-tab style), this screen is the Overview page (approved:
+        platform-wide stat cards — total users, all-time tickets sold, active listings, 30-day
+        revenue — plus a listings list below with live ticket-sold progress bars and inline
+        edit/pause-resume controls per row). Listings and Settings as separate full pages are a
+        new scope item, not yet designed — see Batch 3 note below.
 
 ## Screens to Design — Batch 4 (toman display retrofit)
 
