@@ -164,7 +164,6 @@ interface Strings {
 
 const en: Strings = {
   common: {
-    oddsConnector: "in",
     daysShort: "d",
     hoursShort: "h",
     minutesShort: "m",
