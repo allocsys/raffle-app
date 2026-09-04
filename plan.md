@@ -245,7 +245,10 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
 - [ ] Admin panel implementation details: login/password auth mechanism (hashing, session handling,
       MFA?), exact guardrail thresholds/copy for risky margin or ticket-count overrides, and which
       other settings (beyond per-item pricing) belong in the panel
-- [ ] Localization implementation, partially decided (see design.md Batch 5): RTL layout strategy
-      is CSS logical properties (not mirrored component variants); language toggle lives on a new
-      settings/profile screen (not yet designed); Persian font is Vazirmatn. Still open: i18n string
-      storage/translation management, Persian numeral formatting alongside toman/USD figures.
+- [ ] Localization implementation, mostly decided and partly built (see design.md Batch 5): RTL
+      layout strategy is CSS logical properties (not mirrored component variants); string storage is
+      an in-code TS dictionary (`apps/miniapp/src/lib/i18n.tsx`), now implemented for Feed,
+      Watchlist, ItemDetail, Draw, and Wallet; language toggle lives on settings/profile screen 20
+      (designed, approved, **not yet built** — no UI entry point exists yet); Persian font is
+      Vazirmatn. Still open: building screen 20 itself, Persian numeral formatting alongside
+      toman/USD figures, and native-speaker QA pass on the Persian translations.
