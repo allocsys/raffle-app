@@ -172,7 +172,9 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
       (see Tech Stack section above)
 - [x] Mini App hosting and `initData` validation implementation details — separate frontend/backend
       Workers in one monorepo (see Tech Stack section above)
-- [ ] Payment processor and payout/escrow model for item value + fees
+- [x] Payment processor and payout/escrow model for item value + fees — platform-as-escrow via
+      wallet ledger, single lister (the platform), 1.13x ticket pricing, cash payout to winner in
+      lieu of physical delivery, 91% reroll threshold (see Trust & Fairness / Payments sections)
 - [ ] Legal review of raffle/lottery regulations per launch market, and Telegram platform policy fit
 - [ ] Draw randomness: verifiable/provably-fair mechanism (e.g. commit-reveal, on-chain VRF, or
       trusted third-party RNG)
