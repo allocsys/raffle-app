@@ -76,6 +76,78 @@ interface Strings {
     terms: string;
     support: string;
   };
+  referral: {
+    title: string;
+    back: string;
+    linkCaption: string;
+    share: string;
+    copied: string;
+    referredLabel: string;
+    earnedLabel: string;
+    tierHelperPrefix: string;
+    tierHelperSuffix: string;
+    verifiedLegend: string;
+    pendingLegend: string;
+    referredUsersTitle: string;
+    joinedWord: string;
+    toppedUpWord: string;
+  };
+  topup: {
+    title: string;
+    back: string;
+    network: string;
+    address: string;
+    copy: string;
+    copied: string;
+    waitingConfirmation: string;
+    amountLabel: string;
+    gateway: string;
+    continueTo: string;
+  };
+  kyc: {
+    title: string;
+    back: string;
+    intro: string;
+    dobLabel: string;
+    idType: string;
+    passport: string;
+    nationalId: string;
+    uploadHint: string;
+    privacyNote: string;
+    submit: string;
+    underReviewTitle: string;
+    underReviewBody: string;
+    verifiedTitle: string;
+    verifiedBody: string;
+    resubmitTitle: string;
+    resubmitBody: string;
+    resubmitCta: string;
+  };
+  bonus: {
+    title: string;
+    topUpLabel: string;
+    bonusLabel: string;
+    newTotalLabel: string;
+    continueCta: string;
+  };
+  outcome: {
+    refundHeadline: string;
+    refundBody: string;
+    refundAmountLabel: string;
+    yourTicketsLabel: string;
+    soldVsNeededLabel: string;
+    rerollHeadline: string;
+    rerollBody: string;
+    originalOddsLabel: string;
+    newOddsLabel: string;
+    backToFeed: string;
+  };
+  share: {
+    purchaseCaption: string;
+    winCaption: string;
+    oddsWord: string;
+    brand: string;
+  };
 }
 
 const en: Strings = {
@@ -143,6 +215,78 @@ const en: Strings = {
     referralProgram: "Referral program",
     terms: "Terms & conditions",
     support: "Support",
+  },
+  referral: {
+    title: "Referral program",
+    back: "Back",
+    linkCaption: "Your referral link",
+    share: "Share link",
+    copied: "Copied",
+    referredLabel: "Referred",
+    earnedLabel: "Earned",
+    tierHelperPrefix: "Invite",
+    tierHelperSuffix: "more verified friends for the next tier",
+    verifiedLegend: "Verified",
+    pendingLegend: "Pending",
+    referredUsersTitle: "Referred users",
+    joinedWord: "joined",
+    toppedUpWord: "topped up",
+  },
+  topup: {
+    title: "Top up",
+    back: "Back",
+    network: "Network",
+    address: "Address",
+    copy: "Copy",
+    copied: "Copied",
+    waitingConfirmation: "Waiting for on-chain confirmation",
+    amountLabel: "Amount",
+    gateway: "Gateway",
+    continueTo: "Continue to",
+  },
+  kyc: {
+    title: "Verification",
+    back: "Back",
+    intro: "Required to buy tickets and receive payouts. Takes about 2 minutes.",
+    dobLabel: "Date of birth",
+    idType: "ID type",
+    passport: "Passport",
+    nationalId: "National ID",
+    uploadHint: "Take a clear photo of the front of your ID",
+    privacyNote: "Your ID is used for verification only and never shared.",
+    submit: "Submit",
+    underReviewTitle: "Under review",
+    underReviewBody: "We'll notify you automatically once this is done. Usually takes under a day.",
+    verifiedTitle: "Verified",
+    verifiedBody: "You can now buy tickets and your referrals count toward the verified tier.",
+    resubmitTitle: "Needs resubmission",
+    resubmitBody: "Your photo was too blurry to read. Try again in good lighting.",
+    resubmitCta: "Resubmit",
+  },
+  bonus: {
+    title: "You got a first-charge bonus",
+    topUpLabel: "Top-up",
+    bonusLabel: "Bonus",
+    newTotalLabel: "New balance",
+    continueCta: "Continue",
+  },
+  outcome: {
+    refundHeadline: "Not enough tickets sold",
+    refundBody: "This item didn't reach its minimum, so it's been refunded to your wallet.",
+    refundAmountLabel: "Refund amount",
+    yourTicketsLabel: "Your tickets",
+    soldVsNeededLabel: "Sold / needed",
+    rerollHeadline: "Draw proceeding with fewer tickets",
+    rerollBody: "Not enough tickets sold to hit the target, but everyone's odds just improved.",
+    originalOddsLabel: "Original odds",
+    newOddsLabel: "New odds",
+    backToFeed: "Back to feed",
+  },
+  share: {
+    purchaseCaption: "I just entered to win",
+    winCaption: "I just won",
+    oddsWord: "odds",
+    brand: "Raffle",
   },
 };
 
@@ -213,6 +357,78 @@ const fa: Strings = {
     referralProgram: "برنامه معرفی به دوستان",
     terms: "قوانین و مقررات",
     support: "پشتیبانی",
+  },
+  referral: {
+    title: "برنامه معرفی به دوستان",
+    back: "بازگشت",
+    linkCaption: "لینک معرفی شما",
+    share: "اشتراک‌گذاری لینک",
+    copied: "کپی شد",
+    referredLabel: "معرفی‌شده",
+    earnedLabel: "درآمد",
+    tierHelperPrefix: "دعوت از",
+    tierHelperSuffix: "دوست تأییدشده دیگر برای رسیدن به سطح بعدی",
+    verifiedLegend: "تأییدشده",
+    pendingLegend: "در انتظار",
+    referredUsersTitle: "کاربران معرفی‌شده",
+    joinedWord: "عضو شد",
+    toppedUpWord: "شارژ کرد",
+  },
+  topup: {
+    title: "شارژ حساب",
+    back: "بازگشت",
+    network: "شبکه",
+    address: "آدرس",
+    copy: "کپی",
+    copied: "کپی شد",
+    waitingConfirmation: "در انتظار تأیید تراکنش زنجیره‌ای",
+    amountLabel: "مبلغ",
+    gateway: "درگاه",
+    continueTo: "ادامه به",
+  },
+  kyc: {
+    title: "احراز هویت",
+    back: "بازگشت",
+    intro: "برای خرید بلیت و دریافت جوایز لازم است. حدود ۲ دقیقه طول می‌کشد.",
+    dobLabel: "تاریخ تولد",
+    idType: "نوع مدرک",
+    passport: "پاسپورت",
+    nationalId: "کارت ملی",
+    uploadHint: "یک عکس واضح از روی مدرک خود بگیرید",
+    privacyNote: "مدرک شما فقط برای احراز هویت استفاده می‌شود و هرگز به اشتراک گذاشته نمی‌شود.",
+    submit: "ارسال",
+    underReviewTitle: "در حال بررسی",
+    underReviewBody: "به محض اتمام بررسی، به‌طور خودکار به شما اطلاع می‌دهیم. معمولاً کمتر از یک روز طول می‌کشد.",
+    verifiedTitle: "تأیید شده",
+    verifiedBody: "اکنون می‌توانید بلیت بخرید و معرفی‌های شما در سطح تأییدشده محاسبه می‌شوند.",
+    resubmitTitle: "نیاز به ارسال مجدد",
+    resubmitBody: "عکس شما برای خواندن خیلی تار بود. در نور مناسب دوباره امتحان کنید.",
+    resubmitCta: "ارسال مجدد",
+  },
+  bonus: {
+    title: "پاداش اولین شارژ را دریافت کردید",
+    topUpLabel: "شارژ",
+    bonusLabel: "پاداش",
+    newTotalLabel: "موجودی جدید",
+    continueCta: "ادامه",
+  },
+  outcome: {
+    refundHeadline: "بلیت کافی فروخته نشد",
+    refundBody: "این آیتم به حد نصاب نرسید، بنابراین مبلغ به کیف پول شما بازگردانده شد.",
+    refundAmountLabel: "مبلغ بازگشتی",
+    yourTicketsLabel: "بلیت‌های شما",
+    soldVsNeededLabel: "فروخته‌شده / موردنیاز",
+    rerollHeadline: "قرعه‌کشی با بلیت کمتر ادامه می‌یابد",
+    rerollBody: "بلیت کافی برای رسیدن به هدف فروخته نشد، اما شانس همه بهتر شد.",
+    originalOddsLabel: "شانس اولیه",
+    newOddsLabel: "شانس جدید",
+    backToFeed: "بازگشت به فید",
+  },
+  share: {
+    purchaseCaption: "من الان شرکت کردم تا برنده شوم",
+    winCaption: "من الان برنده شدم",
+    oddsWord: "شانس",
+    brand: "رافل",
   },
 };
 

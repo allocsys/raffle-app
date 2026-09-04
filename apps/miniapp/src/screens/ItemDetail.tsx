@@ -9,10 +9,18 @@
 import { useState, useEffect, type CSSProperties } from "react";
 import { ItemImage } from "@/components/ItemCard";
 import { useLanguage, Ltr } from "@/lib/i18n";
+import type { OutcomeVariant } from "@/screens/Outcome";
+import type { ShareCardVariant } from "@/screens/ShareCard";
 
 interface ItemDetailProps {
   itemId: string;
   onBack?: () => void;
+  /** Dev-only preview hooks for screens 12/13 (Outcome, ShareCard), which have no real trigger yet
+   * — no backend draw-resolution or purchase-confirmation event exists to fire them from. Same
+   * situation Draw (screen 3) was already in before this batch: built, but not reachable from any
+   * real user action. Remove once those events exist and can drive real navigation instead. */
+  onPreviewOutcome?: (variant: OutcomeVariant) => void;
+  onPreviewShare?: (variant: ShareCardVariant) => void;
 }
 
 const MOCK = {
@@ -40,7 +48,7 @@ function formatCountdown(msRemaining: number): string {
   return `${minutes}m ${seconds}s left`;
 }
 
-export function ItemDetail({ onBack }: ItemDetailProps) {
+export function ItemDetail({ onBack, onPreviewOutcome, onPreviewShare }: ItemDetailProps) {
   const { strings, dir } = useLanguage();
   const [qty, setQty] = useState(1);
   const [watchlisted, setWatchlisted] = useState(MOCK.watchlisted);
@@ -152,7 +160,44 @@ export function ItemDetail({ onBack }: ItemDetailProps) {
       >
         {watchlisted ? strings.itemDetail.removeFromWatchlist : strings.itemDetail.addToWatchlist}
       </button>
+
+      {(onPreviewOutcome || onPreviewShare) && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, borderTop: "1px dashed var(--hairline)", paddingTop: 12 }}>
+          <span style={{ width: "100%", fontSize: 11, color: "var(--text-3)" }}>Dev preview (no real trigger yet):</span>
+          {onPreviewOutcome && (
+            <>
+              <DevPreviewButton label="Refund outcome" onClick={() => onPreviewOutcome("refund")} />
+              <DevPreviewButton label="Reroll outcome" onClick={() => onPreviewOutcome("reroll")} />
+            </>
+          )}
+          {onPreviewShare && (
+            <>
+              <DevPreviewButton label="Share (purchase)" onClick={() => onPreviewShare("purchase")} />
+              <DevPreviewButton label="Share (win)" onClick={() => onPreviewShare("win")} />
+            </>
+          )}
+        </div>
+      )}
     </div>
+  );
+}
+
+function DevPreviewButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      style={{
+        background: "var(--surface-1)",
+        border: "1px solid var(--hairline)",
+        borderRadius: "var(--radius-sm)",
+        padding: "6px 10px",
+        fontSize: 11,
+        color: "var(--text-2)",
+        cursor: "pointer",
+      }}
+    >
+      {label}
+    </button>
   );
 }
 

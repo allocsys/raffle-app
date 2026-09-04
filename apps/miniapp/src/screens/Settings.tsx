@@ -5,10 +5,10 @@
 // and a plain navigational row-list for referral/terms/support links. Deliberately does not
 // duplicate wallet balance or referral stats — those stay owned by screens 4 and 5.
 //
-// Scaffold: KYC status is mocked ("verified"); tapping it and the link rows are stubs (no
-// destination screens/routes wired yet — KYC flow is screen 10, referral is screen 5, terms/
-// support have no screen at all yet). This is the first screen actually wired to useLanguage(),
-// so it's also the first real exercise of the i18n system end-to-end.
+// Scaffold: KYC status is mocked ("verified"); the KYC row and referral link row now route to
+// their real screens (10 and 5). Terms/support still have no destination screen and remain stubs.
+// This is the first screen actually wired to useLanguage(), so it's also the first real exercise
+// of the i18n system end-to-end.
 import type { CSSProperties } from "react";
 import {
   IconChevronRight,
@@ -20,10 +20,16 @@ import {
 import { useLanguage } from "@/lib/i18n";
 import { getTelegramUser } from "@/lib/telegram";
 
-// Scaffold-only KYC state; real status will come from the backend once screen 10 is wired up.
+// Scaffold-only KYC state; real status will come from the backend once screen 10 is fully wired
+// to the mini app's actual verification data instead of this constant.
 const MOCK_KYC_STATUS: "verified" | "unverified" = "verified";
 
-export function Settings() {
+interface SettingsProps {
+  onOpenReferral?: () => void;
+  onOpenKyc?: () => void;
+}
+
+export function Settings({ onOpenReferral, onOpenKyc }: SettingsProps) {
   const { language, strings, setLanguage } = useLanguage();
   const user = getTelegramUser();
 
@@ -71,11 +77,9 @@ export function Settings() {
         </div>
       </div>
 
-      {/* KYC status: quiet read-only row, routes to screen 10 (not yet built) */}
+      {/* KYC status: quiet read-only row, routes to screen 10 */}
       <button
-        onClick={() => {
-          // TODO: route to KYC flow (screen 10) once built
-        }}
+        onClick={onOpenKyc}
         style={{
           display: "flex",
           alignItems: "center",
@@ -128,7 +132,12 @@ export function Settings() {
           overflow: "hidden",
         }}
       >
-        <LinkRow icon={<IconUsers size={18} stroke={1.75} color="var(--text-muted)" />} label={strings.settings.referralProgram} first />
+        <LinkRow
+          icon={<IconUsers size={18} stroke={1.75} color="var(--text-muted)" />}
+          label={strings.settings.referralProgram}
+          onClick={onOpenReferral}
+          first
+        />
         <LinkRow icon={<IconFileText size={18} stroke={1.75} color="var(--text-muted)" />} label={strings.settings.terms} />
         <LinkRow icon={<IconHeadset size={18} stroke={1.75} color="var(--text-muted)" />} label={strings.settings.support} />
       </div>
@@ -169,12 +178,20 @@ function LanguagePillButton({
   );
 }
 
-function LinkRow({ icon, label, first }: { icon: React.ReactNode; label: string; first?: boolean }) {
+function LinkRow({
+  icon,
+  label,
+  first,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  first?: boolean;
+  onClick?: () => void;
+}) {
   return (
     <button
-      onClick={() => {
-        // TODO: wire real destinations — referral (screen 5), terms, support have no route yet
-      }}
+      onClick={onClick}
       style={{
         width: "100%",
         display: "flex",
