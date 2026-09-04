@@ -1,7 +1,7 @@
 # apps/miniapp
 
 Telegram Mini App frontend (Vite + React + TypeScript). Deployed as its own Cloudflare Worker
-using Static Assets — see `wrangler.toml`. Independent deploy target from `apps/bot-api` (not yet
+using Static Assets — see `wrangler.toml`. Independent deploy target from `apps/backend` (not yet
 scaffolded); see plan.md "Tech Stack" for the full monorepo/deployment rationale.
 
 ## Dev
