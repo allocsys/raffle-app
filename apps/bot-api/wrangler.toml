@@ -10,6 +10,15 @@ main = "src/index.ts"
 compatibility_date = "2024-09-25"
 compatibility_flags = ["nodejs_compat"]
 
+# Without this, every deploy overwrites whatever vars are set in the Cloudflare dashboard
+# with whatever is in [vars] below -- so if you edit MINIAPP_ORIGIN/ADMIN_ORIGIN by hand in
+# the dashboard instead of here, a redeploy would silently wipe that out and fall back to
+# the placeholder values. This makes the dashboard the source of truth for vars once you've
+# set them there; [vars] below only seeds a var the FIRST time (before it exists in the
+# dashboard at all). If you'd rather wrangler.toml be the source of truth instead, remove
+# this line and always edit vars here, not in the dashboard.
+keep_vars = true
+
 # Typecheck gate before deploy (wrangler bundles TS itself via esbuild regardless of this,
 # but this catches type errors in CI/dashboard-driven deploys before they ship).
 [build]
