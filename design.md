@@ -22,7 +22,7 @@ Each screen gets mocked up, revised until approved, then marked done below.
 
 ## Status
 Batch 1 (7 screens) approved. Reviewed against plan.md and found gaps — batch 2 below.
-Screens 8 and 9 approved. Moving to screen 10 (KYC / age verification flow).
+Screens 8, 9, and 10 approved. Moving to screen 11 (First-charge bonus moment).
 
 ## Screens to Design — Batch 2 (gaps found vs. plan.md)
 
@@ -31,9 +31,9 @@ Screens 8 and 9 approved. Moving to screen 10 (KYC / age verification flow).
 9. [x] **Top-up detail / confirm flow** — what happens after tapping a top-up method in the wallet
        screen (approved: crypto deposit address/QR with asset tabs, IRR gateway picker + amount entry;
        Telegram Stars has no custom screen, launches Telegram's native invoice sheet directly)
-10. [ ] **KYC / age verification flow** — flagged as a compliance requirement in plan.md; also the
+10. [x] **KYC / age verification flow** — flagged as a compliance requirement in plan.md; also the
        thing that gates the "verified" segment in the referral tier progress bar, so it's a real
-       functional gap, not just nice-to-have
+       functional gap, not just nice-to-have (approved: submission form + three status states)
 11. [ ] **First-charge bonus moment** — no screen/state currently shows this bonus being granted
        to a new user on their first payment
 12. [ ] **Auto-refund / reroll outcome** — no state exists for "this item didn't sell enough
@@ -112,6 +112,23 @@ plan.md are backend/legal/ops concerns, not UI — intentionally out of scope fo
   ("Continue to ZarinPal · 500,000 IRR") so the handoff isn't a surprise
 - Telegram Stars: intentionally has no confirm screen of its own — tapping it in the wallet list
   launches Telegram's native `sendInvoice` (XTR currency) payment sheet directly
+
+### KYC / age verification flow, screen 10
+- Submission form: date of birth field, ID type as pill tabs (Passport / National ID, same tab
+  pattern as the crypto asset selector on screen 9), dashed-border upload slot with camera icon
+  and a one-line hint of what to photograph
+- Intro line states the requirement plainly and sets a time expectation ("Required to buy tickets
+  and receive payouts. Takes about 2 minutes.") rather than just presenting a form cold
+- Privacy reassurance as a small muted line under the submit button, not a legal wall of text
+- Status has three states, all in the same surface-2 card shape for consistency:
+  - Under review: plain clock icon, no circle treatment, sets a time expectation and says
+    notification will come automatically
+  - Verified: icon-in-circle (bg-success tint) as the focal point — same positive-outcome pattern
+    as the draw/winner reveal (screen 3), reserved for genuine good news only; copy explicitly
+    ties back to unlocking ticket purchases and the referral tier's verified segment
+  - Needs resubmission: plain danger-colored icon (no circle, to avoid implying a positive result),
+    copy names the specific problem and fix ( "too blurry... try again in good lighting") rather
+    than a generic failure message, paired with a compact resubmit CTA
 
 ### Watchlist, screen 8
 - Reuses the marketplace feed card pattern exactly (screen 1) — watchlist is the feed filtered to
