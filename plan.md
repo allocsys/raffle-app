@@ -110,10 +110,17 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
 - **Per-item configurable fields:** ticket price (default $1, overridable), margin % (default 15%),
   ticket count (derived from margin by default, but overridable directly), reroll threshold (always
   computed fluidly from margin — not directly editable, to preserve the payout-safety guarantee).
-- **Platform-wide setting:** USD → toman exchange rate, manually set/updated by an admin rather than
-  pulled from a live FX feed — IRR/USD is volatile and distorted by sanctions (official vs. market
-  rate can diverge significantly), so a manual reference rate is more reliable than an automated one.
-  USD remains the source of truth for all pricing/margin math; toman is a derived display value only.
+- **Platform-wide settings:**
+  - USD → toman exchange rate, manually set/updated by an admin rather than pulled from a live FX
+    feed — IRR/USD is volatile and distorted by sanctions (official vs. market rate can diverge
+    significantly), so a manual reference rate is more reliable than an automated one. USD remains
+    the source of truth for all pricing/margin math; toman is a derived display value only.
+  - New-listing defaults: default ticket price and default margin %, admin-editable platform-wide.
+    These only seed the New Listing form's starting values (screen 15) — they don't retroactively
+    change existing listings, which keep whatever price/margin they were created or overridden with.
+    Lets admins tune the platform's default economics (e.g. in response to inflation or a shift in
+    target margin) without a code deploy, while per-item overrides (see per-item fields above)
+    remain the mechanism for any individual listing that needs to diverge from the default.
 - **Guardrails:** cautionary checks before a listing can be published/saved with non-default values
   — e.g. warn (not necessarily hard-block) on a margin at or below 0%, or a manually-overridden
   ticket count that would produce a margin below a sane floor — so an admin can't accidentally
