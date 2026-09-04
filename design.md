@@ -100,7 +100,7 @@ plan.md now calls for a bilingual app (Persian + English, user-toggleable) — s
 "Localization" section. Pre-scoping questions are now resolved; the actual screen-by-screen RTL/
 Persian retrofit has not started yet.
 
-- All approved screens (1-19, batches 1-4, plus 16) were designed English/LTR-only, before this
+- All approved screens (1-19, batches 1-4, plus 16-18) were designed English/LTR-only, before this
   requirement existed. Adding Persian means an RTL layout pass, not just translated strings —
   mirrored nav direction, icon placement (back arrows, chevrons currently used for expand/collapse
   on screens 4 and 9), text alignment, and numeral direction all need per-screen review.
@@ -269,6 +269,36 @@ Persian retrofit has not started yet.
   vs. paused) here, not just literal progress, so a stalled bar doesn't read as "still selling"
 - "New listing" as a small compact button (not full-width) next to the section label, routes to
   screen 15's create/edit form
+
+### Admin listings management, screen 17
+- Reuses screen 16's row-list pattern exactly (title + edit/pause-resume icons, progress bar,
+  tickets-sold/total + margin caption, paused = text-muted fill) so the Overview and full-management
+  views read as the same system, not two designs
+- Search field (icon-prefixed input) plus status filter pills (All/Active/Paused/Ended) above the
+  list — pill style here is a plain toggle-group, distinct from both the consumer bg-accent-fill
+  tabs (screens 9/10) and the admin underline page-nav (screen 16), since this is a third kind of
+  control (multi-option filter, not a 2-state page/asset switch)
+- "New listing" stays a compact button next to the search/filter row, same non-full-width treatment
+  as screen 16, routing to screen 15's create/edit form
+- Empty state (filtered to nothing): single centered muted line, no icon/illustration — this is a
+  transient filter-mismatch state for admin operators, not a first-use empty state, so it doesn't
+  need the fuller empty-state treatment used on screen 8's watchlist
+
+### Admin settings, screen 18
+- Two stacked surface-1 cards, not a form wall: "Exchange rate" and "New listing defaults" as
+  separately labeled sections (13px text-secondary label above each card), consistent with the
+  section-label pattern from wallet (screen 4)
+- Exchange rate card: single USD-to-toman field with inline currency labels either side of the
+  input, plus a muted caption stating who/when it was last updated and explicitly noting it's
+  manual, not live-fed — surfaces plan.md's manual-rate rationale directly in the UI rather than
+  leaving it undocumented for the admin operator
+- New-listing-defaults card: ticket price + margin fields side by side (2-col grid), muted caption
+  clarifies these only seed new listings and existing ones can already override at creation, so an
+  admin doesn't mistake this for a retroactive platform-wide change
+- Single full-width save button, inline validation (danger-colored text below the field, matching
+  the widget system's validation rule) instead of a blocking disabled state — consistent with the
+  admin login form's (screen 14) inline-validation approach rather than KYC's (screen 10) resubmit-
+  after-the-fact pattern, since this is a single low-stakes settings save
 
 ### Watchlist, screen 8
 - Reuses the marketplace feed card pattern exactly (screen 1) — watchlist is the feed filtered to
