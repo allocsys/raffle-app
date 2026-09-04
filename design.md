@@ -22,14 +22,15 @@ Each screen gets mocked up, revised until approved, then marked done below.
 
 ## Status
 Batch 1 (7 screens) approved. Reviewed against plan.md and found gaps — batch 2 below.
-Screen 8 (Watchlist) approved. Moving to screen 9 (Top-up detail / confirm flow).
+Screens 8 and 9 approved. Moving to screen 10 (KYC / age verification flow).
 
 ## Screens to Design — Batch 2 (gaps found vs. plan.md)
 
 8. [x] **Watchlist** — saved items list, referenced as a bottom-tab destination in screen 1 but
        never actually designed (approved, includes empty state)
-9. [ ] **Top-up detail / confirm flow** — what happens after tapping USDT or IRR in the wallet
-       screen (deposit address/QR for crypto, or gateway redirect + amount entry for IRR)
+9. [x] **Top-up detail / confirm flow** — what happens after tapping a top-up method in the wallet
+       screen (approved: crypto deposit address/QR with asset tabs, IRR gateway picker + amount entry;
+       Telegram Stars has no custom screen, launches Telegram's native invoice sheet directly)
 10. [ ] **KYC / age verification flow** — flagged as a compliance requirement in plan.md; also the
        thing that gates the "verified" segment in the referral tier progress bar, so it's a real
        functional gap, not just nice-to-have
@@ -74,6 +75,10 @@ plan.md are backend/legal/ops concerns, not UI — intentionally out of scope fo
   (not full-width) accent button directly beneath it
 - Payment methods as expandable list rows: icon, title + description, chevron affordance
   (rotated chevron-down used for "expand sideways", consistent icon language)
+- Method list (updated): USDT (TRC20), BNB (BEP20), Telegram Stars, Iranian Rial. USDT/BNB/IRR use
+  chevron-down (expands inline); Telegram Stars uses ti-external-link instead, since it hands off
+  immediately to Telegram's own native payment sheet rather than expanding inline — the icon change
+  signals a different interaction, not just a different asset
 - Transaction history as a bordered row list (list pattern), not cards — dense financial data
   reads better as rows; amount color-coded (text-success for credits, text-primary for spend)
 - Section labels ("Top-up method", "Transaction history") as 13px text-secondary, no card wrapper
@@ -90,6 +95,23 @@ plan.md are backend/legal/ops concerns, not UI — intentionally out of scope fo
   counts verified referrals only
 - Referred users list: avatar-initial circles (bg-accent tint) + handle + activity note, same row-
   list pattern as wallet transaction history
+
+### Top-up detail / confirm flow, screen 9
+- Crypto (USDT, BNB): asset tabs above the deposit block (pill-style, active = bg-accent/text-accent,
+  inactive = surface-2 + border) so switching assets doesn't require leaving the screen; each asset
+  shows its own QR, network label (TRC20 for USDT, BEP20 for BNB), and address — the network label
+  sits directly above the address to prevent misdirected sends
+- Address row: monospace truncated address + copy icon, same visual language as the referral link
+  card (screen 5) so "this is copyable data" reads consistently across the app
+- No confirm button on the crypto screen — replaced with a passive bg-accent status row ("Waiting
+  for on-chain confirmation") since the app can't do anything until the chain confirms; a fake
+  button here would overpromise control the app doesn't have
+- IRR: the one screen with a text-entry amount field, plus a gateway picker styled as radio rows
+  (ZarinPal pre-selected, filled check vs. empty circle for selection state) since users choose
+  a specific local gateway; primary CTA names both destination and amount before the redirect
+  ("Continue to ZarinPal · 500,000 IRR") so the handoff isn't a surprise
+- Telegram Stars: intentionally has no confirm screen of its own — tapping it in the wallet list
+  launches Telegram's native `sendInvoice` (XTR currency) payment sheet directly
 
 ### Watchlist, screen 8
 - Reuses the marketplace feed card pattern exactly (screen 1) — watchlist is the feed filtered to
