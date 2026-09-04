@@ -8,7 +8,7 @@
 // elsewhere in the codebase reads either field, so this doesn't affect Feed/Watchlist's own Item type.
 import { useState, useEffect, type CSSProperties } from "react";
 import { ItemImage } from "@/components/ItemCard";
-import { useLanguage, Ltr, Num, OddsText, formatCountdown } from "@/lib/i18n";
+import { useLanguage, Num, OddsText, formatCountdown } from "@/lib/i18n";
 import type { OutcomeVariant } from "@/screens/Outcome";
 import type { ShareCardVariant } from "@/screens/ShareCard";
 
