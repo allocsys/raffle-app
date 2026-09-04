@@ -167,7 +167,7 @@ function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => v
               (<Num>{item.priceToman.toLocaleString()}</Num> {strings.itemCard.toman})
             </div>
           </div>
-          <div style={{ textAlign: "right" }}>
+          <div style={{ textAlign: "end" }}>
             <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 2 }}>{strings.feed.heroDrawIn}</div>
             <div style={{ fontFamily: "var(--font-heading)", fontSize: 20, fontWeight: 600, color: "var(--coral)", fontVariantNumeric: "tabular-nums" }}>
               <Num>{formatCountdown(msRemaining, strings.common, "clock")}</Num>
