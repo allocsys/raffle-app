@@ -6,7 +6,7 @@
 // original odds, and new odds (text-success — the genuinely good part). Both end in a single CTA.
 // Threshold rule (plan.md / design.md screen 12): reroll_threshold = ceil(100 / (1 + margin)).
 import { IconRotate, IconRefresh } from "@tabler/icons-react";
-import { useLanguage, Ltr } from "@/lib/i18n";
+import { useLanguage, Num, OddsText } from "@/lib/i18n";
 
 export type OutcomeVariant = "refund" | "reroll";
 
@@ -16,8 +16,8 @@ interface OutcomeProps {
   refundUsd?: number;
   ticketsSold?: number;
   ticketsNeeded?: number;
-  originalOddsLabel?: string;
-  newOddsLabel?: string;
+  originalOddsDenominator?: number;
+  newOddsDenominator?: number;
   onBack?: () => void;
 }
 
@@ -27,8 +27,8 @@ export function Outcome({
   refundUsd,
   ticketsSold,
   ticketsNeeded,
-  originalOddsLabel,
-  newOddsLabel,
+  originalOddsDenominator,
+  newOddsDenominator,
   onBack,
 }: OutcomeProps) {
   const { strings } = useLanguage();
@@ -72,25 +72,28 @@ export function Outcome({
           gap: 6,
         }}
       >
-        <FactRow label={strings.outcome.yourTicketsLabel} value={<Ltr>{yourTickets}</Ltr>} />
+        <FactRow label={strings.outcome.yourTicketsLabel} value={<Num>{yourTickets}</Num>} />
         {isRefund ? (
           <>
             <FactRow
               label={strings.outcome.refundAmountLabel}
-              value={<Ltr>+${(refundUsd ?? 0).toFixed(2)}</Ltr>}
+              value={<Num>+${(refundUsd ?? 0).toFixed(2)}</Num>}
               valueColor="var(--text-success)"
             />
             <FactRow
               label={strings.outcome.soldVsNeededLabel}
-              value={<Ltr>{ticketsSold ?? 0}/{ticketsNeeded ?? 0}</Ltr>}
+              value={<Num>{`${ticketsSold ?? 0}/${ticketsNeeded ?? 0}`}</Num>}
             />
           </>
         ) : (
           <>
-            <FactRow label={strings.outcome.originalOddsLabel} value={<Ltr>{originalOddsLabel ?? "—"}</Ltr>} />
+            <FactRow
+              label={strings.outcome.originalOddsLabel}
+              value={originalOddsDenominator != null ? <OddsText n={originalOddsDenominator} /> : "—"}
+            />
             <FactRow
               label={strings.outcome.newOddsLabel}
-              value={<Ltr>{newOddsLabel ?? "—"}</Ltr>}
+              value={newOddsDenominator != null ? <OddsText n={newOddsDenominator} /> : "—"}
               valueColor="var(--text-success)"
             />
           </>
