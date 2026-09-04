@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { IconHeart, IconHeartFilled, IconPhoto } from "@tabler/icons-react";
-import { useLanguage, Ltr } from "@/lib/i18n";
+import { useLanguage, Ltr, Num, OddsText } from "@/lib/i18n";
 
 export interface Item {
   id: string;
@@ -8,7 +8,7 @@ export interface Item {
   imageUrl?: string;
   priceUsd: number;
   priceToman: number;
-  oddsLabel: string;
+  oddsDenominator: number;
   timeLeftLabel: string;
   /** Optional live-countdown deadline (ms epoch). If present, screens may show a ticking
    * countdown instead of the static timeLeftLabel — e.g. Feed's hero card. timeLeftLabel is
@@ -126,16 +126,16 @@ export function ItemCard({ item, onSelect, onToggleWatchlist }: ItemCardProps) {
 
         <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
           <span style={{ fontSize: 14, fontWeight: 700, color: "var(--gold)" }}>
-            <Ltr>${item.priceUsd.toFixed(2)}</Ltr>
+            <Num>${item.priceUsd.toFixed(2)}</Num>
           </span>
           <span style={{ fontSize: 12, color: "var(--text-2)" }}>
-            ({<Ltr>{item.priceToman.toLocaleString()}</Ltr>} {strings.itemCard.toman})
+            (<Num>{item.priceToman.toLocaleString()}</Num> {strings.itemCard.toman})
           </span>
         </div>
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--text-2)" }}>
-          <span><Ltr>{item.oddsLabel}</Ltr></span>
-          <span><Ltr>{item.ticketsSold}/{item.ticketsTotal}</Ltr> {strings.itemCard.sold} ({progressPct}%)</span>
+          <span><OddsText n={item.oddsDenominator} /></span>
+          <span><Num>{`${item.ticketsSold}/${item.ticketsTotal}`}</Num> {strings.itemCard.sold} (<Num>{progressPct}%</Num>)</span>
         </div>
       </div>
     </div>
