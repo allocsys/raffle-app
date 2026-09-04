@@ -1,7 +1,7 @@
 // Screen 2 — Item detail. See design.md pattern notes: stat-pair mini-cards (with toman lines per
 // batch 4), quantity stepper, full-width CTA with live total, quiet watchlist link below it.
 // Scaffold: local qty state only, no purchase call, mock item.
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 
 interface ItemDetailProps {
   itemId: string;
@@ -113,7 +113,7 @@ function StatPair({ label, usd, toman }: { label: string; usd: number; toman: nu
   );
 }
 
-const stepperBtn: React.CSSProperties = {
+const stepperBtn: CSSProperties = {
   width: 36,
   height: 36,
   borderRadius: "50%",
