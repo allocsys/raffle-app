@@ -563,11 +563,26 @@ export function Num({ children }: { children: ReactNode }) {
   );
 }
 
-// Composes the "1 in N" / "۱ از ن" odds ratio from a plain denominator, so mock data and props can
-// store a number instead of a pre-formatted, unlocalizable, unformattable sentence.
+// Renders an odds ratio (1 in N) as a percentage, from a plain denominator, so mock data and props
+// can store a number instead of a pre-formatted, unlocalizable, unformattable sentence.
+// IMPORTANT: this used to compose "1 ${connector} ${n}" (e.g. "1 in 850" / "۱ در ۸۵۰") inside a
+// single <Num> isolate. That mixed a translated connector WORD in between two numbers inside an
+// LTR-forced block — which reads fine in isolation but gets its reading order scrambled once that
+// block sits inside the page's surrounding RTL flow (confirmed on-device). A percentage sidesteps
+// this: the isolate now contains only digits + the neutral "%" punctuation, the same safe pattern
+// already used for progressPct/ticketsSold elsewhere in the app — no translated word ever goes
+// inside a Num/Ltr isolate together with numbers.
 export function OddsText({ n }: { n: number }) {
-  const { strings } = useLanguage();
-  return <Num>{`1 ${strings.common.oddsConnector} ${n}`}</Num>;
+  return <Num>{formatOddsPercent(n)}</Num>;
+}
+
+function formatOddsPercent(n: number): string {
+  if (!n || n <= 0) return "—";
+  const percent = 100 / n;
+  if (percent < 0.01) return "<0.01%";
+  if (percent < 1) return `${percent.toFixed(2)}%`;
+  if (percent < 10) return `${percent.toFixed(1)}%`;
+  return `${Math.round(percent)}%`;
 }
 
 // Locale-aware countdown formatter shared by Feed's hero clock and ItemDetail's granular countdown.
