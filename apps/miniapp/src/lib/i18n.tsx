@@ -20,8 +20,8 @@ interface Strings {
     heroEndingSoon: string;
     heroTicketPrice: string;
     heroDrawIn: string;
-    heroTicketsCaption: (sold: number, total: number) => string;
-    heroOddsCaption: (oddsLabel: string) => string;
+    heroTicketsWord: string;
+    heroOddsWord: string;
     heroBuyButton: string;
   };
   itemCard: {
@@ -83,8 +83,8 @@ const en: Strings = {
     heroEndingSoon: "ending soon",
     heroTicketPrice: "ticket price",
     heroDrawIn: "draw in",
-    heroTicketsCaption: (sold, total) => `${sold} / ${total} tickets`,
-    heroOddsCaption: (oddsLabel) => `${oddsLabel} odds`,
+    heroTicketsWord: "tickets",
+    heroOddsWord: "odds",
     heroBuyButton: "Buy a ticket",
   },
   itemCard: {
@@ -148,8 +148,8 @@ const fa: Strings = {
     heroEndingSoon: "در حال پایان",
     heroTicketPrice: "قیمت بلیت",
     heroDrawIn: "زمان قرعه‌کشی",
-    heroTicketsCaption: (sold, total) => `${sold} / ${total} بلیت`,
-    heroOddsCaption: (oddsLabel) => `${oddsLabel} شانس`,
+    heroTicketsWord: "بلیت",
+    heroOddsWord: "شانس",
     heroBuyButton: "خرید بلیت",
   },
   itemCard: {
