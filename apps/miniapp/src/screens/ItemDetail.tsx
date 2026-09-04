@@ -40,7 +40,7 @@ export function ItemDetail({ onBack }: ItemDetailProps) {
       </button>
 
       <div style={{ position: "relative", borderRadius: "var(--radius-card)", overflow: "hidden", border: "1px solid var(--hairline)" }}>
-        <ItemImage imageUrl={MOCK.imageUrl} title={MOCK.title} aspectRatio="16 / 10" iconSize={40} />
+        <ItemImage imageUrl={MOCK.imageUrl} title={MOCK.title} iconSize={40} />
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
