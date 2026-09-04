@@ -33,44 +33,54 @@ export function Watchlist({ onSelectItem, onNavigateToFeed }: WatchlistProps) {
     setItems((prev) => prev.filter((item) => item.id !== id));
   }
 
-  if (items.length === 0) {
-    return (
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          textAlign: "center",
-          gap: 8,
-          padding: "48px 16px",
-          color: "var(--text-muted)",
-        }}
-      >
-        <IconHeart size={28} stroke={1.5} />
-        <p style={{ fontSize: 15, fontWeight: 500, color: "var(--text-primary)", margin: 0 }}>
-          {strings.watchlist.emptyHeadline}
-        </p>
-        <p style={{ fontSize: 13, margin: 0 }}>{strings.watchlist.emptyBody}</p>
-        <button
-          onClick={onNavigateToFeed}
-          style={{ background: "none", border: "none", color: "var(--text-accent)", fontSize: 13 }}
-        >
-          {strings.watchlist.browseFeed}
-        </button>
-      </div>
-    );
-  }
-
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      {items.map((item) => (
-        <ItemCard
-          key={item.id}
-          item={item}
-          onSelect={onSelectItem}
-          onToggleWatchlist={toggleWatchlist}
-        />
-      ))}
+    <div style={{ display: "flex", flexDirection: "column", gap: 16, paddingTop: 16 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <h1 style={{ fontFamily: "var(--font-heading)", fontSize: 22, fontWeight: 700, color: "var(--text-1)", margin: 0 }}>
+          Watchlist<span style={{ color: "var(--gold)" }}>.</span>
+        </h1>
+      </div>
+
+      <div style={{ fontSize: 13, fontFamily: "var(--font-heading)", fontWeight: 600, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+        Saved raffles
+      </div>
+
+      {items.length === 0 ? (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            textAlign: "center",
+            gap: 8,
+            padding: "48px 16px",
+            color: "var(--text-3)",
+          }}
+        >
+          <IconHeart size={28} stroke={1.5} />
+          <p style={{ fontSize: 15, fontWeight: 500, color: "var(--text-1)", margin: 0 }}>
+            {strings.watchlist.emptyHeadline}
+          </p>
+          <p style={{ fontSize: 13, margin: 0 }}>{strings.watchlist.emptyBody}</p>
+          <button
+            onClick={onNavigateToFeed}
+            style={{ background: "none", border: "none", color: "var(--gold)", fontSize: 13, cursor: "pointer", fontWeight: 600 }}
+          >
+            {strings.watchlist.browseFeed}
+          </button>
+        </div>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          {items.map((item) => (
+            <ItemCard
+              key={item.id}
+              item={item}
+              onSelect={onSelectItem}
+              onToggleWatchlist={toggleWatchlist}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
