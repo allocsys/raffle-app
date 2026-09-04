@@ -155,6 +155,17 @@ additions" and pattern notes below). Closes the Profile tab's prior dead end.
   `<OddsText>`/`toPersianDigits` set converts genuine numeric quantities to Persian digit glyphs,
   applied across Feed, ItemDetail, Draw, Wallet, Referral, TopUpDetail, FirstChargeBonus, Outcome,
   and ShareCard. No longer an open question in plan.md.
+- **Odds display changed from a "1 in N" ratio to a percentage (decided), app-wide, both languages.**
+  `OddsText` used to compose "1 in N" (e.g. "1 in 850" / "۱ در ۸۵۰") by baking a translated connector
+  word ("in"/"در") inside the same `<Num dir="ltr">` isolate as the two numbers — a bidi bug: it
+  reads fine on its own, but the reading order scrambles once that block sits inside the page's
+  surrounding RTL flow (confirmed on-device). A translated word must never sit inside a `Num`/`Ltr`
+  isolate together with numbers — only digits and neutral punctuation (`%`, `/`, `:`, `.`) are safe
+  there. Fixed by rendering `100/n` as a percentage instead (adaptive precision: 2 decimals under
+  1%, 1 decimal under 10%, whole number above), which only ever puts digits + `%` inside the
+  isolate — the same safe pattern already used for `progressPct`/ticket-count displays. Every
+  screen showing odds (Feed hero card, ItemCard, ItemDetail, Outcome, ShareCard) now shows a
+  percentage rather than a ratio; call sites were unaffected since `OddsText` owns the formatting.
 
 ## Screens to Design — Batch 5 additions
 
