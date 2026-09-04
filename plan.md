@@ -181,7 +181,18 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
   must stay left-to-right regardless of layout direction (USD/toman figures, ticket counts, draw
   seeds, @handles). Feed, Watchlist, ItemDetail, Draw, and Wallet screens have matching dictionary
   entries.
-  **Functional gap / remaining Batch 5 task:** Despite the i18n dictionary (`apps/miniapp/src/lib/i18n.tsx`) having matching keys for the Feed, Watchlist, ItemDetail, Draw, and Wallet screens, NONE of those five screens actually call `useLanguage()` or consume the dictionary yet — they still render hardcoded English strings. `Settings.tsx` is currently the ONLY screen wired to `useLanguage()`. This is a real functional gap, not just documentation staleness, and should be tracked as the primary remaining Batch 5 / localization task.
+  **Wiring status (updated):** Feed, ItemDetail, Draw, and Wallet now call `useLanguage()` and consume
+  the dictionary, alongside Settings.tsx (the first screen wired). Watchlist is partially wired —
+  its empty state uses the dictionary, but the screen header ("Watchlist." title, "Saved raffles"
+  label) is still hardcoded English; this is the one remaining wiring gap.
+  A round of RTL/bidi bugs was found and fixed across the wired screens: numeric content
+  (odds labels, ticket counts) that wasn't isolated in `<Ltr>` and was scrambling under RTL layout
+  (ItemCard "Live now" row, ItemDetail stats box, HeroCard), a dictionary-function anti-pattern
+  (`itemDetail.buyLabel(qty)`, which pre-concatenated a number into a translated string instead of
+  composing `<Ltr>{qty}</Ltr>` with a plain word string — since corrected, and established as the
+  pattern to avoid going forward), a hardcoded English "Quantity" label, a back-arrow that didn't
+  flip direction under RTL, and a low-contrast button on the Draw screen found during the same pass.
+  All fixed in commit 2351d87 (built on the HeroCard/i18n-string fixes in a6d2d3e and c88b212).
   Persian numeral formatting is intentionally not implemented (numbers stay Western/Latin digits).
   Persian translations are a first pass, flagged in code for native-speaker QA before launch.
 
