@@ -118,7 +118,17 @@ Persian retrofit has not started yet.
   out of sync as screens change. Caveat: content that must stay LTR regardless of layout direction
   (monospace addresses, draw seeds, USD figures) needs an explicit `dir="ltr"` override per element —
   this is a per-element exception on top of the logical-properties approach, not a competing strategy.
-- Still open: the actual per-screen RTL/Persian retrofit pass itself (screens 1-19 plus 16-18).
+- **Retrofit progress:** Feed, ItemDetail, Draw, and Wallet (screens 1, 2, 3, 4) are now wired to
+  the i18n dictionary via `useLanguage()`; Watchlist (screen 8) is partially wired (empty state
+  only — the screen header is still hardcoded English). A pass across the wired screens found and
+  fixed several RTL/bidi bugs: numeric content (odds labels) rendered without the `<Ltr>` wrapper
+  and scrambling under RTL (Feed's "Live now" list, ItemDetail's stats box, the Feed hero card), a
+  dictionary-function anti-pattern in ItemDetail's buy button (a function that pre-concatenated a
+  ticket count into a translated string, rather than composing a plain `<Ltr>` number with a
+  separate word string), a hardcoded "Quantity" label, ItemDetail's back arrow not flipping
+  direction under `dir="rtl"`, and a low-contrast (white-on-gold) button on Draw. Fixed in commit
+  2351d87. Remaining: the rest of the admin panel and referral/KYC/etc. screens (9-19) still need
+  their RTL/Persian pass, and Watchlist's header strings still need wiring.
 - **Settings/profile screen (screen 20) — designed and approved** (see "Screens to Design — Batch 5
 additions" and pattern notes below). Closes the Profile tab's prior dead end.
 - Resolved: screen 18's "new listing defaults" card (ticket price, margin %) is confirmed in scope —
