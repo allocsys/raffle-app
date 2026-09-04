@@ -12,7 +12,7 @@ const MOCK_WATCHLISTED: Item[] = [
     title: "PS5 Pro bundle",
     priceUsd: 1,
     priceToman: 580_000,
-    oddsLabel: "1 in 520",
+    oddsDenominator: 520,
     timeLeftLabel: "5h left",
     ticketsSold: 480,
     ticketsTotal: 520,
