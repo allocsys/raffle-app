@@ -114,7 +114,10 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
   - USD → toman exchange rate, manually set/updated by an admin rather than pulled from a live FX
     feed — IRR/USD is volatile and distorted by sanctions (official vs. market rate can diverge
     significantly), so a manual reference rate is more reliable than an automated one. USD remains
-    the source of truth for all pricing/margin math; toman is a derived display value only.
+    the source of truth for all pricing/margin math; toman is a derived display value only. This
+    rate has exactly one editable home — the Settings screen (18). The listing create/edit form
+    (screen 15) shows a toman-equivalent computed from this same rate but does not re-edit it, so
+    there's a single source of truth instead of two copies that could drift out of sync.
   - New-listing defaults: default ticket price and default margin %, admin-editable platform-wide.
     These only seed the New Listing form's starting values (screen 15) — they don't retroactively
     change existing listings, which keep whatever price/margin they were created or overridden with.
