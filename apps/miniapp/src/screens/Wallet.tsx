@@ -6,7 +6,7 @@
 // has no screen of its own and hands off straight to Telegram's native invoice sheet (stubbed).
 import { type CSSProperties } from "react";
 import { IconChevronRight, IconExternalLink } from "@tabler/icons-react";
-import { useLanguage, Ltr } from "@/lib/i18n";
+import { useLanguage, Num } from "@/lib/i18n";
 import type { TopUpMethodId } from "@/screens/TopUpDetail";
 
 interface WalletProps {
@@ -50,10 +50,10 @@ export function Wallet({ onTopUp, onSelectMethod }: WalletProps) {
       >
         <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: 0 }}>{strings.wallet.balance}</p>
         <p style={{ fontSize: 28, fontWeight: 500, margin: 0 }}>
-          <Ltr>${MOCK_BALANCE.usd.toFixed(2)}</Ltr>
+          <Num>${MOCK_BALANCE.usd.toFixed(2)}</Num>
         </p>
         <p style={{ fontSize: 13, color: "var(--text-muted)", margin: 0 }}>
-          ≈ <Ltr>{MOCK_BALANCE.toman.toLocaleString()}</Ltr> {strings.wallet.toman}
+          ≈ <Num>{MOCK_BALANCE.toman.toLocaleString()}</Num> {strings.wallet.toman}
         </p>
         <button
           onClick={onTopUp}
@@ -147,9 +147,9 @@ export function Wallet({ onTopUp, onSelectMethod }: WalletProps) {
                   color: tx.credit ? "var(--text-success)" : "var(--text-primary)",
                 }}
               >
-                <Ltr>
+                <Num>
                   {tx.credit ? "+" : "−"}${tx.amountUsd.toFixed(2)}
-                </Ltr>
+                </Num>
               </span>
             </div>
           ))}
