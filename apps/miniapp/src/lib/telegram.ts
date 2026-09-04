@@ -1,5 +1,5 @@
 // Thin wrapper around the Telegram WebApp SDK (window.Telegram.WebApp).
-// Server-side initData validation (HMAC check) happens on the bot-api worker per request —
+// Server-side initData validation (HMAC check) happens on the backend worker per request —
 // see plan.md Tech Stack "initData validation" section. This module only handles client-side
 // bootstrapping: signaling ready, expanding to full height, and syncing Telegram's theme
 // params onto our own CSS variables so the app respects the user's Telegram light/dark theme.
