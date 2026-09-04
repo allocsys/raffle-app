@@ -22,12 +22,12 @@ Each screen gets mocked up, revised until approved, then marked done below.
 
 ## Status
 Batch 1 (7 screens) approved. Reviewed against plan.md and found gaps — batch 2 below.
-Moving to screen 8 (Watchlist).
+Screen 8 (Watchlist) approved. Moving to screen 9 (Top-up detail / confirm flow).
 
 ## Screens to Design — Batch 2 (gaps found vs. plan.md)
 
-8. [ ] **Watchlist** — saved items list, referenced as a bottom-tab destination in screen 1 but
-       never actually designed
+8. [x] **Watchlist** — saved items list, referenced as a bottom-tab destination in screen 1 but
+       never actually designed (approved, includes empty state)
 9. [ ] **Top-up detail / confirm flow** — what happens after tapping USDT or IRR in the wallet
        screen (deposit address/QR for crypto, or gateway redirect + amount entry for IRR)
 10. [ ] **KYC / age verification flow** — flagged as a compliance requirement in plan.md; also the
@@ -90,6 +90,15 @@ plan.md are backend/legal/ops concerns, not UI — intentionally out of scope fo
   counts verified referrals only
 - Referred users list: avatar-initial circles (bg-accent tint) + handle + activity note, same row-
   list pattern as wallet transaction history
+
+### Watchlist, screen 8
+- Reuses the marketplace feed card pattern exactly (screen 1) — watchlist is the feed filtered to
+  saved items, not a distinct visual language
+- Heart icon is filled/accent (vs. outline on the main feed) to signal "tap to remove", same icon
+  rather than a new affordance
+- Empty state: centered icon (outline heart, text-muted) + short headline ("Nothing saved yet") +
+  one-line body + quiet text-link CTA back to the feed — invitation tone, no card wrapper, follows
+  CDS empty-state copy convention (name the space, explain it, verb CTA)
 
 ### Winner wall, screen 6
 - Compact horizontal rows, not the full item-card pattern — this screen prioritizes scanability
