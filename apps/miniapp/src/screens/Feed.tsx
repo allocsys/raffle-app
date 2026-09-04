@@ -1,7 +1,13 @@
 // Screen 1 — Marketplace feed. See design.md "Approved Patterns". Scaffold: mock items, no real
 // data fetching, watchlist toggle is local-only state (not persisted).
-import { useState } from "react";
-import { ItemCard, type Item } from "@/components/ItemCard";
+//
+// Hero card: docs/index.html's mockup leads with one big featured "hero" card (photo, "ending
+// soon" tag, live countdown, progress bar, buy button) above the plain item list. That was missing
+// here entirely — this file now picks the most time-sensitive item (soonest endsAt) as the
+// featured hero, shows it with a live ticking countdown, and lists the rest below as before so the
+// hero item isn't duplicated in the list underneath.
+import { useState, useEffect } from "react";
+import { ItemCard, ItemImage, type Item } from "@/components/ItemCard";
 
 const MOCK_ITEMS: Item[] = [
   {
@@ -13,6 +19,7 @@ const MOCK_ITEMS: Item[] = [
     priceToman: 580_000,
     oddsLabel: "1 in 850",
     timeLeftLabel: "2d left",
+    endsAt: Date.now() + 1000 * 60 * 60 * 24 * 2, // ~2d out, matches timeLeftLabel above
     ticketsSold: 620,
     ticketsTotal: 850,
     watchlisted: false,
@@ -25,6 +32,7 @@ const MOCK_ITEMS: Item[] = [
     priceToman: 580_000,
     oddsLabel: "1 in 520",
     timeLeftLabel: "5h left",
+    endsAt: Date.now() + 1000 * 60 * 60 * 5, // ~5h out, matches timeLeftLabel above — most urgent, becomes the hero
     ticketsSold: 480,
     ticketsTotal: 520,
     watchlisted: true,
@@ -33,6 +41,124 @@ const MOCK_ITEMS: Item[] = [
 
 interface FeedProps {
   onSelectItem?: (id: string) => void;
+}
+
+function pickFeatured(items: Item[]): Item | undefined {
+  return items.reduce<Item | undefined>((soonest, item) => {
+    if (item.endsAt == null) return soonest;
+    if (!soonest || (soonest.endsAt != null && item.endsAt < soonest.endsAt)) return item;
+    return soonest;
+  }, undefined);
+}
+
+function formatHeroCountdown(msRemaining: number): string {
+  if (msRemaining <= 0) return "00:00:00";
+  const totalSeconds = Math.floor(msRemaining / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return days > 0
+    ? `${days}d ${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
+    : `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+}
+
+function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => void }) {
+  const [msRemaining, setMsRemaining] = useState(() =>
+    Math.max(0, (item.endsAt ?? Date.now()) - Date.now())
+  );
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setMsRemaining(Math.max(0, (item.endsAt ?? Date.now()) - Date.now()));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [item.endsAt]);
+
+  const progressPct = Math.min(100, Math.round((item.ticketsSold / item.ticketsTotal) * 100));
+
+  return (
+    <div
+      style={{
+        background: "var(--card)",
+        border: "1px solid var(--hairline)",
+        borderRadius: "var(--radius-card)",
+        overflow: "hidden",
+      }}
+    >
+      <div style={{ position: "relative", height: 190 }}>
+        <ItemImage imageUrl={item.imageUrl} title={item.title} iconSize={40} />
+        <div
+          style={{
+            position: "absolute",
+            left: 14,
+            bottom: 14,
+            background: "var(--coral)",
+            color: "#3D1206",
+            fontFamily: "var(--font-heading)",
+            fontSize: 11,
+            fontWeight: 600,
+            padding: "4px 10px",
+            borderRadius: 100,
+          }}
+        >
+          ending soon
+        </div>
+      </div>
+
+      <div style={{ padding: "16px 18px 18px", display: "flex", flexDirection: "column", gap: 12 }}>
+        <div
+          style={{ fontFamily: "var(--font-heading)", fontSize: 18, fontWeight: 600, color: "var(--text-1)" }}
+        >
+          {item.title}
+        </div>
+
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
+          <div>
+            <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 2 }}>ticket price</div>
+            <div style={{ fontFamily: "var(--font-heading)", fontSize: 20, fontWeight: 600, color: "var(--gold)", fontVariantNumeric: "tabular-nums" }}>
+              ${item.priceUsd.toFixed(2)}
+            </div>
+          </div>
+          <div style={{ textAlign: "right" }}>
+            <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 2 }}>draw in</div>
+            <div style={{ fontFamily: "var(--font-heading)", fontSize: 20, fontWeight: 600, color: "var(--coral)", fontVariantNumeric: "tabular-nums" }}>
+              {formatHeroCountdown(msRemaining)}
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div style={{ height: 6, borderRadius: 100, background: "var(--surface-1, #161327)", overflow: "hidden", marginBottom: 6 }}>
+            <div style={{ width: `${progressPct}%`, height: "100%", background: "var(--gold)", borderRadius: 100 }} />
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--text-3)" }}>
+            <span>{item.ticketsSold} / {item.ticketsTotal} tickets</span>
+            <span>{item.oddsLabel} odds</span>
+          </div>
+        </div>
+
+        <button
+          onClick={() => onSelect?.(item.id)}
+          style={{
+            width: "100%",
+            background: "var(--gold)",
+            color: "#3D2C05",
+            border: "none",
+            borderRadius: "var(--radius-sm)",
+            padding: 13,
+            fontFamily: "var(--font-heading)",
+            fontSize: 14,
+            fontWeight: 600,
+            cursor: "pointer",
+          }}
+        >
+          Buy a ticket
+        </button>
+      </div>
+    </div>
+  );
 }
 
 export function Feed({ onSelectItem }: FeedProps) {
@@ -44,6 +170,9 @@ export function Feed({ onSelectItem }: FeedProps) {
     );
   }
 
+  const featured = pickFeatured(items);
+  const restItems = featured ? items.filter((item) => item.id !== featured.id) : items;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, paddingTop: 16 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -52,12 +181,14 @@ export function Feed({ onSelectItem }: FeedProps) {
         </h1>
       </div>
 
+      {featured && <HeroCard item={featured} onSelect={onSelectItem} />}
+
       <div style={{ fontSize: 13, fontFamily: "var(--font-heading)", fontWeight: 600, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
         Live now
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        {items.map((item) => (
+        {restItems.map((item) => (
           <ItemCard
             key={item.id}
             item={item}
