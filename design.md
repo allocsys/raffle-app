@@ -21,8 +21,8 @@ Each screen gets mocked up, revised until approved, then marked done below.
 7. [x] **Bot `/start` message** — intro + Terms & Conditions + "I Agree" + launch Mini App button (approved)
 
 ## Status
-Batch 1 (7 screens) approved. Reviewed against plan.md and found gaps — batch 2 below.
-Screens 8 through 12 approved. Moving to screen 13 (Social share card) — last screen in batch 2.
+Batch 1 (7 screens) and batch 2 (screens 8–13) all approved. Design work is complete pending any
+future gaps found once build starts. Next milestone: tech stack decision + scaffolding.
 
 ## Screens to Design — Batch 2 (gaps found vs. plan.md)
 
@@ -38,8 +38,8 @@ Screens 8 through 12 approved. Moving to screen 13 (Social share card) — last 
        to a new user on their first payment (approved: one-time modal with balance breakdown)
 12. [x] **Auto-refund / reroll outcome** — no state exists for "this item didn't sell enough
        tickets by its deadline" (approved: two variants, refund and reroll, split by 80% threshold)
-13. [ ] **Social share card** — the auto-generated shareable image for a ticket purchase or a win,
-       shared via Telegram's forward/share sheet
+13. [x] **Social share card** — the auto-generated shareable image for a ticket purchase or a win,
+       shared via Telegram's forward/share sheet (approved: purchase + win variants)
 
 Note: licensing/legal review, sanctions/AML posture, and draw-result-to-channel posting from
 plan.md are backend/legal/ops concerns, not UI — intentionally out of scope for this file.
@@ -157,6 +157,19 @@ plan.md are backend/legal/ops concerns, not UI — intentionally out of scope fo
   buyer's ticket count, original odds, and new odds (new odds in text-success — the genuinely good
   part of this outcome)
 - Both end in a single CTA ("Back to feed" / "Got it") dismissing the state, no secondary action
+
+### Social share card, screen 13
+- First screen that's an exported image, not app UI — square (1:1) aspect ratio, since that's the
+  safest default for how Telegram's forward/share sheet previews an inline image
+- Purchase variant: quiet tone, no celebratory color — photo placeholder, "I just entered to win"
+  + item name + odds. It's a participation claim, not an achievement, so it stays visually flat
+  like the rest of the app's non-outcome states
+- Win variant: the one place bg-success fills a large block instead of just a small badge or icon
+  circle — reserved for the single unambiguously-good moment, echoing the same success-green used
+  in the KYC-verified (screen 10) and draw-winner (screen 3) states
+- Both cards carry an app/bot wordmark bottom-right for brand recognition when forwarded
+- No link or QR baked into the image itself — a static image can't be clickable, so the actual
+  item/referral link should travel as text alongside the image in the share message, not on it
 
 ### Watchlist, screen 8
 - Reuses the marketplace feed card pattern exactly (screen 1) — watchlist is the feed filtered to
