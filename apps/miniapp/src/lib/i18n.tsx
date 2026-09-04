@@ -100,6 +100,8 @@ const en: Strings = {
     removeFromWatchlist: "Remove from watchlist",
   },
   watchlist: {
+    title: "Watchlist",
+    savedLabel: "Saved raffles",
     emptyHeadline: "Nothing saved yet",
     emptyBody: "Items you save show up here.",
     browseFeed: "Browse the feed",
