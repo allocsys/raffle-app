@@ -125,7 +125,7 @@ export function ListingForm({ listing, onSave, onCancel }: ListingFormProps) {
           color: "var(--text-muted)",
         }}
       >
-        Photo upload (not yet wired — apps/bot-api not scaffolded)
+        Photo upload (not yet wired — apps/backend not scaffolded)
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
