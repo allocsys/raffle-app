@@ -170,6 +170,8 @@ const fa: Strings = {
     removeFromWatchlist: "حذف از علاقه‌مندی‌ها",
   },
   watchlist: {
+    title: "علاقه‌مندی‌ها",
+    savedLabel: "قرعه‌کشی‌های ذخیره‌شده",
     emptyHeadline: "چیزی ذخیره نشده",
     emptyBody: "آیتم‌هایی که ذخیره می‌کنید اینجا نمایش داده می‌شوند.",
     browseFeed: "مشاهده فید",
