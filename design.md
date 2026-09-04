@@ -82,6 +82,24 @@ that requirement existed and need a pass to add it:
 Not a new visual language, just extending the existing stat-pair / mini-card pattern with a second,
 muted toman line — same treatment used in screens 14/15 above.
 
+## Screens to Design — Batch 5 (Persian + English localization, RTL) — NOT YET STARTED
+
+plan.md now calls for a bilingual app (Persian + English, user-toggleable) — see plan.md
+"Localization" section. This is deliberately documented-only for now, no retrofit work has started:
+
+- All approved screens (1-19, batches 1-4) were designed English/LTR-only, before this requirement
+  existed. Adding Persian means an RTL layout pass, not just translated strings — mirrored nav
+  direction, icon placement (back arrows, chevrons currently used for expand/collapse on screens 4
+  and 9), text alignment, and numeral direction all need per-screen review.
+- Open before this can be scoped as screens: language-toggle placement/UX (not yet designed as a
+  screen or control anywhere), whether toggle lives in a settings/profile screen not yet designed,
+  RTL treatment for Latin-alphabet content that may still appear (e.g. monospace addresses/draw
+  seeds, USD figures) since those conventionally stay LTR even inside an RTL layout.
+- Font: Persian needs a font family with proper Farsi glyph support; current approved screens don't
+  specify one since the type system was built English-only. Needs a decision alongside the retrofit.
+- Deferred by explicit user decision (documented now, retrofit later) rather than scoped/designed
+  in this pass.
+
 ## Approved Patterns (from Marketplace feed, screen 1)
 - Card layout: photo placeholder on top, info block below, 12px radius, hairline border
 - Info hierarchy per item: title + time-left on top row, price/ticket + odds as one secondary line,
