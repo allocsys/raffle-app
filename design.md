@@ -90,23 +90,33 @@ that requirement existed and need a pass to add it:
 Not a new visual language, just extending the existing stat-pair / mini-card pattern with a second,
 muted toman line — same treatment used in screens 14/15 above.
 
-## Screens to Design — Batch 5 (Persian + English localization, RTL) — NOT YET STARTED
+## Screens to Design — Batch 5 (Persian + English localization, RTL) — PRE-SCOPING DECIDED, screens not yet designed
 
 plan.md now calls for a bilingual app (Persian + English, user-toggleable) — see plan.md
-"Localization" section. This is deliberately documented-only for now, no retrofit work has started:
+"Localization" section. Pre-scoping questions are now resolved; the actual screen-by-screen RTL/
+Persian retrofit has not started yet.
 
-- All approved screens (1-19, batches 1-4) were designed English/LTR-only, before this requirement
-  existed. Adding Persian means an RTL layout pass, not just translated strings — mirrored nav
-  direction, icon placement (back arrows, chevrons currently used for expand/collapse on screens 4
-  and 9), text alignment, and numeral direction all need per-screen review.
-- Open before this can be scoped as screens: language-toggle placement/UX (not yet designed as a
-  screen or control anywhere), whether toggle lives in a settings/profile screen not yet designed,
-  RTL treatment for Latin-alphabet content that may still appear (e.g. monospace addresses/draw
-  seeds, USD figures) since those conventionally stay LTR even inside an RTL layout.
-- Font: Persian needs a font family with proper Farsi glyph support; current approved screens don't
-  specify one since the type system was built English-only. Needs a decision alongside the retrofit.
-- Deferred by explicit user decision (documented now, retrofit later) rather than scoped/designed
-  in this pass.
+- All approved screens (1-19, batches 1-4, plus 16) were designed English/LTR-only, before this
+  requirement existed. Adding Persian means an RTL layout pass, not just translated strings —
+  mirrored nav direction, icon placement (back arrows, chevrons currently used for expand/collapse
+  on screens 4 and 9), text alignment, and numeral direction all need per-screen review.
+- **Language-toggle placement (decided):** lives on a new settings/profile screen (not yet designed
+  as a screen — this is itself a new screen to add to the retrofit scope, likely reachable from the
+  bottom tab bar's Profile tab, which currently has no destination screen designed).
+- **Font (decided):** Vazirmatn for Persian text — open-source (SIL license, no commercial licensing
+  friction), built for UI/web use with a full weight range, pairs cleanly alongside the existing
+  Latin type system. Rejected: IRANSans (more restrictive commercial licensing), system font stack
+  (inconsistent Farsi rendering across Android/iOS/Telegram's in-app browser).
+- **RTL layout strategy (decided):** CSS logical properties (`margin-inline-start`, `padding-inline-end`,
+  logical `text-align`, etc.) rather than explicit mirrored component variants per screen — one
+  codebase auto-mirrors under `dir="rtl"` instead of maintaining two parallel layouts that can drift
+  out of sync as screens change. Caveat: content that must stay LTR regardless of layout direction
+  (monospace addresses, draw seeds, USD figures) needs an explicit `dir="ltr"` override per element —
+  this is a per-element exception on top of the logical-properties approach, not a competing strategy.
+- Still open: the actual per-screen RTL/Persian retrofit pass itself (screens 1-19 plus 16), and
+  designing the new settings/profile screen that will host the language toggle.
+- Numeral formatting (Persian numerals alongside toman/USD figures) remains an implementation detail,
+  not yet decided — still listed in plan.md Open Questions.
 
 ## Approved Patterns (from Marketplace feed, screen 1)
 - Card layout: photo placeholder on top, info block below, 12px radius, hairline border
