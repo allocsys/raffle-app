@@ -44,7 +44,7 @@ export function Referral({ onBack }: ReferralProps) {
     <div style={{ display: "flex", flexDirection: "column", gap: 20, paddingTop: 16 }}>
       <button
         onClick={onBack}
-        style={{ background: "none", border: "none", color: "var(--text-2)", fontSize: 13, cursor: "pointer", padding: 0, textAlign: "left", width: "fit-content" }}
+        style={{ background: "none", border: "none", color: "var(--text-2)", fontSize: 13, cursor: "pointer", padding: 0, textAlign: "start", width: "fit-content" }}
       >
         {dir === "rtl" ? "→" : "←"} {strings.referral.back}
       </button>
