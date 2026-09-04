@@ -2,6 +2,7 @@
 // batch 4), quantity stepper, full-width CTA with live total, quiet watchlist link below it.
 // Scaffold: local qty state only, no purchase call, mock item.
 import { useState, type CSSProperties } from "react";
+import { useLanguage, Ltr } from "@/lib/i18n";
 
 interface ItemDetailProps {
   itemId: string;
@@ -19,6 +20,7 @@ const MOCK = {
 };
 
 export function ItemDetail({ onBack }: ItemDetailProps) {
+  const { strings } = useLanguage();
   const [qty, setQty] = useState(1);
   const [watchlisted, setWatchlisted] = useState(MOCK.watchlisted);
   const total = (qty * MOCK.ticketUsd).toFixed(2);
@@ -57,8 +59,18 @@ export function ItemDetail({ onBack }: ItemDetailProps) {
       <h2 style={{ fontSize: 18, fontWeight: 500, margin: 0 }}>{MOCK.title}</h2>
 
       <div style={{ display: "flex", gap: 12 }}>
-        <StatPair label="Item value" usd={MOCK.valueUsd} toman={MOCK.valueToman} />
-        <StatPair label="Per ticket" usd={MOCK.ticketUsd} toman={MOCK.ticketToman} />
+        <StatPair
+          label={strings.itemDetail.itemValue}
+          usd={MOCK.valueUsd}
+          toman={MOCK.valueToman}
+          tomanLabel={strings.itemDetail.toman}
+        />
+        <StatPair
+          label={strings.itemDetail.perTicket}
+          usd={MOCK.ticketUsd}
+          toman={MOCK.ticketToman}
+          tomanLabel={strings.itemDetail.toman}
+        />
       </div>
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 20 }}>
@@ -66,7 +78,7 @@ export function ItemDetail({ onBack }: ItemDetailProps) {
           −
         </button>
         <span style={{ fontSize: 18, fontWeight: 500, minWidth: 24, textAlign: "center" }}>
-          {qty}
+          <Ltr>{qty}</Ltr>
         </span>
         <button onClick={() => setQty((q) => q + 1)} style={stepperBtn}>
           +
@@ -84,30 +96,42 @@ export function ItemDetail({ onBack }: ItemDetailProps) {
           fontWeight: 500,
         }}
       >
-        Buy {qty} ticket{qty > 1 ? "s" : ""} · ${total}
+        {strings.itemDetail.buyLabel(qty)} · <Ltr>${total}</Ltr>
       </button>
 
       <button
         onClick={() => setWatchlisted((w) => !w)}
         style={{ background: "none", border: "none", color: "var(--text-secondary)", fontSize: 13 }}
       >
-        {watchlisted ? "♥ Remove from watchlist" : "♡ Add to watchlist"}
+        {watchlisted ? strings.itemDetail.removeFromWatchlist : strings.itemDetail.addToWatchlist}
       </button>
 
       <button onClick={onBack} style={{ background: "none", border: "none", color: "var(--text-muted)", fontSize: 13 }}>
-        Back
+        {strings.itemDetail.back}
       </button>
     </div>
   );
 }
 
-function StatPair({ label, usd, toman }: { label: string; usd: number; toman: number }) {
+function StatPair({
+  label,
+  usd,
+  toman,
+  tomanLabel,
+}: {
+  label: string;
+  usd: number;
+  toman: number;
+  tomanLabel: string;
+}) {
   return (
     <div style={{ flex: 1, background: "var(--surface-1)", borderRadius: "var(--radius-sm)", padding: 12 }}>
       <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: 0 }}>{label}</p>
-      <p style={{ fontSize: 15, fontWeight: 500, margin: "2px 0 0" }}>${usd.toLocaleString()}</p>
+      <p style={{ fontSize: 15, fontWeight: 500, margin: "2px 0 0" }}>
+        <Ltr>${usd.toLocaleString()}</Ltr>
+      </p>
       <p style={{ fontSize: 12, color: "var(--text-muted)", margin: "2px 0 0" }}>
-        ≈ {toman.toLocaleString()} toman
+        ≈ <Ltr>{toman.toLocaleString()}</Ltr> {tomanLabel}
       </p>
     </div>
   );

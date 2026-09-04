@@ -2,6 +2,8 @@
 // Watchlist screen (8), which is the feed filtered to saved items, not a distinct visual language.
 // Scaffold only: static layout, no real image loading, no live countdown/progress logic yet.
 
+import { useLanguage, Ltr } from "@/lib/i18n";
+
 export interface Item {
   id: string;
   title: string;
@@ -22,6 +24,7 @@ interface ItemCardProps {
 }
 
 export function ItemCard({ item, onSelect, onToggleWatchlist }: ItemCardProps) {
+  const { strings } = useLanguage();
   const progressPct = Math.min(100, Math.round((item.ticketsSold / item.ticketsTotal) * 100));
 
   return (
@@ -57,9 +60,9 @@ export function ItemCard({ item, onSelect, onToggleWatchlist }: ItemCardProps) {
         </div>
 
         <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
-          ${item.priceUsd.toFixed(2)}/ticket · {item.oddsLabel}
+          <Ltr>${item.priceUsd.toFixed(2)}</Ltr>{strings.itemCard.perTicket} · {item.oddsLabel}
           <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-            ≈ {item.priceToman.toLocaleString()} toman
+            ≈ <Ltr>{item.priceToman.toLocaleString()}</Ltr> {strings.itemCard.toman}
           </div>
         </div>
 
@@ -82,10 +85,10 @@ export function ItemCard({ item, onSelect, onToggleWatchlist }: ItemCardProps) {
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
-            {item.ticketsSold}/{item.ticketsTotal} sold
+            <Ltr>{item.ticketsSold}/{item.ticketsTotal}</Ltr> {strings.itemCard.sold}
           </span>
           <button
-            aria-label={item.watchlisted ? "Remove from watchlist" : "Add to watchlist"}
+            aria-label={item.watchlisted ? strings.itemCard.removeFromWatchlist : strings.itemCard.addToWatchlist}
             onClick={(e) => {
               e.stopPropagation();
               onToggleWatchlist?.(item.id);

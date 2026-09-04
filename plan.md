@@ -170,16 +170,15 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
   direction, icon placement (chevrons, back arrows), text alignment, and numeral direction all need
   per-screen review when mirrored.
 - **Design status:** batches 1-4 (screens 1-19) were all approved in English/LTR only, before this
-  requirement existed. Screen 20 (settings/profile) has since been designed and approved to host the
-  language toggle — see design.md "Batch 5" for tracking.
+  requirement existed. Screen 20 (settings/profile) is BUILT (implemented in commit bea4272, wired into App.tsx's Profile tab in commit 0c82afa) and provides the language toggle UI.
 - **Implementation status (in progress):** `apps/miniapp/src/lib/i18n.tsx` now has a working
   `LanguageProvider` — a two-language (en/fa) string dictionary, `dir`/`lang` set on the document
   root, and language choice persisted to `localStorage`. RTL strategy is CSS logical properties
   (one codebase auto-mirrors under `dir="rtl"`), plus an `<Ltr>` wrapper component for content that
   must stay left-to-right regardless of layout direction (USD/toman figures, ticket counts, draw
   seeds, @handles). Feed, Watchlist, ItemDetail, Draw, and Wallet screens have matching dictionary
-  entries. **Not yet done:** the settings/profile screen itself (screen 20) has not been built —
-  `App.tsx`'s Profile tab is still a placeholder, so the language toggle has no UI entry point yet.
+  entries.
+  **Functional gap / remaining Batch 5 task:** Despite the i18n dictionary (`apps/miniapp/src/lib/i18n.tsx`) having matching keys for the Feed, Watchlist, ItemDetail, Draw, and Wallet screens, NONE of those five screens actually call `useLanguage()` or consume the dictionary yet — they still render hardcoded English strings. `Settings.tsx` is currently the ONLY screen wired to `useLanguage()`. This is a real functional gap, not just documentation staleness, and should be tracked as the primary remaining Batch 5 / localization task.
   Persian numeral formatting is intentionally not implemented (numbers stay Western/Latin digits).
   Persian translations are a first pass, flagged in code for native-speaker QA before launch.
 
@@ -247,8 +246,4 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
       other settings (beyond per-item pricing) belong in the panel
 - [ ] Localization implementation, mostly decided and partly built (see design.md Batch 5): RTL
       layout strategy is CSS logical properties (not mirrored component variants); string storage is
-      an in-code TS dictionary (`apps/miniapp/src/lib/i18n.tsx`), now implemented for Feed,
-      Watchlist, ItemDetail, Draw, and Wallet; language toggle lives on settings/profile screen 20
-      (designed, approved, **not yet built** — no UI entry point exists yet); Persian font is
-      Vazirmatn. Still open: building screen 20 itself, Persian numeral formatting alongside
-      toman/USD figures, and native-speaker QA pass on the Persian translations.
+      an in-code TS dictionary (`apps/miniapp/src/lib/i18n.tsx`); Settings screen 20 is BUILT (bea4272) and wired into App.tsx's Profile tab (0c82afa) providing the language toggle UI. Primary remaining Batch 5 task: wire useLanguage() and dictionary strings into Feed, Watchlist, ItemDetail, Draw, and Wallet screens (which currently render hardcoded English strings despite dictionary keys existing). Still open: Persian numeral formatting alongside toman/USD figures, and native-speaker QA pass on the Persian translations.

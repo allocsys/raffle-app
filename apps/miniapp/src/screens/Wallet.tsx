@@ -5,6 +5,7 @@
 // (that's screen 9, out of scope here) — expanding a row just reveals a placeholder next-step note.
 import { useState, type CSSProperties } from "react";
 import { IconChevronDown, IconExternalLink } from "@tabler/icons-react";
+import { useLanguage, Ltr } from "@/lib/i18n";
 
 interface WalletProps {
   onTopUp?: () => void;
@@ -28,6 +29,7 @@ const MOCK_TRANSACTIONS = [
 ];
 
 export function Wallet({ onTopUp }: WalletProps) {
+  const { strings } = useLanguage();
   const [expanded, setExpanded] = useState<MethodId | null>(null);
 
   return (
@@ -44,10 +46,12 @@ export function Wallet({ onTopUp }: WalletProps) {
           gap: 4,
         }}
       >
-        <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: 0 }}>Balance</p>
-        <p style={{ fontSize: 28, fontWeight: 500, margin: 0 }}>${MOCK_BALANCE.usd.toFixed(2)}</p>
+        <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: 0 }}>{strings.wallet.balance}</p>
+        <p style={{ fontSize: 28, fontWeight: 500, margin: 0 }}>
+          <Ltr>${MOCK_BALANCE.usd.toFixed(2)}</Ltr>
+        </p>
         <p style={{ fontSize: 13, color: "var(--text-muted)", margin: 0 }}>
-          ≈ {MOCK_BALANCE.toman.toLocaleString()} toman
+          ≈ <Ltr>{MOCK_BALANCE.toman.toLocaleString()}</Ltr> {strings.wallet.toman}
         </p>
         <button
           onClick={onTopUp}
@@ -62,12 +66,12 @@ export function Wallet({ onTopUp }: WalletProps) {
             fontWeight: 500,
           }}
         >
-          Top up
+          {strings.wallet.topUp}
         </button>
       </div>
 
       <section>
-        <SectionLabel>Top-up method</SectionLabel>
+        <SectionLabel>{strings.wallet.topUpMethod}</SectionLabel>
         <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
           {METHODS.map((method) => {
             const isOpen = expanded === method.id;
@@ -120,7 +124,7 @@ export function Wallet({ onTopUp }: WalletProps) {
                     }}
                   >
                     {/* TODO: wire to screen 9 top-up detail flow */}
-                    Deposit details open here.
+                    {strings.wallet.depositDetails}
                   </div>
                 )}
               </div>
@@ -130,7 +134,7 @@ export function Wallet({ onTopUp }: WalletProps) {
       </section>
 
       <section>
-        <SectionLabel>Transaction history</SectionLabel>
+        <SectionLabel>{strings.wallet.transactionHistory}</SectionLabel>
         <div
           style={{
             marginTop: 8,
@@ -161,7 +165,9 @@ export function Wallet({ onTopUp }: WalletProps) {
                   color: tx.credit ? "var(--text-success)" : "var(--text-primary)",
                 }}
               >
-                {tx.credit ? "+" : "−"}${tx.amountUsd.toFixed(2)}
+                <Ltr>
+                  {tx.credit ? "+" : "−"}${tx.amountUsd.toFixed(2)}
+                </Ltr>
               </span>
             </div>
           ))}
