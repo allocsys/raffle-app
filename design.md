@@ -67,6 +67,11 @@ plan.md are backend/legal/ops concerns, not UI — intentionally out of scope fo
         edit/pause-resume controls per row). Listings and Settings as separate full pages are a
         new scope item, not yet designed — see Batch 3 note below.
 
+NEW OPEN ITEM (this session): admin panel is now confirmed multi-page (Overview / Listings /
+Settings), but only the Overview page (screen 16) is designed. Listings (full listing management
+beyond the Overview summary rows) and Settings (platform-wide config, e.g. USD→toman rate from
+plan.md's Admin Panel section) are separate pages still needing scope + design.
+
 ## Screens to Design — Batch 4 (toman display retrofit)
 
 plan.md now calls for a toman-equivalent price shown alongside USD everywhere a price appears, not
@@ -233,6 +238,23 @@ plan.md now calls for a bilingual app (Persian + English, user-toggleable) — s
 - Both cards carry an app/bot wordmark bottom-right for brand recognition when forwarded
 - No link or QR baked into the image itself — a static image can't be clickable, so the actual
   item/referral link should travel as text alongside the image in the share message, not on it
+
+### Admin listing dashboard, screen 16
+- Top page nav: pill tabs (Overview / Listings / Settings), same pill-tab visual language as the
+  crypto asset tabs (screen 9) and KYC id-type tabs (screen 10) — active tab uses underline +
+  text-primary weight-500 here instead of the bg-accent pill fill, since this is dense admin chrome
+  not a consumer picker; keep consistent within the admin panel specifically
+- Platform stats as a 2x2 metric-card grid (users, tickets sold, active listings, revenue) —
+  standard metric-card treatment (surface-1 bg, muted 13px label above, 24px/500 number below),
+  each label paired with a small leading icon for quick scanning
+- Listings section: row-list pattern (not cards, matching wallet transaction history/screen 4)
+  since this is dense operational data — title + inline icon-button controls (edit, pause/resume)
+  on top row, progress bar below, tickets-sold/total + margin as a muted caption line underneath
+- Progress bar reuses the screen 1 pattern (6px, accent fill, surface-1 track) for active listings;
+  a paused listing swaps the fill to text-muted instead of accent — color signals status (active
+  vs. paused) here, not just literal progress, so a stalled bar doesn't read as "still selling"
+- "New listing" as a small compact button (not full-width) next to the section label, routes to
+  screen 15's create/edit form
 
 ### Watchlist, screen 8
 - Reuses the marketplace feed card pattern exactly (screen 1) — watchlist is the feed filtered to
