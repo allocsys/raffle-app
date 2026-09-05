@@ -1,7 +1,18 @@
 -- Initial schema (plan.md: Postgres chosen over D1 for full transactional guarantees around
 -- wallet balances and ticket purchases; see Concurrency control + Payments — Escrow sections).
--- Run by hand against the managed Postgres instance for now (Neon/RDS — see plan.md Tech
--- Stack). No migration runner wired up yet; that's tracked as an open item alongside CI.
+--
+-- Originally run by hand against the managed Postgres instance (before the migration runner in
+-- apps/backend/scripts/migrate.mjs existed). IMPORTANT one-time step if that's the case for your
+-- database: seed the tracking table so the runner doesn't try to re-apply this file (it isn't
+-- idempotent -- `create table users` etc. will error if the tables already exist):
+--
+--   create table if not exists schema_migrations (
+--     filename text primary key,
+--     applied_at timestamptz not null default now()
+--   );
+--   insert into schema_migrations (filename) values ('0001_init.sql') on conflict do nothing;
+--
+-- Skip this on a genuinely fresh database -- just let the runner apply both files in order.
 
 create extension if not exists pgcrypto;
 
