@@ -33,46 +33,66 @@ export function deriveTicketCount(valueUsd: number, marginPct: number): number {
   return Math.ceil(valueUsd * (1 + marginPct / 100));
 }
 
-export const MOCK_LISTINGS: Listing[] = [
+// Kept only for MOCK_PLATFORM_STATS below (Overview.tsx's stat cards -- not yet wired to real
+// data, out of scope for the listings-CRUD work that replaced MOCK_LISTINGS everywhere else).
+// Not used as actual listing data anywhere anymore -- see apps/admin/src/lib/itemsApi.ts and
+// App.tsx for the real /admin/items-backed listings.
+const MOCK_LISTINGS: Listing[] = [
   {
     id: "l1",
     title: "iPhone 16 Pro",
+    description: "",
+    imageUrl: null,
     valueUsd: 999,
     marginPct: 15,
     ticketPriceUsd: 1,
     ticketCount: 1149,
     ticketsSold: 812,
     status: "active",
+    rerollThreshold: rerollThresholdPct(15),
+    endsAt: new Date().toISOString(),
   },
   {
     id: "l2",
     title: "PlayStation 5 Pro",
+    description: "",
+    imageUrl: null,
     valueUsd: 699,
     marginPct: 15,
     ticketPriceUsd: 1,
     ticketCount: 804,
     ticketsSold: 804,
     status: "ended",
+    rerollThreshold: rerollThresholdPct(15),
+    endsAt: new Date().toISOString(),
   },
   {
     id: "l3",
     title: "MacBook Air M4",
+    description: "",
+    imageUrl: null,
     valueUsd: 1099,
     marginPct: 12,
     ticketPriceUsd: 1,
     ticketCount: 1231,
     ticketsSold: 140,
     status: "active",
+    rerollThreshold: rerollThresholdPct(12),
+    endsAt: new Date().toISOString(),
   },
   {
     id: "l4",
     title: "Rolex Oyster Perpetual",
+    description: "",
+    imageUrl: null,
     valueUsd: 6450,
     marginPct: 18,
     ticketPriceUsd: 1,
     ticketCount: 7611,
     ticketsSold: 0,
     status: "paused",
+    rerollThreshold: rerollThresholdPct(18),
+    endsAt: new Date().toISOString(),
   },
 ];
 
