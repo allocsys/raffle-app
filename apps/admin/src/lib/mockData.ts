@@ -8,12 +8,18 @@ export type ListingStatus = "active" | "paused" | "ended";
 export interface Listing {
   id: string;
   title: string;
+  description: string;
+  imageUrl: string | null;
   valueUsd: number;
   marginPct: number; // e.g. 15 for 15%
   ticketPriceUsd: number;
   ticketCount: number; // derived from margin by default, but overridable
   ticketsSold: number;
   status: ListingStatus;
+  // Read-only, whole-percent (matches rerollThresholdPct() below) -- see apps/backend's
+  // adminItems.ts for the server-side source of truth, this is only a display value here.
+  rerollThreshold: number;
+  endsAt: string; // ISO
 }
 
 // reroll_threshold = ceil(100 / (1 + margin)) — see plan.md Trust & Fairness. Read-only, computed
