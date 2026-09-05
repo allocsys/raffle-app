@@ -77,7 +77,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm ci
+      - run: npm install # TODO: revert to npm ci once package-lock.json is regenerated locally and committed
       - run: npm run typecheck
       - run: npm test
       - name: Deploy
@@ -102,7 +102,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm ci
+      - run: npm install # TODO: revert to npm ci once package-lock.json is regenerated locally and committed
       - run: npm run typecheck
       - run: npm test
       - name: Deploy
@@ -136,7 +136,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm ci
+      - run: npm install # TODO: revert to npm ci once package-lock.json is regenerated locally and committed
       - name: Run pending migrations
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
@@ -162,7 +162,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm ci
+      - run: npm install # TODO: revert to npm ci once package-lock.json is regenerated locally and committed
       - run: npm run typecheck
       - run: npm test
       - name: Inject Hyperdrive ID
