@@ -265,8 +265,27 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
   — users, items, tickets, an append-only `wallet_transactions` ledger, draws, referrals,
   platform_settings). See `apps/backend/README.md` for setup steps and a full list of what's
   stubbed (draw randomness mechanism, crypto payment confirmation polling, wallet top-up
-  endpoints, admin-facing routes — `apps/admin` still runs on mock data). Not yet exercised
-  against a real Postgres instance — no DB available in the sandbox this was built in.
+  endpoints — admin-facing CRUD routes beyond auth, `apps/admin` still runs on mock data there).
+  Exercised against the real production Postgres instance (Neon) via the migration runner below —
+  no longer sandbox-only.
+- **Migrations are now automated.** `apps/backend/scripts/migrate.mjs` connects directly via
+  `DATABASE_URL` (not the Hyperdrive binding, which is only reachable from inside a deployed
+  Worker), tracks applied files in a `schema_migrations` table, and applies any
+  `migrations/*.sql` file not yet recorded. Wired into `deploy.yml` as a path-filtered CI job
+  (triggers only when `apps/backend/migrations/**` changes) that gates the backend deploy job on
+  migration success. Raw `.sql` files applied by hand is no longer the process.
+- **Admin auth is implemented and deployed**, not just scaffolded: first-admin setup, login, and
+  session verification (`/admin/auth/status|setup|login|me`), PBKDF2 password hashing via Web
+  Crypto (`src/lib/auth/password.ts` — no native crypto/bcrypt/argon2 dependency, since Workers
+  can't run one), and JWT sessions signed with `ADMIN_JWT_SECRET` (`src/lib/auth/adminJwt.ts`,
+  7-day TTL, via `hono/jwt`). No MFA and no "invite another admin" flow yet (setup only ever
+  creates the first account, then permanently refuses).
+- **All required deploy-time config is now set for a real environment:** `MINIAPP_ORIGIN` /
+  `ADMIN_ORIGIN` (CORS origins for the Mini App and Admin Panel workers), `ADMIN_JWT_SECRET`
+  (Worker secret via `wrangler secret put`, not committed), and `VITE_API_BASE_URL` in both
+  `apps/admin/.env.production` and `apps/miniapp/.env.production` (the real backend Worker URL,
+  inlined at build time) all point at the actual deployed Workers rather than placeholders. An
+  end-to-end smoke test of admin setup → login → session persistence is still outstanding.
 
 ## Open Questions / Next Steps
 - [x] Bot framework/hosting choice — Node.js + TypeScript + grammY, deployed on Cloudflare Workers
