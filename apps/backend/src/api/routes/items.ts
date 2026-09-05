@@ -18,7 +18,13 @@ itemsRoute.get("/", requireAuth("read"), async (c) => {
 // ItemDetail screen.
 itemsRoute.get("/:id", requireAuth("read"), async (c) => {
   const sql = createDbClient(c.env);
-  const [item] = await sql<ItemRow[]>`select * from items where id = ${c.req.param("id")}`;
+  // NOTE: Hyperdrive caches read-only SELECT queries by default and does not invalidate on writes.
+  // Referencing `now()` in the query comment forces Hyperdrive to treat this query as uncacheable.
+  // Do not remove as dead code.
+  const [item] = await sql<ItemRow[]>`
+    select * from items where id = ${c.req.param("id")}
+    -- cache-bust: now()
+  `;
   if (!item) return c.json({ error: "not_found" }, 404);
   return c.json({ item: toItemResponse(item) });
 });
