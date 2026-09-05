@@ -67,6 +67,17 @@ export interface DrawRow {
   completed_at: Date | null;
 }
 
+export interface AdminRow {
+  id: string;
+  username: string;
+  email: string;
+  password_hash: string;
+  password_salt: string;
+  password_iterations: number;
+  created_at: Date;
+  last_login_at: Date | null;
+}
+
 export interface PlatformSettingsRow {
   usd_to_toman_rate: string;
   default_ticket_price_usd: string;
