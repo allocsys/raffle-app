@@ -15,10 +15,16 @@ import { MOCK_LISTINGS, type Listing } from "@/lib/mockData";
 type FormRoute = { open: false } | { open: true; listing: Listing | null };
 
 export function App() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isRestoringSession } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
   const [listings, setListings] = useState<Listing[]>(MOCK_LISTINGS);
   const [formRoute, setFormRoute] = useState<FormRoute>({ open: false });
+
+  // Avoid flashing the login form while a stored session token is still being checked against
+  // GET /admin/auth/me (apps/admin/src/lib/auth.tsx) on first load.
+  if (isRestoringSession) {
+    return <div className="admin-shell" />;
+  }
 
   if (!isAuthenticated) {
     return (
