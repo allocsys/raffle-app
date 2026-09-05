@@ -10,10 +10,11 @@ interface OverviewProps {
   listings: Listing[];
   onEditListing: (id: string) => void;
   onTogglePause: (id: string) => void;
+  onDeleteListing: (id: string) => void;
   onNewListing: () => void;
 }
 
-export function Overview({ listings, onEditListing, onTogglePause, onNewListing }: OverviewProps) {
+export function Overview({ listings, onEditListing, onTogglePause, onDeleteListing, onNewListing }: OverviewProps) {
   const stats = MOCK_PLATFORM_STATS;
 
   return (
@@ -60,7 +61,7 @@ export function Overview({ listings, onEditListing, onTogglePause, onNewListing 
         <div style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", overflow: "hidden" }}>
           {listings.map((listing, i) => (
             <div key={listing.id} style={{ borderTop: i === 0 ? "none" : "1px solid var(--border)" }}>
-              <ListingRow listing={listing} onEdit={onEditListing} onTogglePause={onTogglePause} />
+              <ListingRow listing={listing} onEdit={onEditListing} onTogglePause={onTogglePause} onDelete={onDeleteListing} />
             </div>
           ))}
         </div>
