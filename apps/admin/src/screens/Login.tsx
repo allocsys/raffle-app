@@ -4,8 +4,10 @@
 //
 // Two modes, decided by GET /admin/auth/status on mount:
 //  - no admin exists yet anywhere -> first-login "create your admin account" form (username,
-//    email, password) posting to POST /admin/auth/setup. That endpoint refuses once any admin
-//    exists, so it can only ever create the first one.
+//    optional email, password) posting to POST /admin/auth/setup. That endpoint refuses once
+//    any admin exists, so it can only ever create the first one. Email is optional -- login
+//    already supports username-only via the combined identifier field, and there's no
+//    email-based flow (password reset, notifications) that depends on it existing.
 //  - an admin already exists -> normal sign-in form with a single combined identifier field that
 //    accepts either username or email (design decision, not two separate inputs).
 import { useEffect, useState, type FormEvent, type ReactNode, type CSSProperties } from "react";
@@ -190,7 +192,7 @@ function SetupForm() {
         />
       </Field>
 
-      <Field label="Email">
+      <Field label="Email (optional)">
         <input
           type="email"
           value={email}
