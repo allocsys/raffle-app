@@ -1,0 +1,90 @@
+# CI + deploy for all three Workers (miniapp, admin, backend), each built and
+# deployed independently from its own apps/* folder (see plan.md Tech Stack --
+# Mini App hosting/deployment topology). Runs `wrangler deploy` directly via
+# this Action, which makes the Cloudflare dashboard's "root directory" Workers
+# Builds setting for each Worker project irrelevant -- wrangler already runs
+# from the correct folder here regardless of what's configured there.
+#
+# On pull_request: typecheck only, as a CI gate -- no deploy. This subsumes the
+# separate CI-only workflow that was previously planned; one workflow now
+# covers both jobs.
+# On push to main: typecheck, then deploy.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  miniapp:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/miniapp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Deploy
+        if: github.event_name == 'push'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run deploy
+
+  admin:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/admin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Deploy
+        if: github.event_name == 'push'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run deploy
+
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Inject Hyperdrive ID
+        if: github.event_name == 'push'
+        env:
+          CLOUDFLARE_HYPERDRIVE_ID: ${{ secrets.CLOUDFLARE_HYPERDRIVE_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_HYPERDRIVE_ID" ]; then
+            echo "::error::CLOUDFLARE_HYPERDRIVE_ID secret is not set. Run provision.yml first, then add the printed Hyperdrive id as this repo secret."
+            exit 1
+          fi
+          sed -i "s/REPLACE_WITH_HYPERDRIVE_ID/${CLOUDFLARE_HYPERDRIVE_ID}/" wrangler.toml
+      - name: Deploy
+        if: github.event_name == 'push'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run deploy
