@@ -10,6 +10,10 @@ export interface AdminJwtPayload {
   email: string;
   iat: number;
   exp: number;
+  // hono/jwt's JWTPayload requires a string index signature (it allows arbitrary extra claims).
+  // This doesn't loosen our own field types above -- it only satisfies sign()/verify()'s generic
+  // constraint that a payload be an indexable record.
+  [key: string]: unknown;
 }
 
 export async function issueAdminToken(
