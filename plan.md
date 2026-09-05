@@ -280,6 +280,14 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
   can't run one), and JWT sessions signed with `ADMIN_JWT_SECRET` (`src/lib/auth/adminJwt.ts`,
   7-day TTL, via `hono/jwt`). No MFA and no "invite another admin" flow yet (setup only ever
   creates the first account, then permanently refuses).
+- **Admin panel listing CRUD and platform settings are now real, not mock**, as of PR #12
+  (merged): `apps/backend/src/api/routes/adminItems.ts` backs `apps/admin`'s Listings/ListingForm
+  screens, and `adminSettings.ts` backs the Settings screen — both replace their former
+  `mockData.ts`-only implementations. `migrations/0005_items_is_paused.sql` added a pause/resume
+  axis to items, independent of `status`. The public (non-admin) `items.ts` route now also returns
+  `isPaused`/`status` on both the feed list and single-item responses, added so `apps/miniapp`'s
+  ItemDetail screen can show a real paused state instead of a page that only fails at checkout —
+  see the Mini App Frontend Status entry below for why that frontend wiring hasn't happened yet.
 - **All required deploy-time config is now set for a real environment:** `MINIAPP_ORIGIN` /
   `ADMIN_ORIGIN` (CORS origins for the Mini App and Admin Panel workers), `ADMIN_JWT_SECRET`
   (Worker secret via `wrangler secret put`, not committed), and `VITE_API_BASE_URL` in both
@@ -305,9 +313,11 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
       sessions (7-day TTL, `hono/jwt`), first-admin-only setup endpoint that permanently refuses
       once an admin exists (see Backend Status above). MFA and an "invite another admin" flow are
       still open, not yet designed.
+- [x] Admin panel listing CRUD and platform-settings routes — real, backend-wired as of PR #12
+      (see Backend Status above); no longer mock-data-only in `apps/admin`.
 - [ ] Admin panel remaining implementation: exact guardrail thresholds/copy for risky margin or
       ticket-count overrides, and which other settings (beyond per-item pricing) belong in the
-      panel. Listing CRUD and platform-settings routes are still mock-data-only in `apps/admin`.
+      panel.
 - [x] Localization implementation: DONE for its decided scope. RTL layout strategy is CSS logical
       properties (not mirrored component variants); string storage is an in-code TS dictionary
       (`apps/miniapp/src/lib/i18n.tsx`). All 20 screens are built and every miniapp screen is wired
