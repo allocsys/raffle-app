@@ -21,6 +21,10 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   isRestoringSession: boolean;
   admin: AdminIdentity | null;
+  /** Bearer token for authenticated calls to /admin/* routes beyond auth itself (e.g. settings,
+   * listings) — null until a session is established or restored. Screens should treat a null
+   * token as "not ready yet" rather than assuming isAuthenticated implies a non-null token. */
+  token: string | null;
   /** `identifier` accepts either username or email — one combined field, not two. */
   login: (identifier: string, password: string) => Promise<LoginResult>;
   logout: () => void;
@@ -37,19 +41,21 @@ function extractErrorMessage(body: unknown, fallback: string): string {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [admin, setAdmin] = useState<AdminIdentity | null>(null);
+  const [token, setToken] = useState<string | null>(null);
   const [isRestoringSession, setIsRestoringSession] = useState(true);
 
   useEffect(() => {
-    const token = localStorage.getItem(TOKEN_STORAGE_KEY);
-    if (!token) {
+    const storedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!storedToken) {
       setIsRestoringSession(false);
       return;
     }
-    apiFetch("/admin/auth/me", { token })
+    apiFetch("/admin/auth/me", { token: storedToken })
       .then(async (res) => {
         if (!res.ok) throw new Error("session_invalid");
         const data = await res.json();
         setAdmin(data.admin);
+        setToken(storedToken);
       })
       .catch(() => {
         localStorage.removeItem(TOKEN_STORAGE_KEY);
@@ -66,6 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
       setAdmin(data.admin);
+      setToken(data.token);
       return { ok: true };
     } catch {
       return { ok: false, error: "Couldn't reach the server. Check your connection and try again." };
@@ -75,10 +82,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   function logout() {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     setAdmin(null);
+    setToken(null);
   }
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated: admin !== null, isRestoringSession, admin, login, logout }}>
+    <AuthContext.Provider
+      value={{ isAuthenticated: admin !== null, isRestoringSession, admin, token, login, logout }}
+    >
       {children}
     </AuthContext.Provider>
   );
