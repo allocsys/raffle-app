@@ -152,7 +152,7 @@ jobs:
     # when migrate was SKIPPED (no migration files changed) -- GitHub Actions' default
     # skip-propagation would otherwise also skip this job whenever migrate is skipped, which is
     # the common case. Only actually blocks on migrate's outcome when migrate ran and failed.
-    if: needs.changes.outputs.backend == 'true' && (needs.migrate.result == 'success' || needs.migrate.result == 'skipped')
+    if: always() && needs.changes.outputs.backend == 'true' && (needs.migrate.result == 'success' || needs.migrate.result == 'skipped')
     runs-on: ubuntu-latest
     concurrency:
       group: deploy-backend-${{ github.ref }}
