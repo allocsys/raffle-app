@@ -103,9 +103,38 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npm run deploy
 
-  backend:
+  # Runs pending apps/backend/migrations/*.sql files against the live Postgres DB whenever any
+  # of them change. Deliberately connects directly via DATABASE_URL (the same connection string
+  # used to provision Hyperdrive -- see provision.yml's HYPERDRIVE_PG_CONNECTION_STRING secret),
+  # not through the Hyperdrive binding, since Hyperdrive is only reachable from inside a Worker
+  # at runtime. Runs on pull_request too (typecheck-equivalent: catches a broken migration file
+  # before merge) as well as push -- unlike the three deploy jobs, there's no separate
+  # "typecheck only on PR" step to gate behind, applying the migration IS the check.
+  migrate:
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.migrations == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - name: Run pending migrations
+        env:
+          DATABASE_URL: ${{ secrets.HYPERDRIVE_PG_CONNECTION_STRING }}
+        run: npm run migrate
+
+  backend:
+    needs: [changes, migrate]
+    # Explicit result check on `migrate` (rather than just needing it) so backend still deploys
+    # when migrate was SKIPPED (no migration files changed) -- GitHub Actions' default
+    # skip-propagation would otherwise also skip this job whenever migrate is skipped, which is
+    # the common case. Only actually blocks on migrate's outcome when migrate ran and failed.
+    if: needs.changes.outputs.backend == 'true' && (needs.migrate.result == 'success' || needs.migrate.result == 'skipped')
     runs-on: ubuntu-latest
     defaults:
       run:
