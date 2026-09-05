@@ -34,6 +34,15 @@ MINIAPP_ORIGIN = "https://miniapp.othermadone.workers.dev"
 # /admin/* routes mounted in src/index.ts, separate from MINIAPP_ORIGIN/miniappCors() above.
 ADMIN_ORIGIN = "https://admin.othermadone.workers.dev"
 
+# EDIT ME -- STUB ONLY, NOT A REAL SECRET: this placeholder exists purely so the missing config
+# is visible here (same reasoning as REPLACE_WITH_HYPERDRIVE_ID below), NOT so it gets deployed
+# as-is. Unlike Hyperdrive's id, this value signs admin session JWTs -- if this literal string
+# ever ships as the real secret, anyone can forge an admin token. Before the first deploy, run
+# `wrangler secret put ADMIN_JWT_SECRET` (see README.md) with a real random value -- once that
+# secret exists, it takes precedence over this [vars] entry at runtime, so leaving the stub text
+# below in place afterward is harmless (but don't rely on that -- set the real secret first).
+ADMIN_JWT_SECRET = "REPLACE_WITH_ADMIN_JWT_SECRET"
+
 # EDIT ME: Hyperdrive binding: pools + caches queries against the managed Postgres instance
 # (see plan.md Tech Stack — Database). Replace `id` below with the real Hyperdrive config id
 # after running `wrangler hyperdrive create raffle-app-db --connection-string="postgres://..."`.
