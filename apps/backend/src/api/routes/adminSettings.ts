@@ -17,11 +17,23 @@ const FRACTION_TO_PERCENT = 100;
 // always find exactly one -- there is no "create if missing" path here by design (the
 // `id boolean primary key default true check (id)` shape only ever allows a single row anyway).
 async function loadSettingsWithUpdaterName(sql: ReturnType<typeof createDbClient>) {
+  // NOTE: this query must ALWAYS reflect the most recent write -- it's read right after a PUT
+  // updates the same row, and the admin Settings screen depends on that being fresh, not a
+  // ~60s-old cached copy. Hyperdrive caches read-only queries by default and, critically, does
+  // NOT invalidate that cache when a write happens elsewhere -- so without the comment below,
+  // this exact query text getting cached (e.g. by the GET route loading the screen) would then
+  // serve stale pre-write data to a PUT's read-back, or to a refresh shortly after saving. Per
+  // Cloudflare's Hyperdrive docs, referencing a STABLE/VOLATILE function's name anywhere in the
+  // query text -- including inside a comment -- makes Hyperdrive classify the whole query as
+  // uncacheable. `now()` below is DELIBERATE and load-bearing: it does nothing functionally
+  // (it's a comment, never executed), it exists purely to defeat caching for this query. Do not
+  // remove it as "dead code" -- see git history (fixed a real "settings revert after save" bug).
   const [row] = await sql<(PlatformSettingsRow & { updated_by_username: string | null })[]>`
     select s.*, a.username as updated_by_username
     from platform_settings s
     left join admins a on a.id = s.updated_by
     where s.id = true
+    -- cache-bust: now() -- forces Hyperdrive to treat this query as uncacheable, see note above
   `;
   return row;
 }
