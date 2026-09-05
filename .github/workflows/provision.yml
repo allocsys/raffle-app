@@ -39,7 +39,12 @@ jobs:
         run: npm ci
 
       - name: Create draw queue
-        run: npx wrangler queues create raffle-app-draw-queue
+        # --message-retention-period-secs is explicit on purpose: Cloudflare Queues on the
+        # free plan caps retention at 86400s (24h) vs 1209600s (14 days) on Workers Paid, and
+        # older Wrangler defaults to requesting the paid-tier default (345600s) when the flag
+        # is omitted, which the API then rejects as "invalid queue settings" on a free-plan
+        # account. Raise this to up to 1209600 if/when this account moves to Workers Paid.
+        run: npx wrangler queues create raffle-app-draw-queue --message-retention-period-secs 86400
 
       - name: Create Hyperdrive config
         id: hyperdrive
