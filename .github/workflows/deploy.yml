@@ -5,10 +5,17 @@
 # Builds setting for each Worker project irrelevant -- wrangler already runs
 # from the correct folder here regardless of what's configured there.
 #
+# Per-app path filtering: each of the three jobs only runs (typecheck + deploy)
+# if its own apps/<name>/** folder changed, or this workflow file itself
+# changed (so workflow edits get validated against all three). A manual
+# workflow_dispatch run always runs all three, since there's no "changed
+# files" diff to compare against for a manual trigger.
+#
 # On pull_request: typecheck only, as a CI gate -- no deploy. This subsumes the
 # separate CI-only workflow that was previously planned; one workflow now
 # covers both jobs.
-# On push to main: typecheck, then deploy.
+# On push to main: typecheck, then deploy -- but only for apps whose files
+# were touched by that push.
 name: Deploy
 
 on:
@@ -23,7 +30,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      miniapp: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.miniapp == 'true' }}
+      admin: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.admin == 'true' }}
+      backend: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.backend == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            miniapp:
+              - 'apps/miniapp/**'
+              - '.github/workflows/deploy.yml'
+            admin:
+              - 'apps/admin/**'
+              - '.github/workflows/deploy.yml'
+            backend:
+              - 'apps/backend/**'
+              - '.github/workflows/deploy.yml'
+
   miniapp:
+    needs: changes
+    if: needs.changes.outputs.miniapp == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -43,6 +74,8 @@ jobs:
         run: npm run deploy
 
   admin:
+    needs: changes
+    if: needs.changes.outputs.admin == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -62,6 +95,8 @@ jobs:
         run: npm run deploy
 
   backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
