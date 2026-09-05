@@ -107,9 +107,11 @@ jobs:
   # of them change. Deliberately connects directly via DATABASE_URL (the same connection string
   # used to provision Hyperdrive -- see provision.yml's HYPERDRIVE_PG_CONNECTION_STRING secret),
   # not through the Hyperdrive binding, since Hyperdrive is only reachable from inside a Worker
-  # at runtime. Runs on pull_request too (typecheck-equivalent: catches a broken migration file
-  # before merge) as well as push -- unlike the three deploy jobs, there's no separate
-  # "typecheck only on PR" step to gate behind, applying the migration IS the check.
+  # at runtime.
+  # The actual migration step only runs on push/workflow_dispatch (same gating as the three
+  # deploy jobs' "Deploy" steps) -- NEVER on pull_request. This job still runs `npm ci` on PRs
+  # so a broken/missing dependency surfaces early, but does not touch the live database from an
+  # unmerged PR under any circumstances.
   migrate:
     needs: changes
     if: needs.changes.outputs.migrations == 'true'
@@ -124,6 +126,7 @@ jobs:
           node-version: 20
       - run: npm ci
       - name: Run pending migrations
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           DATABASE_URL: ${{ secrets.HYPERDRIVE_PG_CONNECTION_STRING }}
         run: npm run migrate
