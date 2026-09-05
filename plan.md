@@ -301,9 +301,13 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
       trusted third-party RNG)
 - [ ] Referral code format: raw Telegram user ID vs. short encoded/obfuscated code in the deep link
 - [ ] Referral abuse prevention details (fraud detection for fake/bot-farm referrals)
-- [ ] Admin panel implementation details: login/password auth mechanism (hashing, session handling,
-      MFA?), exact guardrail thresholds/copy for risky margin or ticket-count overrides, and which
-      other settings (beyond per-item pricing) belong in the panel
+- [x] Admin panel login/password auth mechanism — PBKDF2 (Web Crypto) password hashing, JWT
+      sessions (7-day TTL, `hono/jwt`), first-admin-only setup endpoint that permanently refuses
+      once an admin exists (see Backend Status above). MFA and an "invite another admin" flow are
+      still open, not yet designed.
+- [ ] Admin panel remaining implementation: exact guardrail thresholds/copy for risky margin or
+      ticket-count overrides, and which other settings (beyond per-item pricing) belong in the
+      panel. Listing CRUD and platform-settings routes are still mock-data-only in `apps/admin`.
 - [x] Localization implementation: DONE for its decided scope. RTL layout strategy is CSS logical
       properties (not mirrored component variants); string storage is an in-code TS dictionary
       (`apps/miniapp/src/lib/i18n.tsx`). All 20 screens are built and every miniapp screen is wired
