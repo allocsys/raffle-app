@@ -10,6 +10,7 @@ import { referralRoute } from "@/api/routes/referral";
 import { drawRoute } from "@/api/routes/draw";
 import { adminAuthRoute } from "@/api/routes/adminAuth";
 import { adminSettingsRoute } from "@/api/routes/adminSettings";
+import { adminItemsRoute } from "@/api/routes/adminItems";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -21,6 +22,7 @@ app.use("/api/*", miniappCors());
 app.use("/admin/*", adminCors());
 app.route("/admin/auth", adminAuthRoute);
 app.route("/admin/settings", adminSettingsRoute);
+app.route("/admin/items", adminItemsRoute);
 
 app.get("/healthz", (c) => c.text("ok"));
 
