@@ -17,7 +17,7 @@ const TABS: Array<{ key: AdminTab; label: string }> = [
 ];
 
 export function AdminNav({ active, onChange }: AdminNavProps) {
-  const { adminEmail, logout } = useAuth();
+  const { admin, logout } = useAuth();
 
   return (
     <div
@@ -53,7 +53,7 @@ export function AdminNav({ active, onChange }: AdminNavProps) {
         })}
       </nav>
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <span style={{ fontSize: 13, color: "var(--text-muted)" }}>{adminEmail}</span>
+        <span style={{ fontSize: 13, color: "var(--text-muted)" }}>{admin?.username ?? admin?.email}</span>
         <button
           onClick={logout}
           style={{
