@@ -2,16 +2,23 @@ import { Hono } from "hono";
 import type { Env, DrawQueueMessage } from "@/lib/env";
 import { createBotWebhookHandler } from "@/bot/bot";
 import { handleQueueBatch } from "@/queues/consumer";
-import { miniappCors } from "@/api/middleware/cors";
+import { miniappCors, adminCors } from "@/api/middleware/cors";
 import { itemsRoute } from "@/api/routes/items";
 import { ticketsRoute } from "@/api/routes/tickets";
 import { walletRoute } from "@/api/routes/wallet";
 import { referralRoute } from "@/api/routes/referral";
 import { drawRoute } from "@/api/routes/draw";
+import { adminAuthRoute } from "@/api/routes/adminAuth";
 
 const app = new Hono<{ Bindings: Env }>();
 
 app.use("/api/*", miniappCors());
+
+// Admin Panel routes live under their own top-level /admin/* prefix (not /api/admin/*) so this
+// never overlaps with the /api/* mount above — see the comment on adminCors() in
+// src/api/middleware/cors.ts for why that separation matters, not just naming taste.
+app.use("/admin/*", adminCors());
+app.route("/admin/auth", adminAuthRoute);
 
 app.get("/healthz", (c) => c.text("ok"));
 
