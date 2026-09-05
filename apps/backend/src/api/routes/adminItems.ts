@@ -86,12 +86,22 @@ class ValidationError extends Error {
 // ValidationError with the same {error, message} shape adminSettings.ts's PUT route uses, so
 // callers can catch-and-respond consistently.
 function validateItemFields(body: ItemWriteBody | null): ValidatedItemFields {
-  const title = typeof body?.title === "string" ? body.title.trim() : "";
+  // Bind each field to a local before narrowing, rather than re-testing `body?.field` inline in
+  // multiple places -- keeps every check a simple single-variable narrow instead of leaning on
+  // TS's optional-chaining narrowing holding across separate expressions/branches.
+  const rawTitle = body?.title;
+  const rawDescription = body?.description;
+  const rawImageUrl = body?.imageUrl;
+  const rawTicketCountOverride = body?.ticketCountOverride;
+  const rawEndsAt = body?.endsAt;
+
+  const title = typeof rawTitle === "string" ? rawTitle.trim() : "";
   if (!title) throw new ValidationError("invalid_title", "Title is required.");
 
-  const description = typeof body?.description === "string" ? body.description : "";
+  const description = typeof rawDescription === "string" ? rawDescription : "";
 
-  const imageUrl = typeof body?.imageUrl === "string" && body.imageUrl.trim() ? body.imageUrl.trim() : null;
+  const trimmedImageUrl = typeof rawImageUrl === "string" ? rawImageUrl.trim() : "";
+  const imageUrl = trimmedImageUrl ? trimmedImageUrl : null;
 
   const valueUsd = Number(body?.valueUsd);
   if (!Number.isFinite(valueUsd) || valueUsd <= 0) {
@@ -113,15 +123,15 @@ function validateItemFields(body: ItemWriteBody | null): ValidatedItemFields {
   // that doesn't also come with an explicit "this is intentionally overridden" signal.
   const derivedTicketCount = deriveTicketCount(valueUsd, marginPct);
   let ticketCount = derivedTicketCount;
-  if (body?.ticketCountOverride !== undefined && body?.ticketCountOverride !== null) {
-    const override = Number(body.ticketCountOverride);
+  if (rawTicketCountOverride !== undefined && rawTicketCountOverride !== null) {
+    const override = Number(rawTicketCountOverride);
     if (!Number.isInteger(override) || override <= 0) {
       throw new ValidationError("invalid_ticket_count", "Ticket count must be a positive whole number.");
     }
     ticketCount = override;
   }
 
-  const endsAtRaw = typeof body?.endsAt === "string" ? new Date(body.endsAt) : null;
+  const endsAtRaw = typeof rawEndsAt === "string" ? new Date(rawEndsAt) : null;
   if (!endsAtRaw || Number.isNaN(endsAtRaw.getTime())) {
     throw new ValidationError("invalid_ends_at", "A valid end date/time is required.");
   }
