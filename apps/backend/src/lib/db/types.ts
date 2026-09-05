@@ -83,4 +83,5 @@ export interface PlatformSettingsRow {
   default_ticket_price_usd: string;
   default_margin_pct: string;
   updated_at: Date;
+  updated_by: string | null; // admins.id -- see migrations/0004_platform_settings_updated_by.sql
 }

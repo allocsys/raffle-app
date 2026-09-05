@@ -7,18 +7,75 @@
 // new-listing-defaults card is a 2-col ticket-price/margin grid with a caption clarifying it only
 // seeds new listings; single full-width save button, inline validation (danger text below field)
 // rather than a blocking disabled state.
-import { useState } from "react";
-import { MOCK_SETTINGS, type PlatformSettings } from "@/lib/mockData";
+//
+// Backed by apps/backend/src/api/routes/adminSettings.ts (GET/PUT /admin/settings) as of this
+// screen's real-backend wiring — MOCK_SETTINGS (apps/admin/src/lib/mockData.ts) is gone from this
+// file; that mock shape is preserved only as the API's response contract (usdToTomanRate,
+// defaultTicketPriceUsd, defaultMarginPct as a whole percent, updatedBy/updatedAt).
+import { useEffect, useState } from "react";
+import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+
+interface SettingsApiShape {
+  usdToTomanRate: number;
+  defaultTicketPriceUsd: number;
+  defaultMarginPct: number;
+  updatedBy: string | null;
+  updatedAt: string; // ISO
+}
+
+function formatUpdatedAt(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+function extractMessage(body: unknown, fallback: string): string {
+  if (body && typeof body === "object" && typeof (body as Record<string, unknown>).message === "string") {
+    return (body as { message: string }).message;
+  }
+  return fallback;
+}
 
 export function Settings() {
-  const [settings, setSettings] = useState<PlatformSettings>(MOCK_SETTINGS);
-  const [rateInput, setRateInput] = useState(String(MOCK_SETTINGS.usdToTomanRate));
-  const [ticketPriceInput, setTicketPriceInput] = useState(String(MOCK_SETTINGS.defaultTicketPriceUsd));
-  const [marginInput, setMarginInput] = useState(String(MOCK_SETTINGS.defaultMarginPct));
+  const { token } = useAuth();
+
+  const [settings, setSettings] = useState<SettingsApiShape | null>(null);
+  const [rateInput, setRateInput] = useState("");
+  const [ticketPriceInput, setTicketPriceInput] = useState("");
+  const [marginInput, setMarginInput] = useState("");
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
-  function handleSave(e: React.FormEvent) {
+  useEffect(() => {
+    if (!token) return; // still restoring the session — the effect re-runs once it's ready
+    let cancelled = false;
+
+    apiFetch("/admin/settings", { token })
+      .then(async (res) => {
+        const data = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(extractMessage(data, "Couldn't load settings."));
+        if (cancelled) return;
+        const loaded = data.settings as SettingsApiShape;
+        setSettings(loaded);
+        setRateInput(String(loaded.usdToTomanRate));
+        setTicketPriceInput(String(loaded.defaultTicketPriceUsd));
+        setMarginInput(String(loaded.defaultMarginPct));
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setLoadError(err.message || "Couldn't reach the server.");
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     const rate = Number(rateInput);
     const ticketPrice = Number(ticketPriceInput);
@@ -36,20 +93,40 @@ export function Settings() {
       setError("Default margin can't be negative.");
       return;
     }
+    if (!token) {
+      setError("Session not ready yet — try again in a moment.");
+      return;
+    }
 
     setError(null);
-    // TODO: persist to apps/backend once it exists — this only updates in-memory mock state.
-    const now = new Date();
-    const updatedAt = now.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-    setSettings({
-      usdToTomanRate: rate,
-      rateUpdatedBy: settings.rateUpdatedBy,
-      rateUpdatedAt: updatedAt,
-      defaultTicketPriceUsd: ticketPrice,
-      defaultMarginPct: margin,
-    });
-    setSavedNote("Saved.");
-    setTimeout(() => setSavedNote(null), 2500);
+    setIsSaving(true);
+    try {
+      const res = await apiFetch("/admin/settings", {
+        method: "PUT",
+        token,
+        body: { usdToTomanRate: rate, defaultTicketPriceUsd: ticketPrice, defaultMarginPct: margin },
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(extractMessage(data, "Couldn't save settings."));
+        return;
+      }
+      setSettings(data.settings as SettingsApiShape);
+      setSavedNote("Saved.");
+      setTimeout(() => setSavedNote(null), 2500);
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  if (isLoading) {
+    return <p style={{ fontSize: 13, color: "var(--text-secondary)" }}>Loading settings…</p>;
+  }
+
+  if (loadError || !settings) {
+    return <p style={{ fontSize: 13, color: "var(--danger)" }}>{loadError ?? "Couldn't load settings."}</p>;
   }
 
   return (
@@ -79,8 +156,14 @@ export function Settings() {
             <span style={{ fontSize: 13, color: "var(--text-muted)" }}>toman</span>
           </div>
           <p style={{ fontSize: 11, color: "var(--text-muted)", margin: 0 }}>
-            Last updated by {settings.rateUpdatedBy} on {settings.rateUpdatedAt}. This is a manual
-            rate — it is not fed live from any exchange.
+            {settings.updatedBy ? (
+              <>
+                Last updated by {settings.updatedBy} on {formatUpdatedAt(settings.updatedAt)}.
+              </>
+            ) : (
+              <>Not yet updated by an admin — showing the seeded default.</>
+            )}{" "}
+            This is a manual rate — it is not fed live from any exchange.
           </p>
         </div>
       </section>
@@ -131,6 +214,7 @@ export function Settings() {
 
       <button
         type="submit"
+        disabled={isSaving}
         style={{
           background: "var(--text-primary)",
           color: "#fff",
@@ -140,9 +224,10 @@ export function Settings() {
           fontSize: 14,
           fontWeight: 500,
           width: "100%",
+          opacity: isSaving ? 0.7 : 1,
         }}
       >
-        Save settings
+        {isSaving ? "Saving…" : "Save settings"}
       </button>
     </form>
   );

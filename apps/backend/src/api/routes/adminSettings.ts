@@ -1,0 +1,84 @@
+import { Hono } from "hono";
+import type { Env } from "@/lib/env";
+import { createDbClient } from "@/lib/db/client";
+import type { PlatformSettingsRow } from "@/lib/db/types";
+import { requireAdminAuth } from "@/api/middleware/adminAuth";
+
+export const adminSettingsRoute = new Hono<{ Bindings: Env }>();
+
+// Unit note: default_margin_pct is stored as a fraction in Postgres (numeric(5,4), e.g. 0.15 --
+// same convention as items.margin_pct, migrations/0001_init.sql) but the admin panel's UI and
+// mock data (apps/admin/src/lib/mockData.ts's MOCK_SETTINGS.defaultMarginPct) use a whole
+// percent (e.g. 15). Converting at this route boundary keeps that DB-internal fraction from
+// leaking into the frontend contract.
+const FRACTION_TO_PERCENT = 100;
+
+// Row is seeded once by migrations/0004_platform_settings_updated_by.sql, so this select should
+// always find exactly one -- there is no "create if missing" path here by design (the
+// `id boolean primary key default true check (id)` shape only ever allows a single row anyway).
+async function loadSettingsWithUpdaterName(sql: ReturnType<typeof createDbClient>) {
+  const [row] = await sql<(PlatformSettingsRow & { updated_by_username: string | null })[]>`
+    select s.*, a.username as updated_by_username
+    from platform_settings s
+    left join admins a on a.id = s.updated_by
+    where s.id = true
+  `;
+  return row;
+}
+
+function toSettingsResponse(row: PlatformSettingsRow & { updated_by_username: string | null }) {
+  return {
+    usdToTomanRate: Number(row.usd_to_toman_rate),
+    defaultTicketPriceUsd: Number(row.default_ticket_price_usd),
+    defaultMarginPct: Number(row.default_margin_pct) * FRACTION_TO_PERCENT,
+    updatedBy: row.updated_by_username, // null until the first real admin saves a change
+    updatedAt: row.updated_at.toISOString(),
+  };
+}
+
+adminSettingsRoute.get("/", requireAdminAuth(), async (c) => {
+  const sql = createDbClient(c.env);
+  const row = await loadSettingsWithUpdaterName(sql);
+  // Should be unreachable outside a broken/rolled-back migration, but fail loudly rather than
+  // let the frontend crash on a null settings object if it ever is.
+  if (!row) return c.json({ error: "settings_not_seeded" }, 500);
+  return c.json({ settings: toSettingsResponse(row) });
+});
+
+adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const usdToTomanRate = Number(body?.usdToTomanRate);
+  const defaultTicketPriceUsd = Number(body?.defaultTicketPriceUsd);
+  const defaultMarginPct = Number(body?.defaultMarginPct);
+
+  // Mirrors the validation already in Settings.tsx's handleSave -- kept here too since that's
+  // client-side only and this is the real trust boundary now.
+  if (!Number.isFinite(usdToTomanRate) || usdToTomanRate <= 0) {
+    return c.json({ error: "invalid_rate", message: "Exchange rate must be a positive number." }, 400);
+  }
+  if (!Number.isFinite(defaultTicketPriceUsd) || defaultTicketPriceUsd <= 0) {
+    return c.json(
+      { error: "invalid_ticket_price", message: "Default ticket price must be a positive number." },
+      400,
+    );
+  }
+  if (!Number.isFinite(defaultMarginPct) || defaultMarginPct < 0) {
+    return c.json({ error: "invalid_margin", message: "Default margin can't be negative." }, 400);
+  }
+
+  const sql = createDbClient(c.env);
+  const admin = c.var.admin;
+  await sql`
+    update platform_settings
+    set usd_to_toman_rate = ${usdToTomanRate},
+        default_ticket_price_usd = ${defaultTicketPriceUsd},
+        default_margin_pct = ${defaultMarginPct / FRACTION_TO_PERCENT},
+        updated_by = ${admin.sub},
+        updated_at = now()
+    where id = true
+  `;
+
+  const row = await loadSettingsWithUpdaterName(sql);
+  if (!row) return c.json({ error: "settings_not_seeded" }, 500);
+  return c.json({ settings: toSettingsResponse(row) });
+});
