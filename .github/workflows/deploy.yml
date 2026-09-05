@@ -25,9 +25,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
-concurrency:
-  group: deploy-${{ github.ref }}
-  cancel-in-progress: true
+# NOTE: concurrency is scoped per-job (see each job below), not at workflow level.
+# A single shared group here would let an unrelated push (e.g. miniapp-only changes)
+# cancel an in-flight admin/backend deploy from a previous commit, silently stranding
+# it mid-deploy -- this happened once already (see git history / commit 08eb27d era).
 
 jobs:
   changes:
@@ -65,6 +66,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.miniapp == 'true'
     runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-miniapp-${{ github.ref }}
+      cancel-in-progress: true
     defaults:
       run:
         working-directory: apps/miniapp
@@ -86,6 +90,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.admin == 'true'
     runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-admin-${{ github.ref }}
+      cancel-in-progress: true
     defaults:
       run:
         working-directory: apps/admin
@@ -116,6 +123,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.migrations == 'true'
     runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-migrate-${{ github.ref }}
+      cancel-in-progress: false
     defaults:
       run:
         working-directory: apps/backend
@@ -139,6 +149,9 @@ jobs:
     # the common case. Only actually blocks on migrate's outcome when migrate ran and failed.
     if: needs.changes.outputs.backend == 'true' && (needs.migrate.result == 'success' || needs.migrate.result == 'skipped')
     runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-backend-${{ github.ref }}
+      cancel-in-progress: true
     defaults:
       run:
         working-directory: apps/backend
