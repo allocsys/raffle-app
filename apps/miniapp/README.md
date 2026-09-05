@@ -24,8 +24,7 @@ npm run deploy  # build + wrangler deploy
 
 ## Status
 
-Scaffold only: app shell, bottom tab bar (Feed / Watchlist / Wallet / Profile), design-token CSS
-variables, and Telegram WebApp SDK bootstrap (`ready`, `expand`, theme sync, `initData` passthrough
-for the backend to validate). No screens are implemented yet — see design.md for approved mockups
-to build against, and plan.md "initData validation" for how the backend authenticates requests
-using the `initData` this app forwards.
+All 20 screens built and wired, including the localization retrofit (i18n/RTL support across the
+miniapp). Telegram WebApp SDK bootstrap (`ready`, `expand`, theme sync, `initData` passthrough for
+the backend to validate) is in place — see plan.md "initData validation" for how the backend
+authenticates requests using the `initData` this app forwards.
