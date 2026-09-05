@@ -26,7 +26,13 @@ function adminToIdentity(admin: AdminRow) {
 // before rendering either form.
 adminAuthRoute.get("/status", async (c) => {
   const sql = createDbClient(c.env);
-  const [row] = await sql<{ count: string }[]>`select count(*)::text as count from admins`;
+  // NOTE: Hyperdrive caches read-only SELECT queries by default and does not invalidate on writes.
+  // Referencing `now()` in the query comment forces Hyperdrive to treat this query as uncacheable.
+  // Do not remove as dead code.
+  const [row] = await sql<{ count: string }[]>`
+    select count(*)::text as count from admins
+    -- cache-bust: now()
+  `;
   const hasAdmin = Number(row?.count ?? "0") > 0;
   return c.json({ hasAdmin });
 });
