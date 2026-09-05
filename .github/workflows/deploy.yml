@@ -36,6 +36,13 @@ jobs:
       miniapp: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.miniapp == 'true' }}
       admin: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.admin == 'true' }}
       backend: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.backend == 'true' }}
+      # Deliberately NOT auto-true on workflow_dispatch like the three above -- migrations are
+      # not idempotent-safe to just always re-run (schema_migrations tracking makes re-running
+      # SAFE, but there's no reason to spin up a DB connection on every manual dispatch when no
+      # migration file changed). Use path filtering only; if you need to force a re-run, use
+      # 'gh workflow run' with a workflow that only touches a migrations file, or run
+      # `npm run migrate` locally.
+      migrations: ${{ steps.filter.outputs.migrations == 'true' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -51,6 +58,8 @@ jobs:
             backend:
               - 'apps/backend/**'
               - '.github/workflows/deploy.yml'
+            migrations:
+              - 'apps/backend/migrations/**'
 
   miniapp:
     needs: changes
