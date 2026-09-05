@@ -199,6 +199,9 @@ adminItemsRoute.post("/", requireAdminAuth(), async (c) => {
     )
     returning *
   `;
+  // insert...returning* only fails to return a row if the insert itself failed, which would
+  // already have thrown -- but TS can't know that from array destructuring alone.
+  if (!item) return c.json({ error: "item_not_created" }, 500);
   return c.json({ item: toItemResponse(item) }, 201);
 });
 
@@ -246,6 +249,10 @@ adminItemsRoute.put("/:id", requireAdminAuth(), async (c) => {
     where id = ${id}
     returning *
   `;
+  // existing was confirmed present above, but a concurrent delete between that check and this
+  // update is a real (if rare) race, not just a type-system technicality -- fail loudly rather
+  // than pass an undefined row into toItemResponse.
+  if (!item) return c.json({ error: "item_not_found" }, 404);
   return c.json({ item: toItemResponse(item) });
 });
 
@@ -274,6 +281,9 @@ adminItemsRoute.patch("/:id/pause", requireAdminAuth(), async (c) => {
     update items set is_paused = not is_paused where id = ${id}
     returning *
   `;
+  // Same race as PUT above: existing was confirmed present, but a concurrent delete between
+  // that check and this update is possible -- guard rather than assume.
+  if (!item) return c.json({ error: "item_not_found" }, 404);
   return c.json({ item: toItemResponse(item) });
 });
 
