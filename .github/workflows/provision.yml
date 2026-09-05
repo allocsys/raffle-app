@@ -44,7 +44,23 @@ jobs:
         # older Wrangler defaults to requesting the paid-tier default (345600s) when the flag
         # is omitted, which the API then rejects as "invalid queue settings" on a free-plan
         # account. Raise this to up to 1209600 if/when this account moves to Workers Paid.
-        run: npx wrangler queues create raffle-app-draw-queue --message-retention-period-secs 86400
+        #
+        # Tolerates "already taken" (Cloudflare error code 11009) as a success case: an earlier
+        # "invalid queue settings" failure was observed to still leave the queue object created
+        # on Cloudflare's side, so a retry after that specific failure mode would otherwise
+        # false-negative here even though the queue genuinely exists and is usable.
+        run: |
+          set +e
+          OUTPUT=$(npx wrangler queues create raffle-app-draw-queue --message-retention-period-secs 86400 2>&1)
+          STATUS=$?
+          echo "$OUTPUT"
+          if [ $STATUS -ne 0 ]; then
+            if echo "$OUTPUT" | grep -q "already taken"; then
+              echo "::notice::Queue raffle-app-draw-queue already exists (from a prior partial run) -- continuing."
+            else
+              exit $STATUS
+            fi
+          fi
 
       - name: Create Hyperdrive config
         id: hyperdrive
