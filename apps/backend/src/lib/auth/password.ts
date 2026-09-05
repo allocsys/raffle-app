@@ -60,6 +60,8 @@ export async function verifyPassword(
   const expected = fromBase64(stored.hash);
   if (candidate.length !== expected.length) return false;
   let diff = 0;
-  for (let i = 0; i < candidate.length; i++) diff |= candidate[i] ^ expected[i];
+  // `?? 0` here only satisfies noUncheckedIndexedAccess -- the length check above already
+  // guarantees both arrays have a defined byte at every index in this loop.
+  for (let i = 0; i < candidate.length; i++) diff |= (candidate[i] ?? 0) ^ (expected[i] ?? 0);
   return diff === 0;
 }
