@@ -12,7 +12,7 @@ const TOKEN_STORAGE_KEY = "admin_session_token";
 interface AdminIdentity {
   id: string;
   username: string;
-  email: string;
+  email: string | null;
 }
 
 type LoginResult = { ok: true } | { ok: false; error: string };
