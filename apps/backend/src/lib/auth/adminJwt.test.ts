@@ -29,6 +29,13 @@ describe("issueAdminToken / verifyAdminToken", () => {
     );
   });
 
+  it("issues and verifies a token for an admin with no email on file", async () => {
+    const token = await issueAdminToken({ id: "admin_2", username: "bob", email: null }, REAL_SECRET);
+    const payload = await verifyAdminToken(token, REAL_SECRET);
+    expect(payload?.username).toBe("bob");
+    expect(payload?.email).toBeNull();
+  });
+
   it("refuses to verify against the placeholder secret too (not just issue)", async () => {
     // Even if a token somehow existed, verifying against the placeholder must also fail loudly --
     // otherwise a misconfigured deploy would silently accept forged sessions signed with the
