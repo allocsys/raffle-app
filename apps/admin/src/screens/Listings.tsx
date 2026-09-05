@@ -12,6 +12,7 @@ interface ListingsProps {
   listings: Listing[];
   onEditListing: (id: string) => void;
   onTogglePause: (id: string) => void;
+  onDeleteListing: (id: string) => void;
   onNewListing: () => void;
 }
 
@@ -22,7 +23,7 @@ const FILTERS: Array<{ key: "all" | ListingStatus; label: string }> = [
   { key: "ended", label: "Ended" },
 ];
 
-export function Listings({ listings, onEditListing, onTogglePause, onNewListing }: ListingsProps) {
+export function Listings({ listings, onEditListing, onTogglePause, onDeleteListing, onNewListing }: ListingsProps) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | ListingStatus>("all");
 
@@ -110,7 +111,7 @@ export function Listings({ listings, onEditListing, onTogglePause, onNewListing 
         <div style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", overflow: "hidden" }}>
           {filtered.map((listing, i) => (
             <div key={listing.id} style={{ borderTop: i === 0 ? "none" : "1px solid var(--border)" }}>
-              <ListingRow listing={listing} onEdit={onEditListing} onTogglePause={onTogglePause} />
+              <ListingRow listing={listing} onEdit={onEditListing} onTogglePause={onTogglePause} onDelete={onDeleteListing} />
             </div>
           ))}
         </div>
