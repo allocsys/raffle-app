@@ -193,6 +193,15 @@ additions" and pattern notes below). Closes the Profile tab's prior dead end.
 - Keep this pattern (card structure, info hierarchy, tab bar) consistent across all screens
 
 ### Item detail, screen 2
+- **Design gap, opened this session, not yet resolved:** the backend now returns `isPaused`/
+  `status` on this screen's item response (see plan.md's Mini App Frontend Status entry), and
+  ItemDetail is expected to render a distinct "paused, check back later" state — buy CTA
+  disabled/hidden, countdown replaced or annotated — instead of the normal live-purchasable layout
+  below. No mockup exists for that state yet; it was never designed because the pause/resume axis
+  (migrations/0005) postdates this screen's original approval. Needs a quick pattern decision
+  (closest precedent: screen 12's flat/neutral surface-1 treatment for non-outcome states, or the
+  KYC "needs resubmission" plain-danger-icon-no-circle treatment) before or during next session's
+  frontend wiring work, rather than improvising it ad hoc in code.
 - Stat pairs (item value / per ticket) as two side-by-side mini-cards, --surface-1 bg, 12px label
   above 15px/500 value
 - Ticket quantity stepper: minus/plus icon buttons flanking a centered count
