@@ -24,6 +24,7 @@ export interface ItemRow {
   tickets_sold: number;
   reroll_threshold: number;
   status: "open" | "drawing" | "sold_out" | "completed" | "rerolled" | "refunded";
+  is_paused: boolean; // migrations/0005_items_is_paused.sql -- separate axis from `status`, see that file's header comment
   ends_at: Date;
   created_at: Date;
 }

@@ -32,6 +32,10 @@ ticketsRoute.post("/:itemId/tickets", requireAuth("write"), async (c) => {
       `;
       if (!item) throw new RouteError(404, "item_not_found");
       if (item.status !== "open") throw new RouteError(409, "item_not_open");
+      // is_paused (migrations/0005_items_is_paused.sql) is a separate admin-override axis from
+      // `status` -- a paused item is still status='open', so it needs its own check here or an
+      // admin pausing a listing wouldn't actually stop purchases.
+      if (item.is_paused) throw new RouteError(409, "item_paused");
 
       const remaining = item.ticket_count - item.tickets_sold;
       if (body.quantity > remaining) throw new RouteError(409, "not_enough_tickets_remaining");

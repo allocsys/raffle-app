@@ -8,21 +8,27 @@
 // which is the platform's single source of truth for the USD→toman rate (a rate typed here would
 // either silently diverge from Settings, or silently overwrite the platform rate from a
 // create/edit form — neither reads as intentional). This implementation makes the toman line
-// here READ-ONLY, computed from MOCK_SETTINGS.usdToTomanRate (the same value screen 18 edits),
-// with a small note pointing to Settings for changing the rate. This is a judgment call, not
-// confirmed with the user — worth flagging if it comes up.
+// here READ-ONLY, computed from MOCK_SETTINGS.usdToTomanRate. That's still a mock value, not the
+// real platform_settings row (apps/backend/src/api/routes/adminSettings.ts) — wiring this
+// display to the real rate was out of scope for the listings-CRUD work that added the real
+// create/edit/delete backend below, and is worth revisiting alongside that. This is a judgment
+// call, not confirmed with the user — worth flagging if it comes up.
+//
+// Backed by apps/backend/src/api/routes/adminItems.ts (POST/PUT /admin/items) as of this screen's
+// real-backend wiring. Unlike Settings.tsx's fully-computed diff, this form now needs fields the
+// old mock Listing type never had — description, image URL, and an end date/time — because items
+// has NOT NULL columns (ends_at) with no default that a real create can't skip (see
+// migrations/0001_init.sql). ticketsSold/status/rerollThreshold stay server-derived/read-only, not
+// collected here at all.
 import { useState } from "react";
 import { IconAlertTriangle } from "@tabler/icons-react";
-import {
-  deriveTicketCount,
-  rerollThresholdPct,
-  MOCK_SETTINGS,
-  type Listing,
-} from "@/lib/mockData";
+import { deriveTicketCount, MOCK_SETTINGS, type Listing } from "@/lib/mockData";
+import { rerollThresholdPct, createListing, updateListing, type ListingInput } from "@/lib/itemsApi";
+import { useAuth } from "@/lib/auth";
 
 interface ListingFormProps {
   listing: Listing | null; // null = create mode
-  onSave: (listing: Listing) => void;
+  onSaved: () => void; // called after a successful create/update so the parent can refetch + close
   onCancel: () => void;
 }
 
@@ -30,11 +36,27 @@ interface ListingFormProps {
 // not a block. Not a plan.md-specified number, just a sane non-blocking guardrail floor.
 const LOW_MARGIN_WARNING_THRESHOLD = 5;
 
-export function ListingForm({ listing, onSave, onCancel }: ListingFormProps) {
+// <input type="datetime-local"> needs "yyyy-MM-ddTHH:mm" in LOCAL time, not the ISO/UTC string
+// the API returns/expects — these two convert at the form's edges so the rest of the component
+// only ever deals with one representation or the other, never both at once.
+function isoToDatetimeLocal(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function datetimeLocalToIso(value: string): string | null {
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
+  const { token } = useAuth();
   const isEditMode = listing !== null;
 
   const [title, setTitle] = useState(listing?.title ?? "");
-  const [description, setDescription] = useState("");
+  const [description, setDescription] = useState(listing?.description ?? "");
+  const [imageUrl, setImageUrl] = useState(listing?.imageUrl ?? "");
   const [valueUsd, setValueUsd] = useState(String(listing?.valueUsd ?? ""));
   const [marginPct, setMarginPct] = useState(String(listing?.marginPct ?? MOCK_SETTINGS.defaultMarginPct));
   const [ticketPriceUsd, setTicketPriceUsd] = useState(
@@ -43,7 +65,9 @@ export function ListingForm({ listing, onSave, onCancel }: ListingFormProps) {
   const [ticketCountOverride, setTicketCountOverride] = useState<string | null>(
     listing ? String(listing.ticketCount) : null,
   );
+  const [endsAt, setEndsAt] = useState(listing ? isoToDatetimeLocal(listing.endsAt) : "");
   const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const valueNum = Number(valueUsd) || 0;
   const marginNum = Number(marginPct) || 0;
@@ -57,7 +81,7 @@ export function ListingForm({ listing, onSave, onCancel }: ListingFormProps) {
   const showLowMarginWarning = marginNum <= LOW_MARGIN_WARNING_THRESHOLD;
   const showOverrideWarning = isOverridden && effectiveTicketCount < derivedTicketCount;
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) {
       setError("Title is required.");
@@ -71,17 +95,42 @@ export function ListingForm({ listing, onSave, onCancel }: ListingFormProps) {
       setError("Ticket price must be greater than $0.");
       return;
     }
+    const endsAtIso = endsAt ? datetimeLocalToIso(endsAt) : null;
+    if (!endsAtIso) {
+      setError("A valid end date/time is required.");
+      return;
+    }
+    if (!token) {
+      setError("Session not ready yet — try again in a moment.");
+      return;
+    }
+
     setError(null);
-    onSave({
-      id: listing?.id ?? `l${Date.now()}`,
+    setIsSaving(true);
+
+    const input: ListingInput = {
       title: title.trim(),
+      description,
+      imageUrl: imageUrl.trim() || null,
       valueUsd: valueNum,
       marginPct: marginNum,
       ticketPriceUsd: ticketPriceNum,
-      ticketCount: effectiveTicketCount,
-      ticketsSold: listing?.ticketsSold ?? 0,
-      status: listing?.status ?? "active",
-    });
+      ticketCountOverride: isOverridden ? effectiveTicketCount : null,
+      endsAt: endsAtIso,
+    };
+
+    try {
+      if (isEditMode) {
+        await updateListing(token, listing.id, input);
+      } else {
+        await createListing(token, input);
+      }
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save listing.");
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   return (
@@ -115,18 +164,17 @@ export function ListingForm({ listing, onSave, onCancel }: ListingFormProps) {
         />
       </Field>
 
-      <div
-        style={{
-          border: "1px dashed var(--border)",
-          borderRadius: "var(--radius-sm)",
-          padding: "20px 16px",
-          textAlign: "center",
-          fontSize: 13,
-          color: "var(--text-muted)",
-        }}
-      >
-        Photo upload (not yet wired — apps/backend not scaffolded)
-      </div>
+      <Field label="Image URL (optional)">
+        <input
+          value={imageUrl}
+          onChange={(e) => setImageUrl(e.target.value)}
+          placeholder="https://…"
+          style={inputStyle}
+        />
+      </Field>
+      <p style={{ fontSize: 11, color: "var(--text-muted)", margin: "-12px 0 0" }}>
+        Photo upload isn't wired up yet — paste a hosted image URL for now.
+      </p>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         <Field label="Item value (USD)">
@@ -177,6 +225,10 @@ export function ListingForm({ listing, onSave, onCancel }: ListingFormProps) {
         Derived from value × (1 + margin): {derivedTicketCount.toLocaleString()} tickets. Overridable above.
       </p>
 
+      <Field label="Ends at">
+        <input type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} style={inputStyle} />
+      </Field>
+
       {showOverrideWarning && (
         <WarningBanner text="Overridden ticket count is below the derived value — this reduces the item's revenue cushion." />
       )}
@@ -208,8 +260,8 @@ export function ListingForm({ listing, onSave, onCancel }: ListingFormProps) {
       {error && <p style={{ fontSize: 13, color: "var(--danger)", margin: 0 }}>{error}</p>}
 
       <div style={{ display: "flex", gap: 12 }}>
-        <button type="submit" style={primaryButtonStyle}>
-          {isEditMode ? "Save changes" : "Create listing"}
+        <button type="submit" disabled={isSaving} style={{ ...primaryButtonStyle, opacity: isSaving ? 0.7 : 1 }}>
+          {isSaving ? "Saving…" : isEditMode ? "Save changes" : "Create listing"}
         </button>
         <button type="button" onClick={onCancel} style={secondaryButtonStyle}>
           Cancel

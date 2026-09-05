@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { AdminNav, type AdminTab } from "@/components/AdminNav";
 import { Login } from "@/screens/Login";
@@ -6,19 +6,42 @@ import { Overview } from "@/screens/Overview";
 import { Listings } from "@/screens/Listings";
 import { Settings } from "@/screens/Settings";
 import { ListingForm } from "@/screens/ListingForm";
-import { MOCK_LISTINGS, type Listing } from "@/lib/mockData";
+import type { Listing } from "@/lib/mockData";
+import { fetchListings, togglePauseListing, deleteListing } from "@/lib/itemsApi";
 
 // Mirrors apps/miniapp/src/App.tsx's lightweight state-based Route type — no react-router in
 // either app's deps. Unauthenticated -> Login (screen 14). Authenticated -> AdminNav + tab content
 // (Overview/Listings/Settings, screens 16/17/18), with the listing form (screen 15) overlaying for
 // create/edit on top of whichever tab is active underneath.
+//
+// Listings now come from apps/backend/src/api/routes/adminItems.ts (GET /admin/items) instead of
+// MOCK_LISTINGS — this component owns fetching the list and refetches after any create/edit/
+// pause/delete rather than trying to patch local state to match the server's derived fields
+// (status collapsing, tickets_sold, etc.) by hand.
 type FormRoute = { open: false } | { open: true; listing: Listing | null };
 
 export function App() {
-  const { isAuthenticated, isRestoringSession } = useAuth();
+  const { isAuthenticated, isRestoringSession, token } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
-  const [listings, setListings] = useState<Listing[]>(MOCK_LISTINGS);
+  const [listings, setListings] = useState<Listing[]>([]);
+  const [isLoadingListings, setIsLoadingListings] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [formRoute, setFormRoute] = useState<FormRoute>({ open: false });
+
+  function loadListings(authToken: string) {
+    setIsLoadingListings(true);
+    setLoadError(null);
+    fetchListings(authToken)
+      .then(setListings)
+      .catch((err: Error) => setLoadError(err.message || "Couldn't load listings."))
+      .finally(() => setIsLoadingListings(false));
+  }
+
+  useEffect(() => {
+    if (!token) return; // still restoring the session — re-runs once it's ready
+    loadListings(token);
+  }, [token]);
 
   // Avoid flashing the login form while a stored session token is still being checked against
   // GET /admin/auth/me (apps/admin/src/lib/auth.tsx) on first load.
@@ -36,13 +59,27 @@ export function App() {
     );
   }
 
-  function handleTogglePause(id: string) {
-    setListings((prev) =>
-      prev.map((l) => {
-        if (l.id !== id || l.status === "ended") return l;
-        return { ...l, status: l.status === "active" ? "paused" : "active" };
-      }),
-    );
+  async function handleTogglePause(id: string) {
+    if (!token) return;
+    setActionError(null);
+    try {
+      const updated = await togglePauseListing(token, id);
+      setListings((prev) => prev.map((l) => (l.id === id ? updated : l)));
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Couldn't pause/resume listing.");
+    }
+  }
+
+  async function handleDeleteListing(id: string) {
+    if (!token) return;
+    if (!window.confirm("Delete this listing? This can't be undone.")) return;
+    setActionError(null);
+    try {
+      await deleteListing(token, id);
+      setListings((prev) => prev.filter((l) => l.id !== id));
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Couldn't delete listing.");
+    }
   }
 
   function handleEditListing(id: string) {
@@ -54,15 +91,19 @@ export function App() {
     setFormRoute({ open: true, listing: null });
   }
 
-  function handleSaveListing(saved: Listing) {
-    setListings((prev) => {
-      const exists = prev.some((l) => l.id === saved.id);
-      return exists ? prev.map((l) => (l.id === saved.id ? saved : l)) : [saved, ...prev];
-    });
+  function handleListingSaved() {
     setFormRoute({ open: false });
+    if (token) loadListings(token);
   }
 
   function renderTabContent() {
+    if (isLoadingListings) {
+      return <p style={{ fontSize: 13, color: "var(--text-secondary)" }}>Loading listings…</p>;
+    }
+    if (loadError) {
+      return <p style={{ fontSize: 13, color: "var(--danger)" }}>{loadError}</p>;
+    }
+
     switch (activeTab) {
       case "overview":
         return (
@@ -70,6 +111,7 @@ export function App() {
             listings={listings}
             onEditListing={handleEditListing}
             onTogglePause={handleTogglePause}
+            onDeleteListing={handleDeleteListing}
             onNewListing={handleNewListing}
           />
         );
@@ -79,6 +121,7 @@ export function App() {
             listings={listings}
             onEditListing={handleEditListing}
             onTogglePause={handleTogglePause}
+            onDeleteListing={handleDeleteListing}
             onNewListing={handleNewListing}
           />
         );
@@ -94,11 +137,16 @@ export function App() {
         {formRoute.open ? (
           <ListingForm
             listing={formRoute.listing}
-            onSave={handleSaveListing}
+            onSaved={handleListingSaved}
             onCancel={() => setFormRoute({ open: false })}
           />
         ) : (
-          renderTabContent()
+          <>
+            {actionError && (
+              <p style={{ fontSize: 13, color: "var(--danger)", margin: "0 0 12px" }}>{actionError}</p>
+            )}
+            {renderTabContent()}
+          </>
         )}
       </main>
     </div>
