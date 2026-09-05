@@ -178,6 +178,21 @@ jobs:
             exit 1
           fi
           sed -i "s/REPLACE_WITH_HYPERDRIVE_ID/${CLOUDFLARE_HYPERDRIVE_ID}/" wrangler.toml
+      - name: Verify ADMIN_JWT_SECRET is set
+        # Guards against deploying with the admin JWT secret missing entirely. This does NOT
+        # (and cannot, by design) check or touch the secret's VALUE -- only that a secret by
+        # this name exists as a Worker secret. It cannot catch a wrong-but-present value; the
+        # real protection against silent overwrites is that ADMIN_JWT_SECRET is deliberately
+        # never declared in wrangler.toml's [vars] (see the comment there for why that matters).
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if ! npx wrangler secret list | grep -q '"name": *"ADMIN_JWT_SECRET"'; then
+            echo "::error::ADMIN_JWT_SECRET is not set as a Worker secret. Run 'wrangler secret put ADMIN_JWT_SECRET' once (see README.md), then re-run this deploy. Aborting to avoid deploying with no admin JWT secret bound."
+            exit 1
+          fi
       - name: Deploy
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
