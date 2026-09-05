@@ -70,7 +70,7 @@ export interface DrawRow {
 export interface AdminRow {
   id: string;
   username: string;
-  email: string;
+  email: string | null;
   password_hash: string;
   password_salt: string;
   password_iterations: number;
