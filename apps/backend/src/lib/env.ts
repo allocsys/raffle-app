@@ -6,9 +6,13 @@ export interface Env {
 
   // vars (wrangler.toml [vars])
   MINIAPP_ORIGIN: string;
+  ADMIN_ORIGIN: string;
 
   // secrets (`wrangler secret put <NAME>`, never committed)
   BOT_TOKEN: string;
+  // Signs/verifies admin session JWTs (apps/backend/src/lib/auth/adminJwt.ts). Set via
+  // `wrangler secret put ADMIN_JWT_SECRET` -- see apps/backend/wrangler.toml comment.
+  ADMIN_JWT_SECRET: string;
 }
 
 // Messages this worker enqueues onto DRAW_QUEUE and consumes itself (plan.md Tech Stack —
