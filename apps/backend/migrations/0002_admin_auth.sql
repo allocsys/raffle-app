@@ -5,7 +5,9 @@
 -- inputs); both are unique here so that lookup ("where lower(username) = ... or lower(email)
 -- = ...") is always unambiguous.
 --
--- Run by hand for now, same as 0001_init.sql -- no migration runner wired up yet.
+-- Applied automatically by CI (.github/workflows/deploy.yml's `migrate` job) whenever this
+-- file changes on push to main, or by hand via `npm run migrate` (apps/backend/scripts/migrate.mjs).
+-- Both track applied files in a `schema_migrations` table, so re-running is always safe.
 
 create table admins (
   id                    uuid primary key default gen_random_uuid(),
