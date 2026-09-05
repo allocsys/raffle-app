@@ -37,7 +37,10 @@ adminAuthRoute.get("/status", async (c) => {
 adminAuthRoute.post("/setup", async (c) => {
   const body = await c.req.json().catch(() => null);
   const username = typeof body?.username === "string" ? body.username.trim() : "";
-  const email = typeof body?.email === "string" ? normalize(body.email) : "";
+  // Email is optional -- an empty/omitted value is stored as NULL (migrations/0003), not an
+  // empty string, so the `unique` constraint on the column never sees two "same" empty emails.
+  const emailInput = typeof body?.email === "string" ? normalize(body.email) : "";
+  const email: string | null = emailInput === "" ? null : emailInput;
   const password = typeof body?.password === "string" ? body.password : "";
 
   if (!USERNAME_RE.test(username)) {
@@ -46,7 +49,7 @@ adminAuthRoute.post("/setup", async (c) => {
       400,
     );
   }
-  if (!EMAIL_RE.test(email)) {
+  if (email !== null && !EMAIL_RE.test(email)) {
     return c.json({ error: "invalid_email", message: "Enter a valid email address." }, 400);
   }
   if (password.length < MIN_PASSWORD_LENGTH) {
