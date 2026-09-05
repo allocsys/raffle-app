@@ -8,7 +8,13 @@ export const drawRoute = new Hono<{ Bindings: Env }>();
 
 drawRoute.get("/:itemId/draw", requireAuth("read"), async (c) => {
   const sql = createDbClient(c.env);
-  const [draw] = await sql<DrawRow[]>`select * from draws where item_id = ${c.req.param("itemId")}`;
+  // NOTE: Hyperdrive caches read-only SELECT queries by default and does not invalidate on writes.
+  // Referencing `now()` in the query comment forces Hyperdrive to treat this query as uncacheable.
+  // Do not remove as dead code.
+  const [draw] = await sql<DrawRow[]>`
+    select * from draws where item_id = ${c.req.param("itemId")}
+    -- cache-bust: now()
+  `;
   if (!draw) return c.json({ error: "not_found" }, 404);
 
   return c.json({
