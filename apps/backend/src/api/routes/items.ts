@@ -18,7 +18,11 @@ itemsRoute.get("/", requireAuth("read"), async (c) => {
   return c.json({ items: items.map(toItemResponse) });
 });
 
-// ItemDetail screen.
+// ItemDetail screen. Deliberately does NOT filter out paused items the way the feed does --
+// someone who already has this item watchlisted/bookmarked should still be able to open it and
+// see why it's unavailable, rather than getting a bare 404 that reads as "deleted". See
+// toItemResponse's isPaused/status fields: the frontend is expected to render a paused state
+// from those rather than a live-looking page that only fails once checkout is attempted.
 itemsRoute.get("/:id", requireAuth("read"), async (c) => {
   const sql = createDbClient(c.env);
   // NOTE: Hyperdrive caches read-only SELECT queries by default and does not invalidate on writes.
@@ -35,6 +39,9 @@ itemsRoute.get("/:id", requireAuth("read"), async (c) => {
 function toItemResponse(row: ItemRow) {
   // Mirrors apps/miniapp/src/components/ItemCard.tsx's `Item` shape — the frontend contract to
   // keep in sync with by hand until there's a shared package between apps/miniapp and apps/backend.
+  // isPaused/status are additive beyond that existing shape (ItemDetail-only concern -- see the
+  // route comment above); harmless on feed responses since those rows are always
+  // is_paused=false/status='open' by the feed's own WHERE clause.
   return {
     id: row.id,
     title: row.title,
@@ -44,5 +51,7 @@ function toItemResponse(row: ItemRow) {
     ticketsSold: row.tickets_sold,
     ticketsTotal: row.ticket_count,
     endsAt: row.ends_at.getTime(),
+    isPaused: row.is_paused,
+    status: row.status,
   };
 }
