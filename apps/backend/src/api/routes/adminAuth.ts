@@ -67,7 +67,7 @@ adminAuthRoute.post("/setup", async (c) => {
 
   const { hash, salt, iterations } = await hashPassword(password);
 
-  let admin: AdminRow;
+  let admin: AdminRow | undefined;
   try {
     [admin] = await sql<AdminRow[]>`
       insert into admins (username, email, password_hash, password_salt, password_iterations)
@@ -78,6 +78,12 @@ adminAuthRoute.post("/setup", async (c) => {
     // Unique-constraint hit (username or email taken) or a genuine race with another setup
     // call — since this endpoint only ever makes sense pre-first-admin, treat any insert
     // failure here the same way rather than trying to distinguish the cause.
+    return c.json({ error: "admin_already_exists" }, 409);
+  }
+
+  // `returning *` on a successful single-row insert always yields exactly one row; this only
+  // guards the type-checker's inability to know that, not a real expected runtime path.
+  if (!admin) {
     return c.json({ error: "admin_already_exists" }, 409);
   }
 
