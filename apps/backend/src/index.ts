@@ -9,6 +9,7 @@ import { walletRoute } from "@/api/routes/wallet";
 import { referralRoute } from "@/api/routes/referral";
 import { drawRoute } from "@/api/routes/draw";
 import { adminAuthRoute } from "@/api/routes/adminAuth";
+import { adminSettingsRoute } from "@/api/routes/adminSettings";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -19,6 +20,7 @@ app.use("/api/*", miniappCors());
 // src/api/middleware/cors.ts for why that separation matters, not just naming taste.
 app.use("/admin/*", adminCors());
 app.route("/admin/auth", adminAuthRoute);
+app.route("/admin/settings", adminSettingsRoute);
 
 app.get("/healthz", (c) => c.text("ok"));
 
