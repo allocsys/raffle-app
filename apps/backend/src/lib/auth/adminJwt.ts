@@ -23,7 +23,7 @@ function assertRealSecret(secret: string): void {
 export interface AdminJwtPayload {
   sub: string; // admins.id
   username: string;
-  email: string;
+  email: string | null;
   iat: number;
   exp: number;
   // hono/jwt's JWTPayload requires a string index signature (it allows arbitrary extra claims).
@@ -33,7 +33,7 @@ export interface AdminJwtPayload {
 }
 
 export async function issueAdminToken(
-  admin: { id: string; username: string; email: string },
+  admin: { id: string; username: string; email: string | null },
   secret: string,
 ): Promise<string> {
   assertRealSecret(secret);
