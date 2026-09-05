@@ -9,8 +9,11 @@ export const itemsRoute = new Hono<{ Bindings: Env }>();
 // Feed screen: open items, soonest-ending first so the urgency-driving countdown is meaningful.
 itemsRoute.get("/", requireAuth("read"), async (c) => {
   const sql = createDbClient(c.env);
+  // is_paused (migrations/0005_items_is_paused.sql) is a separate admin-override axis from
+  // `status` -- a paused item is still status='open' (sales aren't otherwise resolved), so this
+  // must be excluded explicitly or paused items would keep appearing (and being buyable) in the feed.
   const items = await sql<ItemRow[]>`
-    select * from items where status = 'open' order by ends_at asc limit 50
+    select * from items where status = 'open' and is_paused = false order by ends_at asc limit 50
   `;
   return c.json({ items: items.map(toItemResponse) });
 });
