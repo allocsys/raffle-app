@@ -30,9 +30,8 @@ command = "npm run build"
 # Origin allowed to call this API cross-origin -- see src/api/middleware/cors.ts.
 MINIAPP_ORIGIN = "https://miniapp.othermadone.workers.dev"
 
-# Admin Worker's real URL. Not yet read by any CORS middleware, since admin-facing
-# backend routes don't exist yet (see plan.md Backend Status / next-session priority #2).
-# Wire this into cors.ts once those routes are built.
+# Admin Worker's real URL. Read by adminCors() (src/api/middleware/cors.ts) to guard the
+# /admin/* routes mounted in src/index.ts, separate from MINIAPP_ORIGIN/miniappCors() above.
 ADMIN_ORIGIN = "https://admin.othermadone.workers.dev"
 
 # EDIT ME: Hyperdrive binding: pools + caches queries against the managed Postgres instance
