@@ -74,7 +74,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - name: Inject Hyperdrive ID
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           CLOUDFLARE_HYPERDRIVE_ID: ${{ secrets.CLOUDFLARE_HYPERDRIVE_ID }}
         run: |
@@ -84,7 +84,7 @@ jobs:
           fi
           sed -i "s/REPLACE_WITH_HYPERDRIVE_ID/${CLOUDFLARE_HYPERDRIVE_ID}/" wrangler.toml
       - name: Deploy
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
