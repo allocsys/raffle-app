@@ -14,16 +14,25 @@ walletRoute.get("/", requireAuth("read"), async (c) => {
 
   // `coalesce(sum(...), 0)` with no `group by`/`where` narrowing to zero rows always returns
   // exactly one row — `noUncheckedIndexedAccess` doesn't know that, hence the `?? "0"` fallback.
+  // NOTE: Hyperdrive caches read-only SELECT queries by default and does not invalidate on writes,
+  // risking stale data. `now()` below is a comment that forces Hyperdrive to treat this query
+  // as uncacheable. Do not remove as dead code.
   const [balanceRow] = await sql<{ balance: string }[]>`
     select coalesce(sum(amount_usd), 0) as balance
     from wallet_transactions where user_id = ${telegramUser.id}
+    -- cache-bust: now()
   `;
   const balance = balanceRow?.balance ?? "0";
+  
+  // NOTE: Hyperdrive caches read-only SELECT queries by default and does not invalidate on writes.
+  // `now()` below is a comment that forces Hyperdrive to treat this query as uncacheable.
+  // Do not remove as dead code.
   const transactions = await sql<WalletTransactionRow[]>`
     select * from wallet_transactions
     where user_id = ${telegramUser.id}
     order by created_at desc
     limit 50
+    -- cache-bust: now()
   `;
 
   return c.json({
