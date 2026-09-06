@@ -7,18 +7,24 @@ import { useState, useEffect, type CSSProperties } from "react";
 import { ItemImage, type Item } from "@/components/ItemCard";
 import { useLanguage, Num, OddsText, Countdown } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
-import type { OutcomeVariant } from "@/screens/Outcome";
 import type { ShareCardVariant } from "@/screens/ShareCard";
 
 interface ItemDetailProps {
   itemId: string;
   onBack?: () => void;
-  onPreviewOutcome?: (variant: OutcomeVariant) => void;
   onPreviewShare?: (variant: ShareCardVariant) => void;
-  onPreviewDraw?: (itemId: string) => void;
+  // Real fetch, not a hardcoded-prop preview (see Draw.tsx's own "real fetch" precedent). Used
+  // for item.status === 'completed' | 'rerolled' -- Draw.tsx itself handles the internal redirect
+  // to Outcome for 'rerolled' (see Draw.tsx's onRerolled), so this callback doesn't need to know
+  // which of the two it'll end up showing.
+  onViewDraw?: (itemId: string) => void;
+  // Real fetch. Used only for item.status === 'refunded' -- a refunded item never gets a `draws`
+  // row (see outcome.ts's route comment), so it can't go through onViewDraw at all; it has to
+  // land on Outcome directly.
+  onViewOutcome?: (itemId: string) => void;
 }
 
-export function ItemDetail({ itemId, onBack, onPreviewOutcome, onPreviewShare, onPreviewDraw }: ItemDetailProps) {
+export function ItemDetail({ itemId, onBack, onPreviewShare, onViewDraw, onViewOutcome }: ItemDetailProps) {
   const { strings, dir } = useLanguage();
   const [qty, setQty] = useState(1);
   const [item, setItem] = useState<Item | null>(null);
@@ -258,27 +264,29 @@ export function ItemDetail({ itemId, onBack, onPreviewOutcome, onPreviewShare, o
         {item.watchlisted ? strings.itemDetail.removeFromWatchlist : strings.itemDetail.addToWatchlist}
       </button>
 
-      {(onPreviewOutcome || onPreviewShare || onPreviewDraw) && (
+      {(item.status === "completed" || item.status === "rerolled" || item.status === "sold_out" || item.status === "drawing") && onViewDraw && (
+        // Real fetch (GET /api/items/:itemId/draw). Covers completed (reveal), and sold_out/drawing
+        // (draw claimed but not yet executed by the queue consumer -- shows the honest "pending"
+        // state rather than nothing). 'rerolled' also goes through here: Draw.tsx redirects
+        // internally to Outcome for that status (see Draw.tsx's onRerolled), so this button doesn't
+        // need to pick between the two screens itself.
+        <button onClick={() => onViewDraw(itemId)} style={secondaryActionBtn}>
+          {strings.itemDetail.viewResult}
+        </button>
+      )}
+      {item.status === "refunded" && onViewOutcome && (
+        // Real fetch (GET /api/items/:itemId/outcome). A refunded item never gets a `draws` row
+        // (see outcome.ts's route comment), so it can't go through onViewDraw/Draw.tsx at all --
+        // Outcome is the only screen that can render this outcome.
+        <button onClick={() => onViewOutcome(itemId)} style={secondaryActionBtn}>
+          {strings.itemDetail.viewResult}
+        </button>
+      )}
+      {onPreviewShare && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, borderTop: "1px dashed var(--hairline)", paddingTop: 12 }}>
           <span style={{ width: "100%", fontSize: 11, color: "var(--text-3)" }}>Dev preview (no real trigger yet):</span>
-          {onPreviewOutcome && (
-            <>
-              <DevPreviewButton label="Refund outcome" onClick={() => onPreviewOutcome("refund")} />
-              <DevPreviewButton label="Reroll outcome" onClick={() => onPreviewOutcome("reroll")} />
-            </>
-          )}
-          {onPreviewShare && (
-            <>
-              <DevPreviewButton label="Share (purchase)" onClick={() => onPreviewShare("purchase")} />
-              <DevPreviewButton label="Share (win)" onClick={() => onPreviewShare("win")} />
-            </>
-          )}
-          {onPreviewDraw && (
-            // Real fetch (GET /api/items/:itemId/draw) -- unlike the outcome/share buttons above,
-            // this hits a real endpoint. It'll show "not drawn yet" for any item whose draw hasn't
-            // resolved, which is the honest state for most items, not a placeholder.
-            <DevPreviewButton label="Draw result" onClick={() => onPreviewDraw(itemId)} />
-          )}
+          <DevPreviewButton label="Share (purchase)" onClick={() => onPreviewShare("purchase")} />
+          <DevPreviewButton label="Share (win)" onClick={() => onPreviewShare("win")} />
         </div>
       )}
     </div>
@@ -303,6 +311,18 @@ function DevPreviewButton({ label, onClick }: { label: string; onClick: () => vo
     </button>
   );
 }
+
+const secondaryActionBtn: CSSProperties = {
+  width: "100%",
+  background: "var(--surface-1)",
+  color: "var(--text-1)",
+  border: "1px solid var(--hairline)",
+  borderRadius: "var(--radius-sm)",
+  padding: "14px 0",
+  fontSize: 15,
+  fontWeight: 600,
+  cursor: "pointer",
+};
 
 const stepperBtn: CSSProperties = {
   width: 36,

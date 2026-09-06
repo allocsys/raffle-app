@@ -10,7 +10,7 @@ import { Referral } from "@/screens/Referral";
 import { Kyc } from "@/screens/Kyc";
 import { TopUpDetail, type TopUpMethodId } from "@/screens/TopUpDetail";
 import { FirstChargeBonus } from "@/screens/FirstChargeBonus";
-import { Outcome, type OutcomeVariant } from "@/screens/Outcome";
+import { Outcome } from "@/screens/Outcome";
 import { ShareCard, type ShareCardVariant } from "@/screens/ShareCard";
 import { type Item } from "@/components/ItemCard";
 import { apiFetch } from "@/lib/api";
@@ -19,10 +19,13 @@ import { apiFetch } from "@/lib/api";
 // that sit outside the tab bar. Profile renders Settings (screen 20), which links out to Referral
 // (5) and KYC (10); Wallet links out to TopUpDetail (9), whose IRR flow's CTA stands in for "came
 // back from the gateway having completed a first payment" and triggers the FirstChargeBonus modal
-// (11) as a scaffold trigger. Outcome (12) and ShareCard (13) have no natural trigger yet (no
-// backend draw-resolution/purchase events to hang off of), so — same as Draw (screen 3), which was
-// already unreachable from the UI before this batch — they're reachable via dev-only preview
-// buttons on ItemDetail, clearly marked, until a real event exists to replace them.
+// (11) as a scaffold trigger. Draw (3) and Outcome (12) are both real, itemId-driven fetches now
+// (GET /:itemId/draw and GET /:itemId/outcome respectively) -- ItemDetail's real "View result"
+// button routes to one or the other based on the item's own status (see ItemDetail.tsx), and
+// Draw redirects internally to Outcome for a 'rerolled' item (see Draw.tsx's onRerolled) since
+// Outcome is the canonical screen for that status. ShareCard (13) still has no natural trigger
+// yet (no backend purchase/win event to hang off of), so it's the only one still reachable via a
+// dev-only preview button on ItemDetail.
 type Route =
   | { screen: "tabs" }
   | { screen: "itemDetail"; itemId: string }
@@ -30,7 +33,7 @@ type Route =
   | { screen: "referral" }
   | { screen: "kyc" }
   | { screen: "topup"; methodId: TopUpMethodId }
-  | { screen: "outcome"; variant: OutcomeVariant }
+  | { screen: "outcome"; itemId: string }
   | { screen: "share"; variant: ShareCardVariant };
 
 type FetchedItem = Omit<Item, "watchlisted">;
@@ -158,13 +161,17 @@ export function App() {
           <ItemDetail
             itemId={route.itemId}
             onBack={() => setRoute({ screen: "tabs" })}
-            onPreviewOutcome={(variant) => setRoute({ screen: "outcome", variant })}
             onPreviewShare={(variant) => setRoute({ screen: "share", variant })}
-            onPreviewDraw={(itemId) => setRoute({ screen: "draw", itemId })}
+            onViewDraw={(itemId) => setRoute({ screen: "draw", itemId })}
+            onViewOutcome={(itemId) => setRoute({ screen: "outcome", itemId })}
           />
         )}
         {route.screen === "draw" && (
-          <Draw itemId={route.itemId} onBack={() => setRoute({ screen: "tabs" })} />
+          <Draw
+            itemId={route.itemId}
+            onBack={() => setRoute({ screen: "tabs" })}
+            onRerolled={(itemId) => setRoute({ screen: "outcome", itemId })}
+          />
         )}
         {route.screen === "referral" && <Referral onBack={() => setRoute({ screen: "tabs" })} />}
         {route.screen === "kyc" && <Kyc onBack={() => setRoute({ screen: "tabs" })} />}
@@ -180,16 +187,7 @@ export function App() {
           />
         )}
         {route.screen === "outcome" && (
-          <Outcome
-            variant={route.variant}
-            yourTickets={5}
-            refundUsd={5}
-            ticketsSold={410}
-            ticketsNeeded={740}
-            originalOddsDenominator={850}
-            newOddsDenominator={410}
-            onBack={() => setRoute({ screen: "tabs" })}
-          />
+          <Outcome itemId={route.itemId} onBack={() => setRoute({ screen: "tabs" })} />
         )}
         {route.screen === "share" && (
           <ShareCard

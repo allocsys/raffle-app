@@ -8,6 +8,7 @@ import { ticketsRoute } from "@/api/routes/tickets";
 import { walletRoute } from "@/api/routes/wallet";
 import { referralRoute } from "@/api/routes/referral";
 import { drawRoute } from "@/api/routes/draw";
+import { outcomeRoute } from "@/api/routes/outcome";
 import { adminAuthRoute } from "@/api/routes/adminAuth";
 import { adminSettingsRoute } from "@/api/routes/adminSettings";
 import { adminItemsRoute } from "@/api/routes/adminItems";
@@ -29,6 +30,7 @@ app.get("/healthz", (c) => c.text("ok"));
 app.route("/api/items", itemsRoute);
 app.route("/api/items", ticketsRoute); // POST /api/items/:itemId/tickets
 app.route("/api/items", drawRoute); // GET  /api/items/:itemId/draw
+app.route("/api/items", outcomeRoute); // GET  /api/items/:itemId/outcome
 app.route("/api/wallet", walletRoute);
 app.route("/api/referral", referralRoute);
 

@@ -70,6 +70,7 @@ export interface Strings {
     loadError: string;
     paused: string;
     temporarilyPaused: string;
+    viewResult: string;
   };
   draw: {
     wonSuffix: string;
@@ -181,6 +182,9 @@ export interface Strings {
     originalOddsLabel: string;
     newOddsLabel: string;
     backToFeed: string;
+    loading: string;
+    notFound: string;
+    loadError: string;
   };
   share: {
     purchaseCaption: string;
@@ -246,6 +250,7 @@ const en: Strings = {
     loadError: "Something went wrong loading this item.",
     paused: "Paused",
     temporarilyPaused: "Temporarily paused",
+    viewResult: "View result",
   },
   draw: {
     wonSuffix: "won",
@@ -357,6 +362,9 @@ const en: Strings = {
     originalOddsLabel: "Original odds",
     newOddsLabel: "New odds",
     backToFeed: "Back to feed",
+    loading: "Loading outcome...",
+    notFound: "There's no outcome to show for this item yet.",
+    loadError: "Couldn't load this outcome. Try again shortly.",
   },
   share: {
     purchaseCaption: "I just entered to win",
@@ -427,6 +435,7 @@ const fa: Strings = {
     loadError: "بارگذاری این آیتم با خطا مواجه شد.",
     paused: "متوقف شده",
     temporarilyPaused: "موقتاً متوقف شده",
+    viewResult: "مشاهده نتیجه",
   },
   draw: {
     wonSuffix: "برنده شد",
@@ -538,6 +547,9 @@ const fa: Strings = {
     originalOddsLabel: "شانس اولیه",
     newOddsLabel: "شانس جدید",
     backToFeed: "بازگشت به فید",
+    loading: "در حال بارگذاری نتیجه...",
+    notFound: "هنوز نتیجه‌ای برای این آیتم وجود ندارد.",
+    loadError: "بارگذاری این نتیجه با خطا مواجه شد. کمی بعد دوباره امتحان کنید.",
   },
   share: {
     purchaseCaption: "من الان شرکت کردم تا برنده شوم",
