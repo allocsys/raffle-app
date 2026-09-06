@@ -334,7 +334,7 @@ export function TopUpDetail({ methodId, onBack, onComplete }: TopUpDetailProps) 
               {strings.topup.waitingGatewayConfirmation}
             </div>
           </div>
-        ) : status !== "creating" ? (
+        ) : status === "idle" ? (
           <>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               <span style={{ fontSize: 12, color: "var(--text-2)" }}>{strings.topup.amountLabel}</span>
