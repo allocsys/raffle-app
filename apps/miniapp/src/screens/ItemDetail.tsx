@@ -51,7 +51,11 @@ export function ItemDetail({ itemId, onBack, onPreviewOutcome, onPreviewShare }:
           priceUsd,
           priceToman,
           oddsDenominator: raw.oddsDenominator ?? raw.ticketsTotal ?? 100,
-          timeLeftLabel: "Ends soon",
+          // Not rendered on this screen -- ItemDetail shows the live Countdown component instead.
+          // Left blank rather than a hardcoded/misleading label; composing a real one safely would
+          // need a shared non-mixed-language formatter (see i18n.tsx's anti-pattern note on baking
+          // translated words together with numbers in one string).
+          timeLeftLabel: "",
           endsAt,
           ticketsSold: raw.ticketsSold ?? 0,
           ticketsTotal: raw.ticketsTotal ?? 100,
@@ -64,9 +68,9 @@ export function ItemDetail({ itemId, onBack, onPreviewOutcome, onPreviewShare }:
         setMsRemaining(Math.max(0, endsAt - Date.now()));
         setLoading(false);
       })
-      .catch((err) => {
+      .catch(() => {
         if (!mounted) return;
-        setError(err.message || "Failed to load item");
+        setError(strings.itemDetail.loadError);
         setLoading(false);
       });
 
@@ -93,7 +97,7 @@ export function ItemDetail({ itemId, onBack, onPreviewOutcome, onPreviewShare }:
           {dir === "rtl" ? "→" : "←"} {strings.itemDetail.back}
         </button>
         <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: 200, color: "var(--text-2)" }}>
-          {strings.common?.loading ?? "Loading..."}
+          {strings.itemDetail.loading}
         </div>
       </div>
     );
@@ -109,7 +113,7 @@ export function ItemDetail({ itemId, onBack, onPreviewOutcome, onPreviewShare }:
           {dir === "rtl" ? "→" : "←"} {strings.itemDetail.back}
         </button>
         <div style={{ display: "flex", flexDirection: "column", gap: 12, background: "var(--card)", border: "1px solid var(--hairline)", borderRadius: "var(--radius-card)", padding: 24, textAlign: "center" }}>
-          <span style={{ fontSize: 15, fontWeight: 600, color: "var(--text-1)" }}>{error || "Item not found"}</span>
+          <span style={{ fontSize: 15, fontWeight: 600, color: "var(--text-1)" }}>{error || strings.itemDetail.notFound}</span>
           <button
             onClick={onBack}
             style={{
@@ -165,7 +169,7 @@ export function ItemDetail({ itemId, onBack, onPreviewOutcome, onPreviewShare }:
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, color: "var(--text-2)" }}>
           <span><OddsText n={item.oddsDenominator} /></span>
           {isPaused ? (
-            <span style={{ color: "var(--text-2)", fontWeight: 600 }}>Paused</span>
+            <span style={{ color: "var(--text-2)", fontWeight: 600 }}>{strings.itemDetail.paused}</span>
           ) : (
             <span style={{ color: "var(--coral)", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
               <Countdown msRemaining={msRemaining} common={strings.common} style="words" />
@@ -226,7 +230,7 @@ export function ItemDetail({ itemId, onBack, onPreviewOutcome, onPreviewShare }:
             textAlign: "center",
           }}
         >
-          Temporarily Paused
+          {strings.itemDetail.temporarilyPaused}
         </div>
       ) : (
         <button
