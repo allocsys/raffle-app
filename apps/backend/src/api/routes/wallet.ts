@@ -3,7 +3,7 @@ import type { Env } from "@/lib/env";
 import { createDbClient } from "@/lib/db/client";
 import type { WalletTransactionRow, WalletTopupRequestRow } from "@/lib/db/types";
 import { requireAuth } from "@/api/middleware/auth";
-import { getProvider, FIRST_CHARGE_BONUS_PCT } from "@/lib/payments/providers";
+import { getProvider } from "@/lib/payments/providers";
 
 export const walletRoute = new Hono<{ Bindings: Env }>();
 
