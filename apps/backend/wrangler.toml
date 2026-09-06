@@ -66,5 +66,14 @@ queue = "raffle-app-draw-queue"
 max_batch_size = 10
 max_retries = 3
 
+# Fires the `scheduled` handler in src/index.ts, which calls checkDeadlines() (src/queues/
+# consumer.ts) to find items whose deadline passed without a full sell-out and enqueue them for
+# reroll/refund resolution. Without this trigger, that decision never runs -- see consumer.ts's
+# checkDeadlines comment for the history here. Every 5 minutes: frequent enough that an item's
+# outcome resolves promptly after its deadline, cheap enough (one indexed UPDATE per tick) not to
+# need a longer interval.
+[triggers]
+crons = ["*/5 * * * *"]
+
 # [env.production]
 # routes = [{ pattern = "api.example.com", custom_domain = true }]
