@@ -206,10 +206,11 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
   `oddsConnector` removed from the dictionary entirely as now-unused.
   **Persian translation QA:** an AI-assisted linguistic review of the full `fa` dictionary (~150
   strings) found no grammar errors, no machine-translation artifacts, and consistent terminology and
-  register across all screens. Two subjective/stylistic notes were flagged (not fixed, since they're
-  not errors): `referral.tierHelperPrefix` reads slightly more like a noun phrase than an imperative
-  CTA, and `itemDetail.itemValue` uses the loanword "آیتم" where other strings lean more native. A
-  human native-speaker sign-off is still recommended before launch as a final check.
+  register across all screens. One subjective/stylistic note was flagged (not fixed, since it's not
+  an error): `itemDetail.itemValue` uses the loanword "آیتم" where other strings lean more native.
+  (A previously-flagged note about `referral.tierHelperPrefix` no longer applies — that key and the
+  fabricated tier-target UI it belonged to were removed; see Mini App Frontend Status.) A human
+  native-speaker sign-off is still recommended before launch as a final check.
 
 ## Tech Stack (decided)
 - **Language/runtime:** Node.js + TypeScript end-to-end — bot, Mini App backend, and Mini App
@@ -296,26 +297,51 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
   end-to-end smoke test of admin setup → login → session persistence is still outstanding.
 
 ## Mini App Frontend Status
-- **`apps/miniapp` is entirely mock-data, not backend-wired, discovered this session while
-  scoping the ItemDetail pause-state work.** Every screen (Feed, ItemDetail, Watchlist, Wallet,
-  etc.) renders from local `MOCK`/hardcoded constants; there is no fetch to any `/api/*` route
-  anywhere in `apps/miniapp`, and no equivalent of `apps/admin/src/lib/api.ts` exists for the Mini
-  App yet. This is a bigger gap than it looks from the Backend Status section alone — the backend
-  routes (`items.ts`, `tickets.ts`, `wallet.ts`, `referral.ts`, `draw.ts`) are real, but nothing in
-  the frontend calls them.
-- Consequently, the Mini App also doesn't yet send the `Authorization: tma <initData>` header the
-  backend's `requireAuth` middleware expects (see Tech Stack's `initData` validation entry) — that
-  auth wiring has to be built alongside the first real fetch, not assumed to already exist.
-- **Next session: full real-API wire-up**, starting with ItemDetail. Plan: build a thin
-  miniapp-side fetch wrapper (mirroring `apps/admin/src/lib/api.ts`'s pattern) that attaches the
-  Telegram `initData` auth header, replace ItemDetail's `MOCK` object with a real
-  `GET /api/items/:id` call, and update the `Item` type (`apps/miniapp/src/components/ItemCard.tsx`)
-  plus `ItemDetail.tsx` to read the `isPaused`/`status` fields `items.ts` already returns and render
-  a "paused, check back later" state (buy button disabled/hidden, countdown replaced or annotated)
-  instead of a normal live purchasable page. Purchases are already safely blocked server-side
-  (`tickets.ts` rejects paused items with `item_paused`), so this is a UX-only fix layered on top of
-  a real infrastructure gap, not a security fix. Other miniapp screens (Feed, Watchlist, etc.)
-  remain mock-data after this and are out of scope for that session unless it's explicitly widened.
+- **Real-API wire-up is in progress, no longer starting from scratch.** `apps/miniapp/src/lib/api.ts`
+  is a thin fetch wrapper (mirrors `apps/admin/src/lib/api.ts`'s pattern) that attaches the Telegram
+  `initData` auth header (`Authorization: tma <initData>`, per the Tech Stack `initData` validation
+  entry) on every call. Real backend calls now exist for six of the twelve miniapp screens (see
+  design.md's screen list); the rest are either correctly still mock (no backend route exists yet)
+  or not yet started. Landed across PR #13 (merged) and PR #14 (open):
+  - **ItemDetail** — `GET /api/items/:id`, including `isPaused`/`status` for the paused-state UI.
+  - **Feed / Watchlist** — share one `GET /api/items` fetch lifted to `App.tsx`, with a
+    client-side `watchlistedIds` Set so toggling a heart in one screen reflects in the other. The
+    Feed's Winner Wall is still 100% mock (`MOCK_WINNERS`) — there is no cross-item winners-list
+    backend route (only a per-item `GET /:itemId/draw`), so this stays mock until one exists.
+  - **Wallet** — `GET /api/wallet` (`balanceUsd`, `transactions[]`). Ticket-purchase transaction
+    rows show a generic "Ticket purchase" label with no item name/quantity, since the ledger only
+    stores a bare `reference_id` (the item's id), not a title or ticket count snapshot.
+  - **Referral** — `GET /api/referral`, extended this round to also return a real `referredUsers`
+    list (joined `users`+`referrals`, with `hasActivity` derived from real topup transactions).
+    An earlier version of this screen had a fabricated "invite N more friends for the next tier"
+    progress bar against a hardcoded target — removed, since no tier system exists anywhere in the
+    schema; replaced with a real active-vs-joined-only split of actual referred users.
+  - **Draw** — `GET /api/items/:itemId/draw`, extended this round to join `items`/`users` so the
+    screen can render which item and who won, not just draw-internal fields. Only shows the
+    designed win-reveal UI for `status: "completed"`; `pending`/`rerolled` show a plain status
+    message rather than a fabricated reveal, since no UI was designed for those states. This
+    screen had no navigation trigger anywhere in the app before this round — fixed via a
+    "Draw result" dev-preview button on ItemDetail (hits the real endpoint, unlike the
+    Outcome/Share preview buttons below).
+  - There is still no backend watchlist table/endpoint at all — watchlisting across the whole
+    miniapp is client-side/session-only and resets on reload, independent of which screens are
+    wired above.
+- **Not yet wired, real backend support exists:**
+  - **Outcome** — currently takes fully hardcoded dev-preview props from `App.tsx` (ticket counts,
+    odds, refund amount — none of it real). Its `reroll` variant conceptually overlaps with Draw's
+    `rerolled` status; these are two separate, unreconciled UI surfaces for the same underlying
+    event right now. Needs a deliberate decision on how they relate before wiring, not an
+    accidental one made mid-implementation.
+- **Confirmed correctly still mock — no backend route exists for these yet:**
+  - **TopUpDetail** — no crypto/Stars/IRR top-up endpoints (see Backend Status: stubbed).
+  - **Kyc** — no `kyc` route in the backend at all (see Compliance section: not yet built).
+  - **ShareCard** — no image-generation backend.
+  - **FirstChargeBonus** — no dedicated endpoint; triggered client-side off TopUpDetail's (mocked)
+    completion, so it can't be wired for real until top-up is.
+  - **Settings/Profile (miniapp)** — not really a wiring gap: profile fields come directly from
+    Telegram `initData` per the Identity section above, no backend fetch needed.
+  Before wiring any of these, confirm a real backend route actually exists first — don't assume
+  one is needed or that mock data alone is the problem.
 
 ## Open Questions / Next Steps
 - [x] Bot framework/hosting choice — Node.js + TypeScript + grammY, deployed on Cloudflare Workers
