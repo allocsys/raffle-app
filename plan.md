@@ -292,9 +292,13 @@ no backend route exists for them yet.
 
 **Still dev-preview only (no backend event to trigger it):** ShareCard.
 
-**Backend now exists, frontend deliberately not yet wired (PR#22 follow-up):** TopUpDetail,
-FirstChargeBonus — `POST /api/wallet/topup` and `GET /api/wallet/topup/:id` now back these
-screens, but wiring the miniapp UI to them was intentionally left as a separate pass.
+**Wired to real data:** TopUpDetail — calls `POST /api/wallet/topup` (crypto request created on
+mount/asset-tab-change, IRR request created on the gateway CTA) and polls `GET
+/api/wallet/topup/:id` until status leaves `pending`, with failed/expired error states and a
+retry action. FirstChargeBonus now receives real `amountUsd`/`bonusAmountUsd` from a confirmed
+top-up's `onComplete` result instead of a hardcoded/local-state trigger. Since
+`checkConfirmation` is still a stub per-provider (see Backend Status), these requests will
+typically sit in `pending` in practice until real confirmation checking ships.
 
 **Confirmed correctly still mock (no backend route exists):** Kyc, Settings/Profile (not a gap —
 sourced directly from Telegram `initData`, no fetch needed). Before wiring any remaining mock
@@ -311,6 +315,9 @@ screen, confirm a real backend route actually exists first.
 - [x] Admin panel listing CRUD + platform settings — real, backend-wired (Backend Status)
 - [x] Localization — done for its decided scope (Localization section). Human native-speaker
       sign-off still recommended before launch.
+- [x] Wire TopUpDetail/FirstChargeBonus miniapp screens to the wallet top-up backend endpoints —
+      done; real confirmation checking per provider is still a separate open item (see Backend
+      Status).
 - [ ] Legal review of raffle/lottery regulations per launch market, and Telegram platform policy fit
 - [ ] Draw randomness: verifiable/provably-fair mechanism (commit-reveal, on-chain VRF, or
       trusted third-party RNG)
@@ -318,7 +325,5 @@ screen, confirm a real backend route actually exists first.
 - [ ] Referral abuse prevention (fraud detection for bot-farm referrals)
 - [ ] Admin panel remaining implementation: guardrail thresholds/copy for risky margin or
       ticket-count overrides, and which other settings belong in the panel
-- [ ] Wire TopUpDetail/FirstChargeBonus miniapp screens to the new wallet top-up backend endpoints
-      (PR#22 shipped the backend only; frontend wiring is a follow-up)
 - [ ] Gate the Feed's `itemsErrorDetail` diagnostic (raw HTTP status/body on load failure) behind a
       dev-only flag before real users exist
