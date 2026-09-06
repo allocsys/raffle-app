@@ -86,6 +86,19 @@ interface Strings {
     topUpMethod: string;
     transactionHistory: string;
     depositDetails: string;
+    loading: string;
+    loadError: string;
+    noTransactions: string;
+    txType: {
+      topupCrypto: string;
+      topupStars: string;
+      topupIrr: string;
+      ticketPurchase: string;
+      refund: string;
+      payout: string;
+      referralBonus: string;
+      firstChargeBonus: string;
+    };
   };
   settings: {
     verification: string;
@@ -243,6 +256,19 @@ const en: Strings = {
     topUpMethod: "Top-up method",
     transactionHistory: "Transaction history",
     depositDetails: "Deposit details open here.",
+    loading: "Loading wallet...",
+    loadError: "Couldn't load your wallet. Try again shortly.",
+    noTransactions: "No transactions yet",
+    txType: {
+      topupCrypto: "Crypto top-up",
+      topupStars: "Telegram Stars top-up",
+      topupIrr: "Rial top-up",
+      ticketPurchase: "Ticket purchase",
+      refund: "Refund",
+      payout: "Payout",
+      referralBonus: "Referral bonus",
+      firstChargeBonus: "First-charge bonus",
+    },
   },
   settings: {
     verification: "Verification",
@@ -405,6 +431,19 @@ const fa: Strings = {
     topUpMethod: "روش شارژ",
     transactionHistory: "تاریخچه تراکنش‌ها",
     depositDetails: "جزئیات واریز اینجا نمایش داده می‌شود.",
+    loading: "در حال بارگذاری کیف پول...",
+    loadError: "بارگذاری کیف پول با خطا مواجه شد. کمی بعد دوباره امتحان کنید.",
+    noTransactions: "هنوز تراکنشی ثبت نشده",
+    txType: {
+      topupCrypto: "شارژ ارز دیجیتال",
+      topupStars: "شارژ استارز تلگرام",
+      topupIrr: "شارژ ریالی",
+      ticketPurchase: "خرید بلیت",
+      refund: "بازگشت وجه",
+      payout: "پرداخت جایزه",
+      referralBonus: "پاداش معرفی",
+      firstChargeBonus: "پاداش اولین شارژ",
+    },
   },
   settings: {
     verification: "احراز هویت",
