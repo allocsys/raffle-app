@@ -82,6 +82,9 @@ walletRoute.post("/topup", requireAuth("write"), async (c) => {
     userId: telegramUser.id,
     requestedAmount: body.requestedAmount,
     gateway: body.gateway,
+    // Only starsProvider reads this (to call Telegram's createInvoiceLink) -- every other
+    // provider's createRequest ignores it.
+    botToken: c.env.BOT_TOKEN,
   });
 
   const sql = createDbClient(c.env);
