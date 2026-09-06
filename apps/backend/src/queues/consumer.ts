@@ -1,3 +1,4 @@
+import postgres from "postgres";
 import type { Env, DrawQueueMessage } from "@/lib/env";
 import { createDbClient } from "@/lib/db/client";
 import type { ItemRow } from "@/lib/db/types";
@@ -28,58 +29,129 @@ async function handleMessage(body: DrawQueueMessage, env: Env): Promise<void> {
   }
 }
 
-// Uses the item's stored `reroll_threshold` (computed at listing time from its margin, per
-// plan.md Trust & Fairness / Admin Panel) to decide sold-out-with-a-winner vs. reroll-with-fewer
-// tickets. `seed` here is a placeholder — the actual verifiable-randomness mechanism
-// (commit-reveal, on-chain VRF, trusted RNG) is still an open question in plan.md; this
-// executeDraw function is the integration point once that's decided, not the final algorithm.
+// Cron entry point (see wrangler.toml [triggers] and src/index.ts's `scheduled` export). Until
+// this existed, an item that missed its deadline without fully selling out had NO trigger
+// anywhere in the codebase — executeDraw's reroll/refund branch was unreachable dead code in
+// production; tickets.ts only ever enqueues execute_draw on a full sell-out (status='sold_out').
+// Atomically claims each past-deadline item (open -> drawing) in one statement so a last-second
+// ticket purchase can't race past the deadline: tickets.ts only sells while status='open', so
+// flipping to 'drawing' here immediately blocks further purchases on that item.
+export async function checkDeadlines(env: Env): Promise<void> {
+  const sql = createDbClient(env);
+  const claimed = await sql<{ id: string }[]>`
+    update items
+    set status = 'drawing'
+    where status = 'open' and ends_at <= now()
+    returning id
+  `;
+  for (const { id } of claimed) {
+    await env.DRAW_QUEUE.send({ type: "execute_draw", itemId: id });
+  }
+}
+
+// Pure decision logic (no DB), split out so it's unit-testable on its own. Two ways an item
+// arrives in executeDraw below:
+//   - status = 'sold_out': tickets.ts enqueues this the instant tickets_sold hits ticket_count.
+//     Always a full sell-out, so tickets_sold >= reroll_threshold trivially -- always resolves
+//     as a normal completed draw among every ticket sold, never reroll/refund.
+//   - status = 'drawing': checkDeadlines above claimed this item because its deadline passed
+//     before it sold out. Decided by reroll_threshold, per plan.md Trust & Fairness ("if tickets
+//     sold reach the item's reroll threshold or more, the draw proceeds anyway among the tickets
+//     already sold ... below the threshold, all tickets for that item are refunded in full"):
+//     tickets_sold >= reroll_threshold -> reroll (draw a winner among the smaller pool already
+//     sold); below it -> full refund, no draw at all. (The previous version of this function had
+//     this comparison inverted, and had no refund branch at all.)
+export type DrawOutcome = "complete" | "reroll" | "refund";
+
+export function decideDrawOutcome(
+  item: Pick<ItemRow, "status" | "tickets_sold" | "reroll_threshold">,
+): DrawOutcome | null {
+  if (item.status === "sold_out") return "complete";
+  if (item.status === "drawing") {
+    return item.tickets_sold >= item.reroll_threshold ? "reroll" : "refund";
+  }
+  return null; // already resolved, or not actually ready (idempotency guard)
+}
+
+// `seed` here is a placeholder — the actual verifiable-randomness mechanism (commit-reveal,
+// on-chain VRF, trusted RNG) is still an open question in plan.md; this executeDraw function is
+// the integration point once that's decided, not the final algorithm.
 async function executeDraw(itemId: string, env: Env): Promise<void> {
   const sql = createDbClient(env);
 
   await sql.begin(async (tx) => {
     const [item] = await tx<ItemRow[]>`select * from items where id = ${itemId} for update`;
-    if (!item || item.status !== "sold_out") return; // already handled, or not actually ready
+    if (!item) return;
 
-    if (item.tickets_sold < item.reroll_threshold) {
-      await tx`update items set status = 'rerolled' where id = ${itemId}`;
-      await tx`
-        insert into draws (item_id, status, seed) values (${itemId}, 'rerolled', ${crypto.randomUUID()})
-        on conflict (item_id) do update set status = 'rerolled'
-      `;
+    const outcome = decideDrawOutcome(item);
+    if (!outcome) return; // already handled, or not actually ready
+
+    if (outcome === "refund") {
+      await refundItem(tx, item);
       return;
     }
 
-    const seed = crypto.randomUUID();
-    // Placeholder selection: uniform over sold tickets, seeded by `seed`. Replace with the
-    // chosen verifiable-randomness mechanism before launch.
-    const winningTicketNumber = 1 + (hashSeedToInt(seed) % item.tickets_sold);
-
-    const [winningTicket] = await tx<{ user_id: string }[]>`
-      select user_id from tickets where item_id = ${itemId} and ticket_number = ${winningTicketNumber}
-    `;
-
-    await tx`update items set status = 'completed' where id = ${itemId}`;
-    await tx`
-      insert into draws (item_id, winning_ticket_number, winner_user_id, status, seed, completed_at)
-      values (${itemId}, ${winningTicketNumber}, ${winningTicket?.user_id ?? null}, 'completed', ${seed}, now())
-      on conflict (item_id) do update
-        set winning_ticket_number = excluded.winning_ticket_number,
-            winner_user_id = excluded.winner_user_id,
-            status = 'completed',
-            seed = excluded.seed,
-            completed_at = now()
-    `;
-
-    if (winningTicket) {
-      await tx`
-        insert into wallet_transactions (user_id, amount_usd, type, reference_id)
-        values (${winningTicket.user_id}, ${Number(item.value_usd)}, 'payout', ${itemId})
-      `;
-    }
+    // "complete" (full sell-out) and "reroll" (deadline-triggered, but cleared the threshold)
+    // both draw a real winner among the tickets actually sold -- only the resulting status and
+    // wording differ, not the selection mechanism.
+    await drawWinner(tx, item, outcome === "complete" ? "completed" : "rerolled");
   });
 }
 
-function hashSeedToInt(seed: string): number {
+async function drawWinner(
+  tx: postgres.TransactionSql,
+  item: ItemRow,
+  resolvedStatus: "completed" | "rerolled",
+): Promise<void> {
+  const seed = crypto.randomUUID();
+  // Placeholder selection: uniform over sold tickets, seeded by `seed`. Replace with the chosen
+  // verifiable-randomness mechanism before launch. Ticket numbers are contiguous 1..tickets_sold
+  // (see tickets.ts), so this always lands on an actually-sold ticket, whether tickets_sold is
+  // the full ticket_count (sell-out) or a smaller reroll pool (deadline-triggered reroll).
+  const winningTicketNumber = 1 + (hashSeedToInt(seed) % item.tickets_sold);
+
+  const [winningTicket] = await tx<{ user_id: string }[]>`
+    select user_id from tickets where item_id = ${item.id} and ticket_number = ${winningTicketNumber}
+  `;
+
+  await tx`update items set status = ${resolvedStatus} where id = ${item.id}`;
+  await tx`
+    insert into draws (item_id, winning_ticket_number, winner_user_id, status, seed, completed_at)
+    values (${item.id}, ${winningTicketNumber}, ${winningTicket?.user_id ?? null}, ${resolvedStatus}, ${seed}, now())
+    on conflict (item_id) do update
+      set winning_ticket_number = excluded.winning_ticket_number,
+          winner_user_id = excluded.winner_user_id,
+          status = excluded.status,
+          seed = excluded.seed,
+          completed_at = now()
+  `;
+
+  if (winningTicket) {
+    await tx`
+      insert into wallet_transactions (user_id, amount_usd, type, reference_id)
+      values (${winningTicket.user_id}, ${Number(item.value_usd)}, 'payout', ${item.id})
+    `;
+  }
+}
+
+// No `draws` row is created here -- the draws.status check constraint only allows
+// 'pending'/'completed'/'rerolled' (no draw ever happens on a refund, so there's nothing to
+// record there). items.status = 'refunded' is the sole record of this outcome (plan.md Trust &
+// Fairness: below-threshold-at-deadline -> full refund, no draw). Refunds every buyer of this
+// item in full, grouped per user (a buyer who bought multiple tickets gets one summed credit,
+// not one row per ticket).
+async function refundItem(tx: postgres.TransactionSql, item: ItemRow): Promise<void> {
+  await tx`update items set status = 'refunded' where id = ${item.id}`;
+  await tx`
+    insert into wallet_transactions (user_id, amount_usd, type, reference_id)
+    select user_id, count(*) * ${Number(item.ticket_price_usd)}::numeric, 'refund', ${item.id}
+    from tickets
+    where item_id = ${item.id}
+    group by user_id
+  `;
+}
+
+export function hashSeedToInt(seed: string): number {
   let hash = 0;
   for (let i = 0; i < seed.length; i++) {
     hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
