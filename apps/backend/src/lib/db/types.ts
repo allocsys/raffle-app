@@ -1,4 +1,4 @@
-// Mirrors migrations/0001_init.sql. Hand-kept in sync for now — no query-builder/codegen wired
+// Mirrors migrations/0001_init.sql and subsequent migrations. Hand-kept in sync for now — no query-builder/codegen wired
 // up yet (tracked alongside the other open infra items in plan.md).
 
 export interface UserRow {
@@ -55,6 +55,20 @@ export interface WalletTransactionRow {
   reference_id: string | null;
   metadata: Record<string, unknown>;
   created_at: Date;
+}
+
+export interface WalletTopupRequestRow {
+  id: string;
+  user_id: string;
+  method: "usdt" | "bnb" | "stars" | "irr";
+  status: "pending" | "confirmed" | "failed" | "expired";
+  amount_usd: string | null; // numeric comes back as string from postgres.js by default
+  requested_amount: string | null; // numeric comes back as string from postgres.js by default
+  gateway: string | null;
+  provider_ref: string | null;
+  metadata: Record<string, unknown>;
+  created_at: Date;
+  confirmed_at: Date | null;
 }
 
 export interface DrawRow {
