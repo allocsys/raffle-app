@@ -78,6 +78,11 @@ export interface Strings {
     drawSeed: string;
     verify: string;
     backToFeed: string;
+    loading: string;
+    notFound: string;
+    loadError: string;
+    pending: string;
+    rerolledShort: string;
   };
   wallet: {
     balance: string;
@@ -118,13 +123,14 @@ export interface Strings {
     copied: string;
     referredLabel: string;
     earnedLabel: string;
-    tierHelperPrefix: string;
-    tierHelperSuffix: string;
-    verifiedLegend: string;
-    pendingLegend: string;
+    activeLegend: string;
+    joinedOnlyLegend: string;
     referredUsersTitle: string;
+    noReferrals: string;
     joinedWord: string;
     toppedUpWord: string;
+    loading: string;
+    loadError: string;
   };
   topup: {
     title: string;
@@ -248,6 +254,11 @@ const en: Strings = {
     drawSeed: "Draw seed",
     verify: "Verify this draw",
     backToFeed: "Back to feed",
+    loading: "Loading draw result...",
+    notFound: "This item hasn't been drawn yet.",
+    loadError: "Couldn't load the draw result. Try again shortly.",
+    pending: "Draw is queued and hasn't run yet. Check back soon.",
+    rerolledShort: "This draw was rerolled with fewer tickets.",
   },
   wallet: {
     balance: "Balance",
@@ -284,17 +295,18 @@ const en: Strings = {
     title: "Referral program",
     back: "Back",
     linkCaption: "Your referral link",
-    share: "Share link",
+    share: "Copy link",
     copied: "Copied",
     referredLabel: "Referred",
     earnedLabel: "Earned",
-    tierHelperPrefix: "Invite",
-    tierHelperSuffix: "more verified friends for the next tier",
-    verifiedLegend: "Verified",
-    pendingLegend: "Pending",
+    activeLegend: "Topped up",
+    joinedOnlyLegend: "Joined only",
     referredUsersTitle: "Referred users",
+    noReferrals: "No referrals yet. Share your link to get started.",
     joinedWord: "joined",
     toppedUpWord: "topped up",
+    loading: "Loading your referral stats...",
+    loadError: "Couldn't load your referral stats. Try again shortly.",
   },
   topup: {
     title: "Top up",
@@ -423,6 +435,11 @@ const fa: Strings = {
     drawSeed: "کد قرعه‌کشی",
     verify: "بررسی این قرعه‌کشی",
     backToFeed: "بازگشت به فید",
+    loading: "در حال بارگذاری نتیجه قرعه‌کشی...",
+    notFound: "این آیتم هنوز قرعه‌کشی نشده است.",
+    loadError: "بارگذاری نتیجه قرعه‌کشی با خطا مواجه شد. کمی بعد دوباره امتحان کنید.",
+    pending: "قرعه‌کشی در صف است و هنوز انجام نشده. کمی بعد دوباره سر بزنید.",
+    rerolledShort: "این قرعه‌کشی با تعداد بلیت کمتر دوباره انجام شد.",
   },
   wallet: {
     balance: "موجودی",
@@ -459,17 +476,18 @@ const fa: Strings = {
     title: "برنامه معرفی دوستان",
     back: "بازگشت",
     linkCaption: "لینک معرفی شما",
-    share: "اشتراک‌گذاری لینک",
+    share: "کپی لینک",
     copied: "کپی شد",
     referredLabel: "معرفی‌شده",
     earnedLabel: "درآمد",
-    tierHelperPrefix: "دعوت از",
-    tierHelperSuffix: "دوست تأییدشده دیگر برای رسیدن به سطح بعدی",
-    verifiedLegend: "تأییدشده",
-    pendingLegend: "در انتظار",
+    activeLegend: "شارژ کرده",
+    joinedOnlyLegend: "فقط عضو شده",
     referredUsersTitle: "کاربران معرفی‌شده",
+    noReferrals: "هنوز کسی معرفی نکرده‌اید. لینک خود را به اشتراک بگذارید.",
     joinedWord: "عضو شد",
     toppedUpWord: "شارژ کرد",
+    loading: "در حال بارگذاری آمار معرفی...",
+    loadError: "بارگذاری آمار معرفی با خطا مواجه شد. کمی بعد دوباره امتحان کنید.",
   },
   topup: {
     title: "شارژ حساب",

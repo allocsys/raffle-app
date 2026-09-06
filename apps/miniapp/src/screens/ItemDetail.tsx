@@ -15,9 +15,10 @@ interface ItemDetailProps {
   onBack?: () => void;
   onPreviewOutcome?: (variant: OutcomeVariant) => void;
   onPreviewShare?: (variant: ShareCardVariant) => void;
+  onPreviewDraw?: (itemId: string) => void;
 }
 
-export function ItemDetail({ itemId, onBack, onPreviewOutcome, onPreviewShare }: ItemDetailProps) {
+export function ItemDetail({ itemId, onBack, onPreviewOutcome, onPreviewShare, onPreviewDraw }: ItemDetailProps) {
   const { strings, dir } = useLanguage();
   const [qty, setQty] = useState(1);
   const [item, setItem] = useState<Item | null>(null);
@@ -257,7 +258,7 @@ export function ItemDetail({ itemId, onBack, onPreviewOutcome, onPreviewShare }:
         {item.watchlisted ? strings.itemDetail.removeFromWatchlist : strings.itemDetail.addToWatchlist}
       </button>
 
-      {(onPreviewOutcome || onPreviewShare) && (
+      {(onPreviewOutcome || onPreviewShare || onPreviewDraw) && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, borderTop: "1px dashed var(--hairline)", paddingTop: 12 }}>
           <span style={{ width: "100%", fontSize: 11, color: "var(--text-3)" }}>Dev preview (no real trigger yet):</span>
           {onPreviewOutcome && (
@@ -271,6 +272,12 @@ export function ItemDetail({ itemId, onBack, onPreviewOutcome, onPreviewShare }:
               <DevPreviewButton label="Share (purchase)" onClick={() => onPreviewShare("purchase")} />
               <DevPreviewButton label="Share (win)" onClick={() => onPreviewShare("win")} />
             </>
+          )}
+          {onPreviewDraw && (
+            // Real fetch (GET /api/items/:itemId/draw) -- unlike the outcome/share buttons above,
+            // this hits a real endpoint. It'll show "not drawn yet" for any item whose draw hasn't
+            // resolved, which is the honest state for most items, not a placeholder.
+            <DevPreviewButton label="Draw result" onClick={() => onPreviewDraw(itemId)} />
           )}
         </div>
       )}
