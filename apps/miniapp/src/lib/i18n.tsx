@@ -10,7 +10,7 @@ import { createContext, useContext, useEffect, useMemo, useState, Fragment, type
 
 export type Language = "en" | "fa";
 
-interface Strings {
+export interface Strings {
   // Cross-cutting words used to compose numeric phrases (odds ratios, countdowns) from a shared
   // shape across screens, rather than baking pre-formatted English sentences into mock data (the
   // old "1 in 850" / "2d 14h left" strings couldn't be numeral-formatted or translated at all —
