@@ -12,7 +12,19 @@ export interface CreateRequestInput {
   // from WalletTopupRequestRow.user_id, which is `string` because postgres.js returns bigint columns as strings.
   requestedAmount?: number;
   gateway?: string;
+  // Only starsProvider needs this (to call Telegram's createInvoiceLink Bot API method).
+  // Threaded through from the route handler's c.env.BOT_TOKEN rather than widening TopupProvider
+  // itself to take an env/context param -- every other provider ignores it.
+  botToken?: string;
 }
+
+// Placeholder pending an admin-configurable platform setting, same precedent as
+// FIRST_CHARGE_BONUS_PCT above and usd_to_toman_rate in platform_settings (plan.md Admin Panel).
+// Telegram doesn't publish an official USD-per-Star rate (it varies by region/platform cut), so
+// this is a rough placeholder, not a sourced figure -- tracked as an open question in plan.md.
+// Needed here so real Stars confirmations (see bot.ts's successful_payment handler) can actually
+// credit a wallet in USD; do not treat this number as authoritative.
+export const STARS_TO_USD_RATE = 0.015;
 
 export interface CreateRequestResult {
   clientDetails: Record<string, unknown>;
@@ -73,22 +85,62 @@ export const bnbProvider: TopupProvider = {
   },
 };
 
-// Telegram Stars provider — plan.md identifies this as needing no external gateway
-// (Telegram Bot API sendInvoice / successful_payment) and is the natural first one to make real later.
+// Telegram Stars provider — plan.md identifies this as needing no external gateway (Telegram Bot
+// API createInvoiceLink / successful_payment) and is the first provider made real (see bot.ts's
+// pre_checkout_query and successful_payment handlers for the confirmation half of this flow).
 export const starsProvider: TopupProvider = {
-  createRequest(input) {
-    const starsCount = input.requestedAmount ?? 100;
+  async createRequest(input) {
+    const starsCount = Math.max(1, Math.round(input.requestedAmount ?? 100));
+    // Generated up front (before the wallet_topup_requests row exists -- wallet.ts inserts the
+    // row using this returned providerRef, only after createRequest returns) so it can double as
+    // the invoice's payload: the only value Telegram round-trips back to us unchanged in both
+    // pre_checkout_query and successful_payment, letting bot.ts match the payment back to this
+    // specific request via `provider_ref`.
+    const providerRef = `stars_${crypto.randomUUID()}`;
+
+    if (!input.botToken) {
+      throw new Error("starsProvider.createRequest requires botToken");
+    }
+
+    // https://core.telegram.org/bots/api#createinvoicelink -- currency "XTR" (Telegram Stars) is
+    // the one case where `provider_token` is the empty string (no external payment provider) and
+    // `prices[].amount` is the literal Stars count, not a smallest-currency-unit multiple like
+    // real currencies use.
+    const res = await fetch(`https://api.telegram.org/bot${input.botToken}/createInvoiceLink`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "Raffle Wallet Top-Up",
+        description: `Add ${starsCount} Telegram Stars to your Raffle wallet balance`,
+        payload: providerRef,
+        provider_token: "",
+        currency: "XTR",
+        prices: [{ label: "Wallet top-up", amount: starsCount }],
+      }),
+    });
+
+    const data = (await res.json()) as { ok: boolean; result?: string; description?: string };
+    if (!data.ok || !data.result) {
+      throw new Error(`Telegram createInvoiceLink failed: ${data.description ?? "unknown error"}`);
+    }
+
     return {
       clientDetails: {
-        invoiceUrl: `https://t.me/bot?start=stars_${starsCount}`,
+        invoiceUrl: data.result,
         starsCount,
       },
       requestedAmount: starsCount,
-      providerRef: `stars_invoice_${crypto.randomUUID()}`,
+      providerRef,
     };
   },
   checkConfirmation(_request) {
-    // Stub: Telegram Stars successful_payment webhook / check API integration not yet implemented.
+    // Real Stars confirmation arrives via the bot's successful_payment webhook (bot.ts), which
+    // calls applyTopupConfirmation directly and sets this row to 'confirmed' synchronously --
+    // there is no Telegram Bot API endpoint to poll a Stars payment's status after the fact.
+    // consumer.ts's poll_payment_confirmation guards on status === 'pending' before ever calling
+    // this, so by the time this runs the webhook hasn't resolved it yet; always reporting
+    // unconfirmed here just keeps the existing re-enqueue retry loop as a harmless no-op safety
+    // net until the webhook does its job.
     return { confirmed: false };
   },
 };
