@@ -70,6 +70,7 @@ export interface Strings {
     loadError: string;
     paused: string;
     temporarilyPaused: string;
+    viewResult: string;
   };
   draw: {
     wonSuffix: string;
@@ -249,6 +250,7 @@ const en: Strings = {
     loadError: "Something went wrong loading this item.",
     paused: "Paused",
     temporarilyPaused: "Temporarily paused",
+    viewResult: "View result",
   },
   draw: {
     wonSuffix: "won",
@@ -433,6 +435,7 @@ const fa: Strings = {
     loadError: "بارگذاری این آیتم با خطا مواجه شد.",
     paused: "متوقف شده",
     temporarilyPaused: "موقتاً متوقف شده",
+    viewResult: "مشاهده نتیجه",
   },
   draw: {
     wonSuffix: "برنده شد",
