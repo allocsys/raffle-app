@@ -33,7 +33,7 @@ export interface TopupProvider {
 
 // Crypto providers (USDT / BNB) — reuse hardcoded demo addresses from apps/miniapp/src/screens/TopUpDetail.tsx
 export const usdtProvider: TopupProvider = {
-  createRequest(input) {
+  createRequest(_input) {
     return {
       clientDetails: {
         depositAddress: "TXn9pQ2vK8mR4sYbW7cL1dZeH6fJ3gN5aP",
@@ -44,7 +44,7 @@ export const usdtProvider: TopupProvider = {
       providerRef: null,
     };
   },
-  checkConfirmation(request) {
+  checkConfirmation(_request) {
     // Stub: on-chain confirmation polling for USDT top-ups (plan.md Payments — Wallet
     // Top-Up: USDT/TRC20). Not yet implemented — needs a chosen chain-data provider,
     // which is out of scope for this scaffold pass.
@@ -53,7 +53,7 @@ export const usdtProvider: TopupProvider = {
 };
 
 export const bnbProvider: TopupProvider = {
-  createRequest(input) {
+  createRequest(_input) {
     return {
       clientDetails: {
         depositAddress: "0x8f2a1c6b4e9d3a7f5c1b0e8d2a4f6c9b1e3d5a7f",
@@ -64,7 +64,7 @@ export const bnbProvider: TopupProvider = {
       providerRef: null,
     };
   },
-  checkConfirmation(request) {
+  checkConfirmation(_request) {
     // Stub: on-chain confirmation polling for BNB top-ups (plan.md Payments — Wallet
     // Top-Up: BNB/BEP20). Not yet implemented — needs a chosen chain-data provider,
     // which is out of scope for this scaffold pass.
@@ -79,14 +79,14 @@ export const starsProvider: TopupProvider = {
     const starsCount = input.requestedAmount ?? 100;
     return {
       clientDetails: {
-        invoiceUrl: `https://t.me/\$bot?start=stars_${starsCount}`,
+        invoiceUrl: `https://t.me/bot?start=stars_${starsCount}`,
         starsCount,
       },
       requestedAmount: starsCount,
       providerRef: `stars_invoice_${crypto.randomUUID()}`,
     };
   },
-  checkConfirmation(request) {
+  checkConfirmation(_request) {
     // Stub: Telegram Stars successful_payment webhook / check API integration not yet implemented.
     return { confirmed: false };
   },
@@ -108,7 +108,7 @@ export function getIrrProvider(gatewayId: string): TopupProvider {
         providerRef: `${gatewayId}_ref_${crypto.randomUUID()}`,
       };
     },
-    checkConfirmation(request) {
+    checkConfirmation(_request) {
       // Stub: IRR gateway payment verification API integration (e.g. ZarinPal verify request)
       // not yet implemented. Compliance note: sanctions/legal review is a prerequisite per plan.md.
       return { confirmed: false };
