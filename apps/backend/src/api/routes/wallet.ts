@@ -63,7 +63,8 @@ walletRoute.get("/", requireAuth("read"), async (c) => {
 // POST /wallet/topup — initiates a new top-up request
 walletRoute.post("/topup", requireAuth("write"), async (c) => {
   const telegramUser = c.var.telegramUser;
-  const body = await c.req.json<{ method?: string; requestedAmount?: number; gateway?: string }>().catch(() => ({}));
+  type TopupBody = { method?: string; requestedAmount?: number; gateway?: string };
+  const body = await c.req.json<TopupBody>().catch(() => ({}) as TopupBody);
 
   const method = body.method;
   if (!method || !["usdt", "bnb", "stars", "irr"].includes(method)) {
@@ -77,7 +78,7 @@ walletRoute.post("/topup", requireAuth("write"), async (c) => {
   }
 
   const provider = getProvider(method, body.gateway);
-  const reqData = provider.createRequest({
+  const reqData = await provider.createRequest({
     userId: telegramUser.id,
     requestedAmount: body.requestedAmount,
     gateway: body.gateway,
