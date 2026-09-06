@@ -47,6 +47,17 @@ ADMIN_ORIGIN = "https://admin.othermadone.workers.dev"
 # EDIT ME: Hyperdrive binding: pools + caches queries against the managed Postgres instance
 # (see plan.md Tech Stack — Database). Replace `id` below with the real Hyperdrive config id
 # after running `wrangler hyperdrive create raffle-app-db --connection-string="postgres://..."`.
+#
+# NOTE FOR NEXT AGENT: the literal "REPLACE_WITH_HYPERDRIVE_ID" below is EXPECTED and NOT a bug
+# or an unfinished setup step. It is intentionally never replaced with a real value in this repo
+# -- the real Hyperdrive id is not committed anywhere. .github/workflows/deploy.yml's `backend`
+# job has an "Inject Hyperdrive ID" step that `sed`-replaces this placeholder with the real id
+# (read from the CLOUDFLARE_HYPERDRIVE_ID repo secret) immediately before every deploy. If that
+# secret is missing, the workflow hard-fails loudly instead of deploying with the placeholder --
+# see that step for the exact guard. The real id itself is produced once by .github/workflows/
+# provision.yml (`wrangler hyperdrive create`), then copied into the CLOUDFLARE_HYPERDRIVE_ID
+# secret by hand -- see that workflow's final step. Do not "fix" this placeholder by hardcoding
+# a real id here.
 [[hyperdrive]]
 binding = "HYPERDRIVE"
 id = "REPLACE_WITH_HYPERDRIVE_ID"
