@@ -26,7 +26,7 @@ import { apiFetch } from "@/lib/api";
 type Route =
   | { screen: "tabs" }
   | { screen: "itemDetail"; itemId: string }
-  | { screen: "draw" }
+  | { screen: "draw"; itemId: string }
   | { screen: "referral" }
   | { screen: "kyc" }
   | { screen: "topup"; methodId: TopUpMethodId }
@@ -160,9 +160,12 @@ export function App() {
             onBack={() => setRoute({ screen: "tabs" })}
             onPreviewOutcome={(variant) => setRoute({ screen: "outcome", variant })}
             onPreviewShare={(variant) => setRoute({ screen: "share", variant })}
+            onPreviewDraw={(itemId) => setRoute({ screen: "draw", itemId })}
           />
         )}
-        {route.screen === "draw" && <Draw onBack={() => setRoute({ screen: "tabs" })} />}
+        {route.screen === "draw" && (
+          <Draw itemId={route.itemId} onBack={() => setRoute({ screen: "tabs" })} />
+        )}
         {route.screen === "referral" && <Referral onBack={() => setRoute({ screen: "tabs" })} />}
         {route.screen === "kyc" && <Kyc onBack={() => setRoute({ screen: "tabs" })} />}
         {route.screen === "topup" && (
