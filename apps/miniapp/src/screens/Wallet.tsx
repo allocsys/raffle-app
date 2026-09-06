@@ -14,6 +14,7 @@ import { IconChevronRight, IconExternalLink } from "@tabler/icons-react";
 import { useLanguage, Num } from "@/lib/i18n";
 import type { TopUpMethodId } from "@/screens/TopUpDetail";
 import { apiFetch } from "@/lib/api";
+import { usePlatformRate } from "@/lib/platformRate";
 import type { Strings } from "@/lib/i18n";
 
 interface WalletProps {
@@ -83,6 +84,7 @@ function formatDate(ms: number): string {
 
 export function Wallet({ onTopUp, onSelectMethod }: WalletProps) {
   const { strings } = useLanguage();
+  const usdToTomanRate = usePlatformRate();
   const [balanceUsd, setBalanceUsd] = useState(0);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
@@ -113,7 +115,7 @@ export function Wallet({ onTopUp, onSelectMethod }: WalletProps) {
     };
   }, []);
 
-  const balanceToman = Math.round(balanceUsd * 580_000); // matches the rate used across the app
+  const balanceToman = Math.round(balanceUsd * usdToTomanRate);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
