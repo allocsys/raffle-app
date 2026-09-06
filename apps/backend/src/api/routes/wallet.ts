@@ -3,11 +3,9 @@ import type { Env } from "@/lib/env";
 import { createDbClient } from "@/lib/db/client";
 import type { WalletTransactionRow, WalletTopupRequestRow } from "@/lib/db/types";
 import { requireAuth } from "@/api/middleware/auth";
-import { getProvider } from "@/lib/payments/providers";
+import { getProvider, FIRST_CHARGE_BONUS_PCT } from "@/lib/payments/providers";
 
 export const walletRoute = new Hono<{ Bindings: Env }>();
-
-const FIRST_CHARGE_BONUS_PCT = 0.10; // Placeholder pending admin-configurable platform setting
 
 // Balance is derived from the ledger, never stored (plan.md: "the existing wallet ledger
 // doubles as the escrow record") — so this is always a sum, not a column read.
@@ -138,20 +136,19 @@ walletRoute.get("/topup/:id", requireAuth("read"), async (c) => {
   let bonusAmountUsd = 0;
 
   if (row.status === "confirmed") {
-    // Check whether this was the user's first-ever confirmed top-up
-    const [priorTopups] = await sql<{ count: string }[]>`
-      select count(*) as count
-      from wallet_transactions
-      where user_id = ${telegramUser.id}
-        and type in ('topup_crypto', 'topup_stars', 'topup_irr')
-        and created_at < ${row.confirmed_at ?? row.created_at}
+    // Read back the actual first_charge_bonus row the consumer inserted (if any), rather than
+    // re-deriving "was this the user's first top-up" from scratch here -- that decision was
+    // already made once, atomically, inside pollPaymentConfirmation's transaction; recomputing
+    // it independently risks disagreeing with what actually happened if the two code paths ever
+    // drift. reference_id ties the bonus row back to this specific topup request (see consumer.ts).
+    const [bonusRow] = await sql<{ amount_usd: string }[]>`
+      select amount_usd from wallet_transactions
+      where reference_id = ${row.id} and type = 'first_charge_bonus'
       -- cache-bust: now()
     `;
-    const count = Number(priorTopups?.count ?? "0");
-    isFirstChargeBonus = count === 0;
-
-    if (isFirstChargeBonus && row.amount_usd) {
-      bonusAmountUsd = Number(row.amount_usd) * FIRST_CHARGE_BONUS_PCT;
+    if (bonusRow) {
+      isFirstChargeBonus = true;
+      bonusAmountUsd = Number(bonusRow.amount_usd);
     }
   }
 
