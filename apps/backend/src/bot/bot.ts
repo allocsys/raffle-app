@@ -47,7 +47,11 @@ export function createBot(env: Env) {
 
     await ctx.reply("Welcome to Raffle! Tap below to browse items and enter to win.", {
       reply_markup: {
-        inline_keyboard: [[{ text: "Open Raffle", web_app: { url: "https://app.example.com" } }]],
+        // Was hardcoded to the placeholder "https://app.example.com" -- a dead domain -- instead
+        // of the real deployed Mini App. env.MINIAPP_ORIGIN is the same value already used by
+        // cors.ts's miniappCors() to authorize this exact origin's cross-origin API calls, so
+        // it's guaranteed to be the real, currently-deployed Mini App URL.
+        inline_keyboard: [[{ text: "Open Raffle", web_app: { url: env.MINIAPP_ORIGIN } }]],
       },
     });
   });
