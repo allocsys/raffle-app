@@ -7,6 +7,7 @@ import { useState, useEffect, type CSSProperties } from "react";
 import { ItemImage, type Item } from "@/components/ItemCard";
 import { useLanguage, Num, OddsText, Countdown } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
+import { usePlatformRate } from "@/lib/platformRate";
 import type { ShareCardVariant } from "@/screens/ShareCard";
 
 interface ItemDetailProps {
@@ -26,6 +27,7 @@ interface ItemDetailProps {
 
 export function ItemDetail({ itemId, onBack, onPreviewShare, onViewDraw, onViewOutcome }: ItemDetailProps) {
   const { strings, dir } = useLanguage();
+  const usdToTomanRate = usePlatformRate();
   const [qty, setQty] = useState(1);
   const [item, setItem] = useState<Item | null>(null);
   const [loading, setLoading] = useState(true);
@@ -48,7 +50,6 @@ export function ItemDetail({ itemId, onBack, onPreviewShare, onViewDraw, onViewO
         const raw = data.item;
         // Reconcile backend response shape with frontend Item type
         const priceUsd = Number(raw.priceUsd ?? 1);
-        const priceToman = Math.round(priceUsd * 580_000); // Approximate exchange rate used across app
         const endsAt = Number(raw.endsAt ?? Date.now() + 86400000);
         
         const mappedItem: Item = {
@@ -56,7 +57,9 @@ export function ItemDetail({ itemId, onBack, onPreviewShare, onViewDraw, onViewO
           title: raw.title,
           imageUrl: raw.imageUrl,
           priceUsd,
-          priceToman,
+          // Derived at render time below (not baked in here) so a rate arriving after this fetch
+          // resolves still applies -- see the priceToman line right before the JSX return.
+          priceToman: 0,
           oddsDenominator: raw.oddsDenominator ?? raw.ticketsTotal ?? 100,
           // Not rendered on this screen -- ItemDetail shows the live Countdown component instead.
           // Left blank rather than a hardcoded/misleading label; composing a real one safely would
@@ -142,6 +145,7 @@ export function ItemDetail({ itemId, onBack, onPreviewShare, onViewDraw, onViewO
   }
 
   const isPaused = item.isPaused || item.status === "paused";
+  const priceToman = Math.round(item.priceUsd * usdToTomanRate);
   const total = (qty * item.priceUsd).toFixed(2);
   const progressPct = Math.min(100, Math.round((item.ticketsSold / item.ticketsTotal) * 100));
 
@@ -167,7 +171,7 @@ export function ItemDetail({ itemId, onBack, onPreviewShare, onViewDraw, onViewO
             <Num>${item.priceUsd.toFixed(2)}</Num>
           </span>
           <span style={{ fontSize: 13, color: "var(--text-2)" }}>
-            (<Num>{item.priceToman.toLocaleString()}</Num> {strings.itemCard.toman} {strings.itemCard.perTicket})
+            (<Num>{priceToman.toLocaleString()}</Num> {strings.itemCard.toman} {strings.itemCard.perTicket})
           </span>
         </div>
       </div>
