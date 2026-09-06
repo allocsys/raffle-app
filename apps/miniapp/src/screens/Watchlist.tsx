@@ -1,37 +1,28 @@
 // Screen 8 — Watchlist. Reuses the Feed's card pattern exactly per design.md; the only difference
-// is the filtered dataset and the filled-heart affordance (handled inside ItemCard by `watchlisted`)
-// plus an empty state per design.md's CDS empty-state convention. Scaffold: mock data only.
-import { useState } from "react";
+// is the filtered dataset and the filled-heart affordance (handled inside ItemCard by
+// `watchlisted`) plus an empty state per design.md's CDS empty-state convention.
+//
+// Items (and the watchlisted flag) come from the shared state lifted to App.tsx, backed by the
+// real GET /api/items endpoint — the same list Feed uses, so toggling a heart in either screen
+// shows up in both during the session. There is no backend watchlist table/endpoint at all
+// (confirmed by reading apps/backend/src/api/routes), so which items are watchlisted is still
+// client-side-only and resets on reload — see App.tsx's comment and plan.md's backlog.
 import { IconHeart } from "@tabler/icons-react";
 import { ItemCard, type Item } from "@/components/ItemCard";
 import { useLanguage } from "@/lib/i18n";
 
-const MOCK_WATCHLISTED: Item[] = [
-  {
-    id: "2",
-    title: "PS5 Pro bundle",
-    priceUsd: 1,
-    priceToman: 580_000,
-    oddsDenominator: 520,
-    timeLeftLabel: "5h left",
-    ticketsSold: 480,
-    ticketsTotal: 520,
-    watchlisted: true,
-  },
-];
-
 interface WatchlistProps {
+  items: Item[];
+  loading: boolean;
+  error: boolean;
+  onToggleWatchlist: (id: string) => void;
   onSelectItem?: (id: string) => void;
   onNavigateToFeed?: () => void;
 }
 
-export function Watchlist({ onSelectItem, onNavigateToFeed }: WatchlistProps) {
+export function Watchlist({ items, loading, error, onToggleWatchlist, onSelectItem, onNavigateToFeed }: WatchlistProps) {
   const { strings } = useLanguage();
-  const [items, setItems] = useState(MOCK_WATCHLISTED);
-
-  function toggleWatchlist(id: string) {
-    setItems((prev) => prev.filter((item) => item.id !== id));
-  }
+  const watchlisted = items.filter((item) => item.watchlisted);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, paddingTop: 16 }}>
@@ -45,7 +36,15 @@ export function Watchlist({ onSelectItem, onNavigateToFeed }: WatchlistProps) {
         {strings.watchlist.savedLabel}
       </div>
 
-      {items.length === 0 ? (
+      {loading ? (
+        <div style={{ display: "flex", justifyContent: "center", padding: "40px 0", color: "var(--text-2)" }}>
+          {strings.watchlist.loading}
+        </div>
+      ) : error ? (
+        <div style={{ display: "flex", justifyContent: "center", padding: "40px 0", color: "var(--text-2)", textAlign: "center" }}>
+          {strings.watchlist.loadError}
+        </div>
+      ) : watchlisted.length === 0 ? (
         <div
           style={{
             display: "flex",
@@ -71,12 +70,12 @@ export function Watchlist({ onSelectItem, onNavigateToFeed }: WatchlistProps) {
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {items.map((item) => (
+          {watchlisted.map((item) => (
             <ItemCard
               key={item.id}
               item={item}
               onSelect={onSelectItem}
-              onToggleWatchlist={toggleWatchlist}
+              onToggleWatchlist={onToggleWatchlist}
             />
           ))}
         </div>

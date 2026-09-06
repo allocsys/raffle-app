@@ -1,20 +1,29 @@
 // Screen 4 — Wallet / top-up. See design.md pattern notes: hero balance card (with toman line per
 // batch 4), expandable payment method rows (chevron-down for USDT/BNB/IRR, external-link for
 // Telegram Stars since it hands off to Telegram's native invoice sheet), transaction history as a
-// bordered row list. USDT/BNB/IRR rows now route to screen 9's TopUpDetail (deposit address/QR or
-// gateway picker) instead of expanding inline, now that that screen exists; Telegram Stars still
-// has no screen of its own and hands off straight to Telegram's native invoice sheet (stubbed).
-import { type CSSProperties } from "react";
+// bordered row list. USDT/BNB/IRR rows route to screen 9's TopUpDetail (deposit address/QR or
+// gateway picker); Telegram Stars still has no screen of its own and hands off straight to
+// Telegram's native invoice sheet (stubbed).
+//
+// Balance + transaction history now come from the real GET /api/wallet backend
+// (apps/backend/src/api/routes/wallet.ts). That endpoint returns `{ balanceUsd, transactions:
+// [{ id, amountUsd, type, createdAt }] }` — it does NOT return an item title or ticket quantity
+// for `ticket_purchase` rows (only a `reference_id` pointing at the item, not fetched here to
+// keep this simple and avoid N+1 lookups), so each row is labeled purely from its `type` via the
+// txType i18n dictionary rather than a fabricated item name. Sign (credit/debit) comes from
+// whether amountUsd is positive or negative. Top-up METHODS below are still a static list — no
+// backend concept of "available methods" exists to fetch.
+import { useState, useEffect, type CSSProperties } from "react";
 import { IconChevronRight, IconExternalLink } from "@tabler/icons-react";
 import { useLanguage, Num } from "@/lib/i18n";
 import type { TopUpMethodId } from "@/screens/TopUpDetail";
+import { apiFetch } from "@/lib/api";
+import type { Strings } from "@/lib/i18n";
 
 interface WalletProps {
   onTopUp?: () => void;
   onSelectMethod?: (methodId: TopUpMethodId) => void;
 }
-
-const MOCK_BALANCE = { usd: 24.5, toman: 14_210_000 };
 
 type MethodId = "usdt" | "bnb" | "stars" | "irr";
 
@@ -25,14 +34,88 @@ const METHODS: Array<{ id: MethodId; title: string; description: string; externa
   { id: "irr", title: "Iranian Rial", description: "Local gateway (ZarinPal)" },
 ];
 
-const MOCK_TRANSACTIONS = [
-  { id: "t1", label: "Top-up · USDT", amountUsd: 20, credit: true, dateLabel: "Today" },
-  { id: "t2", label: "iPhone 16 Pro · 5 tickets", amountUsd: 5, credit: false, dateLabel: "Yesterday" },
-  { id: "t3", label: "Top-up · Telegram Stars", amountUsd: 10, credit: true, dateLabel: "3d ago" },
-];
+type TxType =
+  | "topup_crypto"
+  | "topup_stars"
+  | "topup_irr"
+  | "ticket_purchase"
+  | "refund"
+  | "payout"
+  | "referral_bonus"
+  | "first_charge_bonus";
+
+interface Transaction {
+  id: string;
+  amountUsd: number;
+  type: TxType;
+  createdAt: number;
+}
+
+function txLabel(type: TxType, txType: Strings["wallet"]["txType"]): string {
+  switch (type) {
+    case "topup_crypto":
+      return txType.topupCrypto;
+    case "topup_stars":
+      return txType.topupStars;
+    case "topup_irr":
+      return txType.topupIrr;
+    case "ticket_purchase":
+      return txType.ticketPurchase;
+    case "refund":
+      return txType.refund;
+    case "payout":
+      return txType.payout;
+    case "referral_bonus":
+      return txType.referralBonus;
+    case "first_charge_bonus":
+      return txType.firstChargeBonus;
+  }
+}
+
+// Pure digits + "/" punctuation, same as the countdown clock -- safe inside one <Num> isolate
+// (see i18n.tsx's Num/Ltr anti-pattern notes: never mix a translated word with numbers in one
+// isolate). No relative "Today"/"Yesterday" wording is used here for that reason.
+function formatDate(ms: number): string {
+  const d = new Date(ms);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${yyyy}/${mm}/${dd}`;
+}
 
 export function Wallet({ onTopUp, onSelectMethod }: WalletProps) {
   const { strings } = useLanguage();
+  const [balanceUsd, setBalanceUsd] = useState(0);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    setLoading(true);
+    setError(false);
+
+    apiFetch("/api/wallet")
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Failed to load wallet (${res.status})`);
+        const data = (await res.json()) as { balanceUsd: number; transactions: Transaction[] };
+        if (!mounted) return;
+        setBalanceUsd(data.balanceUsd);
+        setTransactions(data.transactions);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setError(true);
+        setLoading(false);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const balanceToman = Math.round(balanceUsd * 580_000); // matches the rate used across the app
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
@@ -49,12 +132,20 @@ export function Wallet({ onTopUp, onSelectMethod }: WalletProps) {
         }}
       >
         <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: 0 }}>{strings.wallet.balance}</p>
-        <p style={{ fontSize: 28, fontWeight: 500, margin: 0 }}>
-          <Num>${MOCK_BALANCE.usd.toFixed(2)}</Num>
-        </p>
-        <p style={{ fontSize: 13, color: "var(--text-muted)", margin: 0 }}>
-          ≈ <Num>{MOCK_BALANCE.toman.toLocaleString()}</Num> {strings.wallet.toman}
-        </p>
+        {loading ? (
+          <p style={{ fontSize: 14, color: "var(--text-muted)", margin: "8px 0" }}>{strings.wallet.loading}</p>
+        ) : error ? (
+          <p style={{ fontSize: 14, color: "var(--text-muted)", margin: "8px 0", textAlign: "center" }}>{strings.wallet.loadError}</p>
+        ) : (
+          <>
+            <p style={{ fontSize: 28, fontWeight: 500, margin: 0 }}>
+              <Num>${balanceUsd.toFixed(2)}</Num>
+            </p>
+            <p style={{ fontSize: 13, color: "var(--text-muted)", margin: 0 }}>
+              ≈ <Num>{balanceToman.toLocaleString()}</Num> {strings.wallet.toman}
+            </p>
+          </>
+        )}
         <button
           onClick={onTopUp}
           style={{
@@ -117,43 +208,54 @@ export function Wallet({ onTopUp, onSelectMethod }: WalletProps) {
 
       <section>
         <SectionLabel>{strings.wallet.transactionHistory}</SectionLabel>
-        <div
-          style={{
-            marginTop: 8,
-            border: "1px solid var(--border)",
-            borderRadius: "var(--radius-sm)",
-            overflow: "hidden",
-          }}
-        >
-          {MOCK_TRANSACTIONS.map((tx, i) => (
-            <div
-              key={tx.id}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                padding: "12px 14px",
-                borderTop: i === 0 ? "none" : "1px solid var(--border)",
-              }}
-            >
-              <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                <span style={{ fontSize: 14 }}>{tx.label}</span>
-                <span style={{ fontSize: 12, color: "var(--text-muted)" }}>{tx.dateLabel}</span>
-              </span>
-              <span
-                style={{
-                  fontSize: 14,
-                  fontWeight: 500,
-                  color: tx.credit ? "var(--text-success)" : "var(--text-primary)",
-                }}
-              >
-                <Num>
-                  {tx.credit ? "+" : "−"}${tx.amountUsd.toFixed(2)}
-                </Num>
-              </span>
-            </div>
-          ))}
-        </div>
+        {loading ? (
+          <p style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 8 }}>{strings.wallet.loading}</p>
+        ) : error ? (
+          <p style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 8 }}>{strings.wallet.loadError}</p>
+        ) : transactions.length === 0 ? (
+          <p style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 8 }}>{strings.wallet.noTransactions}</p>
+        ) : (
+          <div
+            style={{
+              marginTop: 8,
+              border: "1px solid var(--border)",
+              borderRadius: "var(--radius-sm)",
+              overflow: "hidden",
+            }}
+          >
+            {transactions.map((tx, i) => {
+              const credit = tx.amountUsd >= 0;
+              return (
+                <div
+                  key={tx.id}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    padding: "12px 14px",
+                    borderTop: i === 0 ? "none" : "1px solid var(--border)",
+                  }}
+                >
+                  <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                    <span style={{ fontSize: 14 }}>{txLabel(tx.type, strings.wallet.txType)}</span>
+                    <span style={{ fontSize: 12, color: "var(--text-muted)" }}><Num>{formatDate(tx.createdAt)}</Num></span>
+                  </span>
+                  <span
+                    style={{
+                      fontSize: 14,
+                      fontWeight: 500,
+                      color: credit ? "var(--text-success)" : "var(--text-primary)",
+                    }}
+                  >
+                    <Num>
+                      {credit ? "+" : "−"}${Math.abs(tx.amountUsd).toFixed(2)}
+                    </Num>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
     </div>
   );

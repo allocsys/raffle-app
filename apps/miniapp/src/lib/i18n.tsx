@@ -10,7 +10,7 @@ import { createContext, useContext, useEffect, useMemo, useState, Fragment, type
 
 export type Language = "en" | "fa";
 
-interface Strings {
+export interface Strings {
   // Cross-cutting words used to compose numeric phrases (odds ratios, countdowns) from a shared
   // shape across screens, rather than baking pre-formatted English sentences into mock data (the
   // old "1 in 850" / "2d 14h left" strings couldn't be numeral-formatted or translated at all —
@@ -35,6 +35,8 @@ interface Strings {
     heroTicketsWord: string;
     heroOddsWord: string;
     heroBuyButton: string;
+    loading: string;
+    loadError: string;
   };
   itemCard: {
     perTicket: string;
@@ -49,6 +51,8 @@ interface Strings {
     emptyHeadline: string;
     emptyBody: string;
     browseFeed: string;
+    loading: string;
+    loadError: string;
   };
   itemDetail: {
     itemValue: string;
@@ -61,6 +65,11 @@ interface Strings {
     addToWatchlist: string;
     removeFromWatchlist: string;
     back: string;
+    loading: string;
+    notFound: string;
+    loadError: string;
+    paused: string;
+    temporarilyPaused: string;
   };
   draw: {
     wonSuffix: string;
@@ -77,6 +86,19 @@ interface Strings {
     topUpMethod: string;
     transactionHistory: string;
     depositDetails: string;
+    loading: string;
+    loadError: string;
+    noTransactions: string;
+    txType: {
+      topupCrypto: string;
+      topupStars: string;
+      topupIrr: string;
+      ticketPurchase: string;
+      refund: string;
+      payout: string;
+      referralBonus: string;
+      firstChargeBonus: string;
+    };
   };
   settings: {
     verification: string;
@@ -183,6 +205,8 @@ const en: Strings = {
     heroTicketsWord: "tickets",
     heroOddsWord: "odds",
     heroBuyButton: "Buy a ticket",
+    loading: "Loading items...",
+    loadError: "Couldn't load items. Try again shortly.",
   },
   itemCard: {
     perTicket: "/ticket",
@@ -197,6 +221,8 @@ const en: Strings = {
     emptyHeadline: "Nothing saved yet",
     emptyBody: "Items you save show up here.",
     browseFeed: "Browse the feed",
+    loading: "Loading your watchlist...",
+    loadError: "Couldn't load your watchlist. Try again shortly.",
   },
   itemDetail: {
     itemValue: "Item value",
@@ -209,6 +235,11 @@ const en: Strings = {
     addToWatchlist: "♡ Add to watchlist",
     removeFromWatchlist: "♥ Remove from watchlist",
     back: "Back",
+    loading: "Loading...",
+    notFound: "Item not found",
+    loadError: "Something went wrong loading this item.",
+    paused: "Paused",
+    temporarilyPaused: "Temporarily paused",
   },
   draw: {
     wonSuffix: "won",
@@ -225,6 +256,19 @@ const en: Strings = {
     topUpMethod: "Top-up method",
     transactionHistory: "Transaction history",
     depositDetails: "Deposit details open here.",
+    loading: "Loading wallet...",
+    loadError: "Couldn't load your wallet. Try again shortly.",
+    noTransactions: "No transactions yet",
+    txType: {
+      topupCrypto: "Crypto top-up",
+      topupStars: "Telegram Stars top-up",
+      topupIrr: "Rial top-up",
+      ticketPurchase: "Ticket purchase",
+      refund: "Refund",
+      payout: "Payout",
+      referralBonus: "Referral bonus",
+      firstChargeBonus: "First-charge bonus",
+    },
   },
   settings: {
     verification: "Verification",
@@ -336,6 +380,8 @@ const fa: Strings = {
     heroTicketsWord: "بلیت",
     heroOddsWord: "شانس",
     heroBuyButton: "خرید بلیت",
+    loading: "در حال بارگذاری آیتم‌ها...",
+    loadError: "بارگذاری آیتم‌ها با خطا مواجه شد. کمی بعد دوباره امتحان کنید.",
   },
   itemCard: {
     perTicket: "/بلیت",
@@ -350,6 +396,8 @@ const fa: Strings = {
     emptyHeadline: "هنوز چیزی ذخیره نشده",
     emptyBody: "آیتم‌هایی که ذخیره می‌کنید اینجا نمایش داده می‌شوند.",
     browseFeed: "مشاهده فید",
+    loading: "در حال بارگذاری علاقه‌مندی‌ها...",
+    loadError: "بارگذاری علاقه‌مندی‌ها با خطا مواجه شد. کمی بعد دوباره امتحان کنید.",
   },
   itemDetail: {
     itemValue: "ارزش آیتم",
@@ -362,6 +410,11 @@ const fa: Strings = {
     addToWatchlist: "♡ افزودن به علاقه‌مندی‌ها",
     removeFromWatchlist: "♥ حذف از علاقه‌مندی‌ها",
     back: "بازگشت",
+    loading: "در حال بارگذاری...",
+    notFound: "آیتم یافت نشد",
+    loadError: "بارگذاری این آیتم با خطا مواجه شد.",
+    paused: "متوقف شده",
+    temporarilyPaused: "موقتاً متوقف شده",
   },
   draw: {
     wonSuffix: "برنده شد",
@@ -378,6 +431,19 @@ const fa: Strings = {
     topUpMethod: "روش شارژ",
     transactionHistory: "تاریخچه تراکنش‌ها",
     depositDetails: "جزئیات واریز اینجا نمایش داده می‌شود.",
+    loading: "در حال بارگذاری کیف پول...",
+    loadError: "بارگذاری کیف پول با خطا مواجه شد. کمی بعد دوباره امتحان کنید.",
+    noTransactions: "هنوز تراکنشی ثبت نشده",
+    txType: {
+      topupCrypto: "شارژ ارز دیجیتال",
+      topupStars: "شارژ استارز تلگرام",
+      topupIrr: "شارژ ریالی",
+      ticketPurchase: "خرید بلیت",
+      refund: "بازگشت وجه",
+      payout: "پرداخت جایزه",
+      referralBonus: "پاداش معرفی",
+      firstChargeBonus: "پاداش اولین شارژ",
+    },
   },
   settings: {
     verification: "احراز هویت",
