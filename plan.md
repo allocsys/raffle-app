@@ -300,9 +300,10 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
 - **Real-API wire-up is in progress, no longer starting from scratch.** `apps/miniapp/src/lib/api.ts`
   is a thin fetch wrapper (mirrors `apps/admin/src/lib/api.ts`'s pattern) that attaches the Telegram
   `initData` auth header (`Authorization: tma <initData>`, per the Tech Stack `initData` validation
-  entry) on every call. Real backend calls now exist for six of the twelve miniapp screens (see
-  design.md's screen list); the rest are either correctly still mock (no backend route exists yet)
-  or not yet started. Landed across PR #13 (merged) and PR #14 (open):
+  entry) on every call. Real backend calls now exist for seven of the twelve miniapp screens (see
+  design.md's screen list) -- every screen that has a corresponding backend route is now wired; the
+  rest are correctly still mock (no backend route exists yet). Landed across PR #13, #14, and #15
+  (all merged), plus this round's Outcome wiring (see below):
   - **ItemDetail** — `GET /api/items/:id`, including `isPaused`/`status` for the paused-state UI.
   - **Feed / Watchlist** — share one `GET /api/items` fetch lifted to `App.tsx`, with a
     client-side `watchlistedIds` Set so toggling a heart in one screen reflects in the other. The
@@ -316,22 +317,36 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
     An earlier version of this screen had a fabricated "invite N more friends for the next tier"
     progress bar against a hardcoded target — removed, since no tier system exists anywhere in the
     schema; replaced with a real active-vs-joined-only split of actual referred users.
-  - **Draw** — `GET /api/items/:itemId/draw`, extended this round to join `items`/`users` so the
-    screen can render which item and who won, not just draw-internal fields. Only shows the
-    designed win-reveal UI for `status: "completed"`; `pending`/`rerolled` show a plain status
-    message rather than a fabricated reveal, since no UI was designed for those states. This
-    screen had no navigation trigger anywhere in the app before this round — fixed via a
-    "Draw result" dev-preview button on ItemDetail (hits the real endpoint, unlike the
-    Outcome/Share preview buttons below).
+  - **Draw** — `GET /api/items/:itemId/draw`, joined with `items`/`users` so the screen can render
+    which item and who won, not just draw-internal fields. Only shows the designed win-reveal UI
+    for `status: "completed"`; `pending` shows a plain status message rather than a fabricated
+    reveal, since no UI was designed for that state.
+  - **Outcome** — `GET /api/items/:itemId/outcome` (new), covering the `refund`/`reroll` variants
+    Draw's endpoint structurally can't serve: a refunded item never gets a `draws` row at all
+    (`draws.status` CHECK constraint excludes `'refunded'` — see `consumer.ts`'s `refundItem`),
+    so the two variants need genuinely different queries, not one shared join. The endpoint
+    branches on `item.status` and returns whichever shape applies — refund (`yourTickets`,
+    `refundUsd` read back from the `wallet_transactions` ledger rather than recomputed,
+    `ticketsSold`/`ticketsNeeded`) or reroll (`yourTickets`, `originalOddsDenominator` =
+    `item.ticket_count`, `newOddsDenominator` = `item.tickets_sold` — never modified again once a
+    reroll resolves, so no extra query needed for it).
+    **Reroll/Draw reconciliation (decided):** Outcome's reroll variant is now the canonical screen
+    for a rerolled item, not Draw — it carries the odds-narrowing context (original vs. new odds)
+    that matters more for a reroll than a bare winning-ticket reveal. Draw.tsx no longer renders
+    its own status line for `rerolled`; it fetches, detects that status, and redirects to Outcome
+    via an `onRerolled` callback instead, so there's a single source of truth for "what happened
+    to this item" rather than two screens telling different halves of the same story.
+    **Trigger:** ItemDetail's real "View result" button (replaces the old hardcoded-prop
+    Outcome preview buttons and the separate "Draw result" dev-preview button) routes based on
+    the item's own `status`: `completed`/`rerolled`/`sold_out`/`drawing` go to Draw (which
+    internally redirects to Outcome for `rerolled`); `refunded` goes straight to Outcome, since a
+    refunded item can't go through Draw's endpoint at all.
   - There is still no backend watchlist table/endpoint at all — watchlisting across the whole
     miniapp is client-side/session-only and resets on reload, independent of which screens are
     wired above.
-- **Not yet wired, real backend support exists:**
-  - **Outcome** — currently takes fully hardcoded dev-preview props from `App.tsx` (ticket counts,
-    odds, refund amount — none of it real). Its `reroll` variant conceptually overlaps with Draw's
-    `rerolled` status; these are two separate, unreconciled UI surfaces for the same underlying
-    event right now. Needs a deliberate decision on how they relate before wiring, not an
-    accidental one made mid-implementation.
+- **Still reachable only via a dev-preview button (no backend event to hang off of yet):**
+  - **ShareCard** — no image-generation backend and no purchase/win event to trigger it; still
+    takes hardcoded props via a dev-only preview button on ItemDetail.
 - **Confirmed correctly still mock — no backend route exists for these yet:**
   - **TopUpDetail** — no crypto/Stars/IRR top-up endpoints (see Backend Status: stubbed).
   - **Kyc** — no `kyc` route in the backend at all (see Compliance section: not yet built).
