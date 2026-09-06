@@ -185,32 +185,14 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
   `<Num>`/`<OddsText>`/`toPersianDigits` set for converting genuine numeric quantities (prices,
   ticket counts, balances, countdowns) to Persian digit glyphs.
   **Wiring status: complete.** Every miniapp screen calls `useLanguage()` and consumes the
-  dictionary; no screen has hardcoded English left in its UI strings, and no dictionary-function
-  anti-pattern (pre-concatenating a number into a translated string) exists anywhere in the codebase.
-  Persian numeral formatting, once listed as deferred, is now implemented across Feed, ItemDetail,
-  Draw, Wallet, Referral, TopUpDetail, FirstChargeBonus, Outcome, and ShareCard.
-  A recurring class of RTL layout bug — hardcoded `textAlign: "left"`/`"right"` instead of the
-  logical `"start"`/`"end"` — was found and fixed across five spots (back buttons in Referral,
-  ItemDetail, TopUpDetail, Kyc; the Feed hero countdown block). This bug had slipped past an earlier
-  RTL fix pass because that pass focused on `<Ltr>`-wrapping and dictionary wiring, not hardcoded
-  physical-direction CSS properties.
-  A second, subtler bidi bug was found and fixed in `OddsText`: it composed "1 in N" odds
-  (`1 ${oddsConnector} ${n}`, e.g. "1 in 850" / "۱ در ۸۵۰") by baking the translated connector
-  word ("in"/"در") *inside* the same `<Num dir="ltr">` isolate as the numbers. That reads correctly
-  in isolation but scrambles the visual reading order once embedded in the page's surrounding RTL
-  flow — confirmed on-device (screenshot showed "در ۵۲۰ ۱ شانس" instead of "۱ در ۵۲۰ شانس").
-  Root cause: a translated WORD must never sit inside a `Num`/`Ltr` isolate together with numbers —
-  only digits and neutral punctuation (`%`, `/`, `:`, `.`) are safe there, same as the established
-  `progressPct`/ticket-count patterns elsewhere. Fixed by replacing "1 in N" phrasing with a
-  percentage (`100/n`, adaptive precision) across the whole app (both languages, not just Persian) —
-  `oddsConnector` removed from the dictionary entirely as now-unused.
-  **Persian translation QA:** an AI-assisted linguistic review of the full `fa` dictionary (~150
-  strings) found no grammar errors, no machine-translation artifacts, and consistent terminology and
-  register across all screens. One subjective/stylistic note was flagged (not fixed, since it's not
-  an error): `itemDetail.itemValue` uses the loanword "آیتم" where other strings lean more native.
-  (A previously-flagged note about `referral.tierHelperPrefix` no longer applies — that key and the
-  fabricated tier-target UI it belonged to were removed; see Mini App Frontend Status.) A human
-  native-speaker sign-off is still recommended before launch as a final check.
+  dictionary — no hardcoded English, no dictionary-function anti-pattern (pre-concatenating a
+  number into a translated string). RTL uses CSS logical properties everywhere, not hardcoded
+  `left`/`right`. Odds are displayed as a percentage rather than "1 in N" phrasing — that phrasing
+  bakes a translated connector word between two numbers, which reorders visibly under RTL; only
+  digits and neutral punctuation (`%`, `/`, `:`, `.`) are safe inside a `Num`/`Ltr` isolate.
+  **Persian translation QA:** an AI-assisted review of the full `fa` dictionary found no grammar
+  errors or machine-translation artifacts. A human native-speaker sign-off is still recommended
+  before launch.
 
 ## Tech Stack (decided)
 - **Language/runtime:** Node.js + TypeScript end-to-end — bot, Mini App backend, and Mini App
@@ -258,134 +240,74 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
   added complexity unless a concrete need for it shows up later.
 
 ## Backend Status
-- **`apps/backend` scaffolded.** Hono app on Cloudflare Workers, grammY bot, Postgres via
-  Hyperdrive (`postgres.js`), Cloudflare Queues for draw execution — matches the Tech Stack
-  section above. Real (not stubbed): `initData` validation, the ticket-purchase transaction
-  (row-locked with `SELECT...FOR UPDATE`, wallet-balance-checked, enqueues the draw on sell-out),
-  the `/start` handler with referral attribution, and the DB schema (`migrations/0001_init.sql`
-  — users, items, tickets, an append-only `wallet_transactions` ledger, draws, referrals,
-  platform_settings). See `apps/backend/README.md` for setup steps and a full list of what's
-  stubbed (draw randomness mechanism, crypto payment confirmation polling, wallet top-up
-  endpoints — admin-facing CRUD routes beyond auth, `apps/admin` still runs on mock data there).
-  Exercised against the real production Postgres instance (Neon) via the migration runner below —
-  no longer sandbox-only.
-- **Migrations are now automated.** `apps/backend/scripts/migrate.mjs` connects directly via
-  `DATABASE_URL` (not the Hyperdrive binding, which is only reachable from inside a deployed
-  Worker), tracks applied files in a `schema_migrations` table, and applies any
-  `migrations/*.sql` file not yet recorded. Wired into `deploy.yml` as a path-filtered CI job
-  (triggers only when `apps/backend/migrations/**` changes) that gates the backend deploy job on
-  migration success. Raw `.sql` files applied by hand is no longer the process.
-- **Admin auth is implemented and deployed**, not just scaffolded: first-admin setup, login, and
-  session verification (`/admin/auth/status|setup|login|me`), PBKDF2 password hashing via Web
-  Crypto (`src/lib/auth/password.ts` — no native crypto/bcrypt/argon2 dependency, since Workers
-  can't run one), and JWT sessions signed with `ADMIN_JWT_SECRET` (`src/lib/auth/adminJwt.ts`,
-  7-day TTL, via `hono/jwt`). No MFA and no "invite another admin" flow yet (setup only ever
-  creates the first account, then permanently refuses).
-- **Admin panel listing CRUD and platform settings are now real, not mock**, as of PR #12
-  (merged): `apps/backend/src/api/routes/adminItems.ts` backs `apps/admin`'s Listings/ListingForm
-  screens, and `adminSettings.ts` backs the Settings screen — both replace their former
-  `mockData.ts`-only implementations. `migrations/0005_items_is_paused.sql` added a pause/resume
-  axis to items, independent of `status`. The public (non-admin) `items.ts` route now also returns
-  `isPaused`/`status` on both the feed list and single-item responses, added so `apps/miniapp`'s
-  ItemDetail screen can show a real paused state instead of a page that only fails at checkout —
-  see the Mini App Frontend Status entry below for why that frontend wiring hasn't happened yet.
-- **All required deploy-time config is now set for a real environment:** `MINIAPP_ORIGIN` /
-  `ADMIN_ORIGIN` (CORS origins for the Mini App and Admin Panel workers), `ADMIN_JWT_SECRET`
-  (Worker secret via `wrangler secret put`, not committed), and `VITE_API_BASE_URL` in both
-  `apps/admin/.env.production` and `apps/miniapp/.env.production` (the real backend Worker URL,
-  inlined at build time) all point at the actual deployed Workers rather than placeholders. An
-  end-to-end smoke test of admin setup → login → session persistence is still outstanding.
+- **`apps/backend`** is a Hono app on Cloudflare Workers, grammY bot, Postgres via Hyperdrive
+  (`postgres.js`), Cloudflare Queues for draw execution (matches Tech Stack above). Real, not
+  stubbed: `initData` validation, the ticket-purchase transaction (row-locked, wallet-checked,
+  enqueues the draw on sell-out), `/start` with referral attribution, the DB schema
+  (`migrations/0001_init.sql`), and draw execution including reroll/refund (see Mini App Frontend
+  Status — Outcome). Still stubbed: draw randomness mechanism, crypto payment confirmation
+  polling, wallet top-up endpoints. See `apps/backend/README.md` for setup. Exercised against the
+  real production Postgres instance (Neon), not sandbox-only.
+- **Migrations are automated** (`apps/backend/scripts/migrate.mjs`, tracked in a
+  `schema_migrations` table) and gated into `deploy.yml` — a migration failure blocks the backend
+  deploy.
+- **Admin auth is implemented and deployed:** first-admin setup, login, session verification,
+  PBKDF2 password hashing (Web Crypto — Workers can't run native bcrypt/argon2), JWT sessions
+  (7-day TTL). No MFA and no "invite another admin" flow yet.
+- **Admin panel listing CRUD and platform settings are real, not mock:** backs `apps/admin`'s
+  Listings/ListingForm/Settings screens. Items also have a pause/resume flag independent of
+  `status`, surfaced on the public `items.ts` route too so `apps/miniapp` can show a real paused
+  state.
+- **Deploy-time config is fully set for the real environment:** CORS origins, `ADMIN_JWT_SECRET`,
+  and API base URLs all point at the actual deployed Workers. An end-to-end smoke test of admin
+  setup → login → session persistence is still outstanding.
 
 ## Mini App Frontend Status
-- **Real-API wire-up is in progress, no longer starting from scratch.** `apps/miniapp/src/lib/api.ts`
-  is a thin fetch wrapper (mirrors `apps/admin/src/lib/api.ts`'s pattern) that attaches the Telegram
-  `initData` auth header (`Authorization: tma <initData>`, per the Tech Stack `initData` validation
-  entry) on every call. Real backend calls now exist for seven of the twelve miniapp screens (see
-  design.md's screen list) -- every screen that has a corresponding backend route is now wired; the
-  rest are correctly still mock (no backend route exists yet). Landed across PR #13, #14, and #15
-  (all merged), plus this round's Outcome wiring (see below):
-  - **ItemDetail** — `GET /api/items/:id`, including `isPaused`/`status` for the paused-state UI.
-  - **Feed / Watchlist** — share one `GET /api/items` fetch lifted to `App.tsx`, with a
-    client-side `watchlistedIds` Set so toggling a heart in one screen reflects in the other. The
-    Feed's Winner Wall is still 100% mock (`MOCK_WINNERS`) — there is no cross-item winners-list
-    backend route (only a per-item `GET /:itemId/draw`), so this stays mock until one exists.
-  - **Wallet** — `GET /api/wallet` (`balanceUsd`, `transactions[]`). Ticket-purchase transaction
-    rows show a generic "Ticket purchase" label with no item name/quantity, since the ledger only
-    stores a bare `reference_id` (the item's id), not a title or ticket count snapshot.
-  - **Referral** — `GET /api/referral`, extended this round to also return a real `referredUsers`
-    list (joined `users`+`referrals`, with `hasActivity` derived from real topup transactions).
-    An earlier version of this screen had a fabricated "invite N more friends for the next tier"
-    progress bar against a hardcoded target — removed, since no tier system exists anywhere in the
-    schema; replaced with a real active-vs-joined-only split of actual referred users.
-  - **Draw** — `GET /api/items/:itemId/draw`, joined with `items`/`users` so the screen can render
-    which item and who won, not just draw-internal fields. Only shows the designed win-reveal UI
-    for `status: "completed"`; `pending` shows a plain status message rather than a fabricated
-    reveal, since no UI was designed for that state.
-  - **Outcome** — `GET /api/items/:itemId/outcome` (new), covering the `refund`/`reroll` variants
-    Draw's endpoint structurally can't serve: a refunded item never gets a `draws` row at all
-    (`draws.status` CHECK constraint excludes `'refunded'` — see `consumer.ts`'s `refundItem`),
-    so the two variants need genuinely different queries, not one shared join. The endpoint
-    branches on `item.status` and returns whichever shape applies — refund (`yourTickets`,
-    `refundUsd` read back from the `wallet_transactions` ledger rather than recomputed,
-    `ticketsSold`/`ticketsNeeded`) or reroll (`yourTickets`, `originalOddsDenominator` =
-    `item.ticket_count`, `newOddsDenominator` = `item.tickets_sold` — never modified again once a
-    reroll resolves, so no extra query needed for it).
-    **Reroll/Draw reconciliation (decided):** Outcome's reroll variant is now the canonical screen
-    for a rerolled item, not Draw — it carries the odds-narrowing context (original vs. new odds)
-    that matters more for a reroll than a bare winning-ticket reveal. Draw.tsx no longer renders
-    its own status line for `rerolled`; it fetches, detects that status, and redirects to Outcome
-    via an `onRerolled` callback instead, so there's a single source of truth for "what happened
-    to this item" rather than two screens telling different halves of the same story.
-    **Trigger:** ItemDetail's real "View result" button (replaces the old hardcoded-prop
-    Outcome preview buttons and the separate "Draw result" dev-preview button) routes based on
-    the item's own `status`: `completed`/`rerolled`/`sold_out`/`drawing` go to Draw (which
-    internally redirects to Outcome for `rerolled`); `refunded` goes straight to Outcome, since a
-    refunded item can't go through Draw's endpoint at all.
-  - There is still no backend watchlist table/endpoint at all — watchlisting across the whole
-    miniapp is client-side/session-only and resets on reload, independent of which screens are
-    wired above.
-- **Still reachable only via a dev-preview button (no backend event to hang off of yet):**
-  - **ShareCard** — no image-generation backend and no purchase/win event to trigger it; still
-    takes hardcoded props via a dev-only preview button on ItemDetail.
-- **Confirmed correctly still mock — no backend route exists for these yet:**
-  - **TopUpDetail** — no crypto/Stars/IRR top-up endpoints (see Backend Status: stubbed).
-  - **Kyc** — no `kyc` route in the backend at all (see Compliance section: not yet built).
-  - **ShareCard** — no image-generation backend.
-  - **FirstChargeBonus** — no dedicated endpoint; triggered client-side off TopUpDetail's (mocked)
-    completion, so it can't be wired for real until top-up is.
-  - **Settings/Profile (miniapp)** — not really a wiring gap: profile fields come directly from
-    Telegram `initData` per the Identity section above, no backend fetch needed.
-  Before wiring any of these, confirm a real backend route actually exists first — don't assume
-  one is needed or that mock data alone is the problem.
+`apps/miniapp/src/lib/api.ts` attaches the Telegram `initData` auth header on every call. Every
+screen with a corresponding backend route is now wired; the rest are correctly still mock, since
+no backend route exists for them yet.
+
+**Wired to real data:**
+- **ItemDetail** — `GET /api/items/:id`, including `isPaused`/`status`.
+- **Feed / Watchlist** — one shared `GET /api/items` fetch; watchlisting itself is client-side
+  only (no backend table — resets on reload). Feed's Winner Wall is still mock (no cross-item
+  winners endpoint, only per-item).
+- **Wallet** — `GET /api/wallet`. Ticket-purchase rows show no item name/quantity (the ledger
+  only stores the item id).
+- **Referral** — `GET /api/referral`, including a real referred-users list. No tier system exists
+  in the schema; `hasActivity` is an honest activity proxy, not a verified tier.
+- **Draw** — `GET /api/items/:itemId/draw`. Full win-reveal only for `status: "completed"`;
+  `pending` shows a plain status line.
+- **Outcome** — `GET /api/items/:itemId/outcome`, covering the `refund`/`reroll` variants Draw's
+  endpoint can't serve (a refunded item never gets a `draws` row — see `outcome.ts`'s route
+  comment). **Decided:** Outcome's reroll variant is canonical for rerolled items; Draw redirects
+  to it (`onRerolled`) rather than showing its own status line. ItemDetail's "View result" button
+  routes by item status: `refunded` → Outcome directly, everything else resolved → Draw (which
+  redirects internally for `rerolled`).
+- Still no backend watchlist table — watchlisting is client-side/session-only regardless of the
+  above.
+
+**Still dev-preview only (no backend event to trigger it):** ShareCard.
+
+**Confirmed correctly still mock (no backend route exists):** TopUpDetail, Kyc, FirstChargeBonus
+(depends on TopUpDetail), Settings/Profile (not a gap — sourced directly from Telegram `initData`,
+no fetch needed). Before wiring any of these, confirm a real backend route actually exists first.
 
 ## Open Questions / Next Steps
-- [x] Bot framework/hosting choice — Node.js + TypeScript + grammY, deployed on Cloudflare Workers
-      (see Tech Stack section above)
-- [x] Mini App hosting and `initData` validation implementation details — separate frontend/backend
-      Workers in one monorepo (see Tech Stack section above)
-- [x] Payment processor and payout/escrow model for item value + fees — platform-as-escrow via
-      wallet ledger, single lister (the platform), flat $1 tickets sized to a 15%-default per-item
-      margin, cash payout to winner in lieu of physical delivery, fluid margin-derived reroll
-      threshold (see Trust & Fairness / Payments sections)
+- [x] Bot framework/hosting — Node.js + TypeScript + grammY on Cloudflare Workers (Tech Stack)
+- [x] Mini App hosting + `initData` validation — separate frontend/backend Workers, one monorepo
+      (Tech Stack)
+- [x] Payment processor / payout / escrow model — platform-as-escrow via wallet ledger,
+      margin-derived reroll threshold (Trust & Fairness / Payments)
+- [x] Admin panel login/password auth — PBKDF2 + JWT sessions (Backend Status). MFA and an
+      "invite another admin" flow are still open.
+- [x] Admin panel listing CRUD + platform settings — real, backend-wired (Backend Status)
+- [x] Localization — done for its decided scope (Localization section). Human native-speaker
+      sign-off still recommended before launch.
 - [ ] Legal review of raffle/lottery regulations per launch market, and Telegram platform policy fit
-- [ ] Draw randomness: verifiable/provably-fair mechanism (e.g. commit-reveal, on-chain VRF, or
+- [ ] Draw randomness: verifiable/provably-fair mechanism (commit-reveal, on-chain VRF, or
       trusted third-party RNG)
-- [ ] Referral code format: raw Telegram user ID vs. short encoded/obfuscated code in the deep link
-- [ ] Referral abuse prevention details (fraud detection for fake/bot-farm referrals)
-- [x] Admin panel login/password auth mechanism — PBKDF2 (Web Crypto) password hashing, JWT
-      sessions (7-day TTL, `hono/jwt`), first-admin-only setup endpoint that permanently refuses
-      once an admin exists (see Backend Status above). MFA and an "invite another admin" flow are
-      still open, not yet designed.
-- [x] Admin panel listing CRUD and platform-settings routes — real, backend-wired as of PR #12
-      (see Backend Status above); no longer mock-data-only in `apps/admin`.
-- [ ] Admin panel remaining implementation: exact guardrail thresholds/copy for risky margin or
-      ticket-count overrides, and which other settings (beyond per-item pricing) belong in the
-      panel.
-- [x] Localization implementation: DONE for its decided scope. RTL layout strategy is CSS logical
-      properties (not mirrored component variants); string storage is an in-code TS dictionary
-      (`apps/miniapp/src/lib/i18n.tsx`). All 20 screens are built and every miniapp screen is wired
-      to `useLanguage()` with no hardcoded English remaining. Persian numeral formatting is
-      implemented (`Num`/`OddsText`/`toPersianDigits`). Admin Panel is explicitly excluded from
-      localization (decided: internal-only surface, stays English). An AI-assisted Persian QA pass
-      found no errors (see Localization section above); human native-speaker sign-off still
-      recommended before launch.
+- [ ] Referral code format: raw Telegram user ID vs. short encoded/obfuscated code
+- [ ] Referral abuse prevention (fraud detection for bot-farm referrals)
+- [ ] Admin panel remaining implementation: guardrail thresholds/copy for risky margin or
+      ticket-count overrides, and which other settings belong in the panel
