@@ -85,7 +85,6 @@ export function TopUpDetail({ methodId, onBack, onComplete }: TopUpDetailProps) 
   const [gateway, setGateway] = useState(GATEWAYS[0].id);
 
   const [status, setStatus] = useState<RequestStatus>("idle");
-  const [requestId, setRequestId] = useState<string | null>(null);
   const [cryptoDetails, setCryptoDetails] = useState<CryptoClientDetails | null>(null);
   const [irrDetails, setIrrDetails] = useState<IrrClientDetails | null>(null);
 
@@ -149,7 +148,6 @@ export function TopUpDetail({ methodId, onBack, onComplete }: TopUpDetailProps) 
   ): Promise<void> {
     stopPolling();
     setStatus("creating");
-    setRequestId(null);
     setCryptoDetails(null);
     setIrrDetails(null);
 
@@ -164,7 +162,6 @@ export function TopUpDetail({ methodId, onBack, onComplete }: TopUpDetailProps) 
       const data = (await res.json()) as TopupCreateResponse;
       if (!mountedRef.current) return;
 
-      setRequestId(data.requestId);
       if (method === "irr") {
         setIrrDetails({
           redirectUrl: data.redirectUrl as string,
