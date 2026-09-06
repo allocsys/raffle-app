@@ -61,6 +61,11 @@ interface Strings {
     addToWatchlist: string;
     removeFromWatchlist: string;
     back: string;
+    loading: string;
+    notFound: string;
+    loadError: string;
+    paused: string;
+    temporarilyPaused: string;
   };
   draw: {
     wonSuffix: string;
@@ -209,6 +214,11 @@ const en: Strings = {
     addToWatchlist: "♡ Add to watchlist",
     removeFromWatchlist: "♥ Remove from watchlist",
     back: "Back",
+    loading: "Loading...",
+    notFound: "Item not found",
+    loadError: "Something went wrong loading this item.",
+    paused: "Paused",
+    temporarilyPaused: "Temporarily paused",
   },
   draw: {
     wonSuffix: "won",
@@ -362,6 +372,11 @@ const fa: Strings = {
     addToWatchlist: "♡ افزودن به علاقه‌مندی‌ها",
     removeFromWatchlist: "♥ حذف از علاقه‌مندی‌ها",
     back: "بازگشت",
+    loading: "در حال بارگذاری...",
+    notFound: "آیتم یافت نشد",
+    loadError: "بارگذاری این آیتم با خطا مواجه شد.",
+    paused: "متوقف شده",
+    temporarilyPaused: "موقتاً متوقف شده",
   },
   draw: {
     wonSuffix: "برنده شد",
