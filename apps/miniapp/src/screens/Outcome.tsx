@@ -5,34 +5,87 @@
 // Reroll: ti-refresh icon, headline reframes as a benefit, breakdown shows buyer's ticket count,
 // original odds, and new odds (text-success — the genuinely good part). Both end in a single CTA.
 // Threshold rule (plan.md / design.md screen 12): reroll_threshold = ceil(100 / (1 + margin)).
+//
+// Wired to real GET /api/items/:itemId/outcome (previously took hardcoded dev-preview props --
+// see git history). This is now the CANONICAL screen for a rerolled item, not just refunds --
+// Draw.tsx's `rerolled` branch redirects here via its onRerolled callback (see Draw.tsx) instead
+// of showing its own bare status line, since Outcome carries the odds-narrowing context that
+// actually matters for a reroll, and a refunded item never even has a `draws` row to show on Draw
+// in the first place (see outcome.ts's route comment for why the two variants need genuinely
+// different backend queries).
+import { useEffect, useState } from "react";
 import { IconRotate, IconRefresh } from "@tabler/icons-react";
 import { useLanguage, Num, OddsText } from "@/lib/i18n";
+import { apiFetch } from "@/lib/api";
 
 export type OutcomeVariant = "refund" | "reroll";
 
 interface OutcomeProps {
-  variant: OutcomeVariant;
-  yourTickets: number;
-  refundUsd?: number;
-  ticketsSold?: number;
-  ticketsNeeded?: number;
-  originalOddsDenominator?: number;
-  newOddsDenominator?: number;
+  itemId: string;
   onBack?: () => void;
 }
 
-export function Outcome({
-  variant,
-  yourTickets,
-  refundUsd,
-  ticketsSold,
-  ticketsNeeded,
-  originalOddsDenominator,
-  newOddsDenominator,
-  onBack,
-}: OutcomeProps) {
+interface RefundOutcomeData {
+  variant: "refund";
+  yourTickets: number;
+  refundUsd: number;
+  ticketsSold: number;
+  ticketsNeeded: number;
+}
+
+interface RerollOutcomeData {
+  variant: "reroll";
+  yourTickets: number;
+  originalOddsDenominator: number;
+  newOddsDenominator: number;
+}
+
+type OutcomeData = RefundOutcomeData | RerollOutcomeData;
+
+export function Outcome({ itemId, onBack }: OutcomeProps) {
   const { strings } = useLanguage();
-  const isRefund = variant === "refund";
+  const [data, setData] = useState<OutcomeData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setNotFound(false);
+    setError(false);
+    apiFetch(`/api/items/${itemId}/outcome`)
+      .then(async (res) => {
+        if (res.status === 404) {
+          if (!cancelled) setNotFound(true);
+          return;
+        }
+        if (!res.ok) throw new Error(`outcome fetch failed: ${res.status}`);
+        const json = (await res.json()) as OutcomeData;
+        if (!cancelled) setData(json);
+      })
+      .catch(() => {
+        if (!cancelled) setError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [itemId]);
+
+  if (loading) {
+    return <CenteredMessage onBack={onBack} backLabel={strings.outcome.backToFeed} message={strings.outcome.loading} />;
+  }
+  if (notFound) {
+    return <CenteredMessage onBack={onBack} backLabel={strings.outcome.backToFeed} message={strings.outcome.notFound} />;
+  }
+  if (error || !data) {
+    return <CenteredMessage onBack={onBack} backLabel={strings.outcome.backToFeed} message={strings.outcome.loadError} />;
+  }
+
+  const isRefund = data.variant === "refund";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, padding: "24px 0" }}>
@@ -72,28 +125,28 @@ export function Outcome({
           gap: 6,
         }}
       >
-        <FactRow label={strings.outcome.yourTicketsLabel} value={<Num>{yourTickets}</Num>} />
+        <FactRow label={strings.outcome.yourTicketsLabel} value={<Num>{data.yourTickets}</Num>} />
         {isRefund ? (
           <>
             <FactRow
               label={strings.outcome.refundAmountLabel}
-              value={<Num>+${(refundUsd ?? 0).toFixed(2)}</Num>}
+              value={<Num>+${data.refundUsd.toFixed(2)}</Num>}
               valueColor="var(--text-success)"
             />
             <FactRow
               label={strings.outcome.soldVsNeededLabel}
-              value={<Num>{`${ticketsSold ?? 0}/${ticketsNeeded ?? 0}`}</Num>}
+              value={<Num>{`${data.ticketsSold}/${data.ticketsNeeded}`}</Num>}
             />
           </>
         ) : (
           <>
             <FactRow
               label={strings.outcome.originalOddsLabel}
-              value={originalOddsDenominator != null ? <OddsText n={originalOddsDenominator} /> : "—"}
+              value={<OddsText n={data.originalOddsDenominator} />}
             />
             <FactRow
               label={strings.outcome.newOddsLabel}
-              value={newOddsDenominator != null ? <OddsText n={newOddsDenominator} /> : "—"}
+              value={<OddsText n={data.newOddsDenominator} />}
               valueColor="var(--text-success)"
             />
           </>
@@ -115,6 +168,36 @@ export function Outcome({
         }}
       >
         {strings.outcome.backToFeed}
+      </button>
+    </div>
+  );
+}
+
+function CenteredMessage({
+  message,
+  onBack,
+  backLabel,
+}: {
+  message: string;
+  onBack?: () => void;
+  backLabel: string;
+}) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, padding: "48px 0" }}>
+      <p style={{ fontSize: 14, color: "var(--text-2)", margin: 0, textAlign: "center" }}>{message}</p>
+      <button
+        onClick={onBack}
+        style={{
+          background: "none",
+          border: "1px solid var(--hairline)",
+          borderRadius: "var(--radius-sm)",
+          padding: "10px 20px",
+          fontSize: 14,
+          color: "var(--text-1)",
+          cursor: "pointer",
+        }}
+      >
+        {backLabel}
       </button>
     </div>
   );
