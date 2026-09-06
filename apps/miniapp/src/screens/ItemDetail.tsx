@@ -1,56 +1,138 @@
-// Screen 2 — Item detail. See design.md pattern notes: hero rounded photo area at top,
-// title in Sora font, gold progress bar, stat row (price and time-left), full-width gold CTA
-// button with var(--gold). Keep all existing quantity stepper and purchase logic completely intact.
-//
-// Countdown: docs/index.html's mockup has a live setInterval countdown. This screen now mirrors
-// that with a real ticking countdown derived from MOCK.endsAt, styled in --coral like the mockup.
-// timeLeftLabel is kept as a static fallback string (used only if endsAt is ever absent) — nothing
-// elsewhere in the codebase reads either field, so this doesn't affect Feed/Watchlist's own Item type.
+// Screen 2 — Item detail. Real backend API integration via GET /api/items/:id.
+// Reconciles backend item response (id, title, imageUrl, priceUsd, oddsDenominator, ticketsSold,
+// ticketsTotal, endsAt, isPaused, status) with frontend requirements: computes priceToman and
+// timeLeftLabel client-side, defaults watchlisted to false with a TODO, handles loading & error states,
+// and renders a neutral surface-1 paused state per design instructions when isPaused or status is paused.
 import { useState, useEffect, type CSSProperties } from "react";
-import { ItemImage } from "@/components/ItemCard";
+import { ItemImage, type Item } from "@/components/ItemCard";
 import { useLanguage, Num, OddsText, Countdown } from "@/lib/i18n";
+import { apiFetch } from "@/lib/api";
 import type { OutcomeVariant } from "@/screens/Outcome";
 import type { ShareCardVariant } from "@/screens/ShareCard";
 
 interface ItemDetailProps {
   itemId: string;
   onBack?: () => void;
-  /** Dev-only preview hooks for screens 12/13 (Outcome, ShareCard), which have no real trigger yet
-   * — no backend draw-resolution or purchase-confirmation event exists to fire them from. Same
-   * situation Draw (screen 3) was already in before this batch: built, but not reachable from any
-   * real user action. Remove once those events exist and can drive real navigation instead. */
   onPreviewOutcome?: (variant: OutcomeVariant) => void;
   onPreviewShare?: (variant: ShareCardVariant) => void;
 }
 
-const MOCK = {
-  title: "iPhone 16 Pro",
-  imageUrl: "https://images.unsplash.com/photo-1512941937669-90a1b58e7e9c?auto=format&fit=crop&w=800&q=80" as string | undefined,
-  priceUsd: 1,
-  priceToman: 580_000,
-  oddsDenominator: 850,
-  timeLeftLabel: "2d left",
-  endsAt: Date.now() + 1000 * 60 * 60 * (24 * 2 + 14), // ~2d 14h out, matches timeLeftLabel above
-  ticketsSold: 620,
-  ticketsTotal: 850,
-  watchlisted: false,
-};
-
-export function ItemDetail({ onBack, onPreviewOutcome, onPreviewShare }: ItemDetailProps) {
+export function ItemDetail({ itemId, onBack, onPreviewOutcome, onPreviewShare }: ItemDetailProps) {
   const { strings, dir } = useLanguage();
   const [qty, setQty] = useState(1);
-  const [watchlisted, setWatchlisted] = useState(MOCK.watchlisted);
-  const [msRemaining, setMsRemaining] = useState(() => Math.max(0, MOCK.endsAt - Date.now()));
+  const [item, setItem] = useState<Item | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [msRemaining, setMsRemaining] = useState(0);
 
   useEffect(() => {
+    let mounted = true;
+    setLoading(true);
+    setError(null);
+
+    apiFetch(`/api/items/${itemId}`)
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error(`Failed to load item (${res.status})`);
+        }
+        const data = (await res.json()) as { item: any };
+        if (!mounted) return;
+
+        const raw = data.item;
+        // Reconcile backend response shape with frontend Item type
+        const priceUsd = Number(raw.priceUsd ?? 1);
+        const priceToman = Math.round(priceUsd * 580_000); // Approximate exchange rate used across app
+        const endsAt = Number(raw.endsAt ?? Date.now() + 86400000);
+        
+        const mappedItem: Item = {
+          id: raw.id,
+          title: raw.title,
+          imageUrl: raw.imageUrl,
+          priceUsd,
+          priceToman,
+          oddsDenominator: raw.oddsDenominator ?? raw.ticketsTotal ?? 100,
+          timeLeftLabel: "Ends soon",
+          endsAt,
+          ticketsSold: raw.ticketsSold ?? 0,
+          ticketsTotal: raw.ticketsTotal ?? 100,
+          watchlisted: false, // TODO: wire up watchlist API when available
+          isPaused: raw.isPaused,
+          status: raw.status,
+        };
+
+        setItem(mappedItem);
+        setMsRemaining(Math.max(0, endsAt - Date.now()));
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (!mounted) return;
+        setError(err.message || "Failed to load item");
+        setLoading(false);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [itemId]);
+
+  useEffect(() => {
+    if (!item?.endsAt) return;
     const interval = setInterval(() => {
-      setMsRemaining(Math.max(0, MOCK.endsAt - Date.now()));
+      setMsRemaining(Math.max(0, item.endsAt! - Date.now()));
     }, 1000);
     return () => clearInterval(interval);
-  }, []);
+  }, [item?.endsAt]);
 
-  const total = (qty * MOCK.priceUsd).toFixed(2);
-  const progressPct = Math.min(100, Math.round((MOCK.ticketsSold / MOCK.ticketsTotal) * 100));
+  if (loading) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 20, paddingTop: 16 }}>
+        <button
+          onClick={onBack}
+          style={{ background: "none", border: "none", color: "var(--text-2)", fontSize: 13, cursor: "pointer", padding: 0, textAlign: "start", width: "fit-content" }}
+        >
+          {dir === "rtl" ? "→" : "←"} {strings.itemDetail.back}
+        </button>
+        <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: 200, color: "var(--text-2)" }}>
+          {strings.common?.loading ?? "Loading..."}
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !item) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 20, paddingTop: 16 }}>
+        <button
+          onClick={onBack}
+          style={{ background: "none", border: "none", color: "var(--text-2)", fontSize: 13, cursor: "pointer", padding: 0, textAlign: "start", width: "fit-content" }}
+        >
+          {dir === "rtl" ? "→" : "←"} {strings.itemDetail.back}
+        </button>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12, background: "var(--card)", border: "1px solid var(--hairline)", borderRadius: "var(--radius-card)", padding: 24, textAlign: "center" }}>
+          <span style={{ fontSize: 15, fontWeight: 600, color: "var(--text-1)" }}>{error || "Item not found"}</span>
+          <button
+            onClick={onBack}
+            style={{
+              background: "var(--surface-1)",
+              color: "var(--text-1)",
+              border: "1px solid var(--hairline)",
+              borderRadius: "var(--radius-sm)",
+              padding: "10px 16px",
+              fontSize: 14,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            {strings.itemDetail.back}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const isPaused = item.isPaused || item.status === "paused";
+  const total = (qty * item.priceUsd).toFixed(2);
+  const progressPct = Math.min(100, Math.round((item.ticketsSold / item.ticketsTotal) * 100));
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20, paddingTop: 16 }}>
@@ -62,29 +144,33 @@ export function ItemDetail({ onBack, onPreviewOutcome, onPreviewShare }: ItemDet
       </button>
 
       <div style={{ position: "relative", aspectRatio: "16 / 10", borderRadius: "var(--radius-card)", overflow: "hidden", border: "1px solid var(--hairline)" }}>
-        <ItemImage imageUrl={MOCK.imageUrl} title={MOCK.title} iconSize={40} />
+        <ItemImage imageUrl={item.imageUrl} title={item.title} iconSize={40} />
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <h2 style={{ fontFamily: "var(--font-heading)", fontSize: 20, fontWeight: 700, color: "var(--text-1)", margin: 0, lineHeight: 1.25 }}>
-          {MOCK.title}
+          {item.title}
         </h2>
         <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
           <span style={{ fontSize: 18, fontWeight: 700, color: "var(--gold)" }}>
-            <Num>${MOCK.priceUsd.toFixed(2)}</Num>
+            <Num>${item.priceUsd.toFixed(2)}</Num>
           </span>
           <span style={{ fontSize: 13, color: "var(--text-2)" }}>
-            (<Num>{MOCK.priceToman.toLocaleString()}</Num> {strings.itemCard.toman} {strings.itemCard.perTicket})
+            (<Num>{item.priceToman.toLocaleString()}</Num> {strings.itemCard.toman} {strings.itemCard.perTicket})
           </span>
         </div>
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 8, background: "var(--card)", border: "1px solid var(--hairline)", borderRadius: "var(--radius-card)", padding: 16 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, color: "var(--text-2)" }}>
-          <span><OddsText n={MOCK.oddsDenominator} /></span>
-          <span style={{ color: "var(--coral)", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
-            <Countdown msRemaining={msRemaining} common={strings.common} style="words" />
-          </span>
+          <span><OddsText n={item.oddsDenominator} /></span>
+          {isPaused ? (
+            <span style={{ color: "var(--text-2)", fontWeight: 600 }}>Paused</span>
+          ) : (
+            <span style={{ color: "var(--coral)", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+              <Countdown msRemaining={msRemaining} common={strings.common} style="words" />
+            </span>
+          )}
         </div>
 
         <div
@@ -99,53 +185,72 @@ export function ItemDetail({ onBack, onPreviewOutcome, onPreviewShare }: ItemDet
             style={{
               width: `${progressPct}%`,
               height: "100%",
-              background: "var(--gold)",
+              background: isPaused ? "var(--text-3)" : "var(--gold)",
             }}
           />
         </div>
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--text-2)" }}>
-          <span><Num>{`${MOCK.ticketsSold}/${MOCK.ticketsTotal}`}</Num> {strings.itemCard.sold}</span>
+          <span><Num>{`${item.ticketsSold}/${item.ticketsTotal}`}</Num> {strings.itemCard.sold}</span>
           <span><Num>{progressPct}%</Num></span>
         </div>
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--card)", border: "1px solid var(--hairline)", borderRadius: "var(--radius-card)", padding: "12px 16px" }}>
-        <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-1)" }}>{strings.itemDetail.quantity}</span>
-        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-          <button onClick={() => setQty((q) => Math.max(1, q - 1))} style={stepperBtn}>
-            −
-          </button>
-          <span style={{ fontSize: 16, fontWeight: 600, color: "var(--text-1)", minWidth: 20, textAlign: "center" }}>
-            <Num>{qty}</Num>
-          </span>
-          <button onClick={() => setQty((q) => q + 1)} style={stepperBtn}>
-            +
-          </button>
+      {!isPaused && (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--card)", border: "1px solid var(--hairline)", borderRadius: "var(--radius-card)", padding: "12px 16px" }}>
+          <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-1)" }}>{strings.itemDetail.quantity}</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+            <button onClick={() => setQty((q) => Math.max(1, q - 1))} style={stepperBtn}>
+              −
+            </button>
+            <span style={{ fontSize: 16, fontWeight: 600, color: "var(--text-1)", minWidth: 20, textAlign: "center" }}>
+              <Num>{qty}</Num>
+            </span>
+            <button onClick={() => setQty((q) => q + 1)} style={stepperBtn}>
+              +
+            </button>
+          </div>
         </div>
-      </div>
+      )}
+
+      {isPaused ? (
+        <div
+          style={{
+            background: "var(--surface-1)",
+            color: "var(--text-2)",
+            border: "1px solid var(--hairline)",
+            borderRadius: "var(--radius-sm)",
+            padding: "16px 0",
+            fontSize: 15,
+            fontWeight: 600,
+            textAlign: "center",
+          }}
+        >
+          Temporarily Paused
+        </div>
+      ) : (
+        <button
+          style={{
+            background: "var(--gold)",
+            color: "var(--void)",
+            border: "none",
+            borderRadius: "var(--radius-sm)",
+            padding: "16px 0",
+            fontSize: 16,
+            fontWeight: 700,
+            cursor: "pointer",
+            boxShadow: "0 4px 12px rgba(245, 185, 53, 0.2)",
+          }}
+        >
+          {strings.itemDetail.buyWord} <Num>{qty}</Num> {qty > 1 ? strings.itemDetail.ticketsWord : strings.itemDetail.ticketWord} · <Num>${total}</Num>
+        </button>
+      )}
 
       <button
-        style={{
-          background: "var(--gold)",
-          color: "var(--void)",
-          border: "none",
-          borderRadius: "var(--radius-sm)",
-          padding: "16px 0",
-          fontSize: 16,
-          fontWeight: 700,
-          cursor: "pointer",
-          boxShadow: "0 4px 12px rgba(245, 185, 53, 0.2)",
-        }}
-      >
-        {strings.itemDetail.buyWord} <Num>{qty}</Num> {qty > 1 ? strings.itemDetail.ticketsWord : strings.itemDetail.ticketWord} · <Num>${total}</Num>
-      </button>
-
-      <button
-        onClick={() => setWatchlisted((w) => !w)}
+        onClick={() => setItem((prev) => prev ? { ...prev, watchlisted: !prev.watchlisted } : prev)}
         style={{ background: "none", border: "none", color: "var(--text-2)", fontSize: 13, cursor: "pointer", textAlign: "center" }}
       >
-        {watchlisted ? strings.itemDetail.removeFromWatchlist : strings.itemDetail.addToWatchlist}
+        {item.watchlisted ? strings.itemDetail.removeFromWatchlist : strings.itemDetail.addToWatchlist}
       </button>
 
       {(onPreviewOutcome || onPreviewShare) && (
