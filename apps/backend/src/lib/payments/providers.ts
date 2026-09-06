@@ -1,5 +1,12 @@
 import type { WalletTopupRequestRow } from "@/lib/db/types";
 
+// Placeholder pending an admin-configurable platform setting (see plan.md Admin Panel --
+// Platform-wide settings for the precedent: usd_to_toman_rate/default_margin_pct live there,
+// not as code constants -- this should eventually move to platform_settings the same way).
+// Single source of truth so apps/backend/src/api/routes/wallet.ts and
+// apps/backend/src/queues/consumer.ts can't drift out of sync with two separately-hardcoded copies.
+export const FIRST_CHARGE_BONUS_PCT = 0.10;
+
 export interface CreateRequestInput {
   userId: string;
   requestedAmount?: number;
