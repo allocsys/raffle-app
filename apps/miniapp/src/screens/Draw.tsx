@@ -3,12 +3,16 @@
 // Per design.md, only the reveal state (a completed draw with a winner) is designed -- the live
 // spin/countdown state is still TBD since motion can't be mocked statically. This screen therefore
 // only fully renders `status === "completed"`. For `pending` (item sold out but draw not yet
-// executed by the queue consumer) and `rerolled` (see plan.md Trust & Fairness -- reroll path),
-// there is no designed UI here; those show a plain status line rather than fabricating a reveal
-// that hasn't happened, or silently reusing the win-reveal layout for a state it wasn't designed
-// for. `rerolled` overlaps conceptually with Outcome.tsx's reroll variant, but Outcome currently
-// takes hardcoded dev-preview props rather than fetching this endpoint -- reconciling the two is
-// left as a follow-up, not assumed here.
+// executed by the queue consumer) there is no designed UI, so it shows a plain status line rather
+// than fabricating a reveal that hasn't happened.
+//
+// `rerolled` is handled differently: Outcome.tsx's reroll variant is the CANONICAL screen for a
+// rerolled item (it carries the odds-narrowing context -- original vs. new odds -- which matters
+// more for a reroll than a bare winning-ticket reveal, and a refunded item never even gets a
+// `draws` row to hang a Draw-screen reveal off in the first place). So instead of rendering its
+// own status line for `rerolled`, this screen calls `onRerolled` once and lets the caller (see
+// App.tsx) redirect to Outcome -- this keeps a single source of truth for "what happened to this
+// item" rather than two screens telling different halves of the same story.
 import { useEffect, useState } from "react";
 import { useLanguage, Ltr, Num } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
@@ -16,6 +20,10 @@ import { apiFetch } from "@/lib/api";
 interface DrawProps {
   itemId: string;
   onBack?: () => void;
+  // Called once, as soon as a `rerolled` status is fetched, so the caller can redirect to
+  // Outcome.tsx (the canonical screen for that status -- see file header comment). Not called for
+  // `pending`/`completed`/`error`/`notFound`, which this screen still renders itself.
+  onRerolled?: (itemId: string) => void;
 }
 
 interface DrawData {
@@ -36,7 +44,7 @@ function winnerLabel(d: DrawData): string {
   return "";
 }
 
-export function Draw({ itemId, onBack }: DrawProps) {
+export function Draw({ itemId, onBack, onRerolled }: DrawProps) {
   const { strings } = useLanguage();
   const [data, setData] = useState<DrawData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -56,7 +64,12 @@ export function Draw({ itemId, onBack }: DrawProps) {
         }
         if (!res.ok) throw new Error(`draw fetch failed: ${res.status}`);
         const json = (await res.json()) as DrawData;
-        if (!cancelled) setData(json);
+        if (cancelled) return;
+        if (json.status === "rerolled" && onRerolled) {
+          onRerolled(itemId);
+          return;
+        }
+        setData(json);
       })
       .catch(() => {
         if (!cancelled) setError(true);
@@ -67,7 +80,7 @@ export function Draw({ itemId, onBack }: DrawProps) {
     return () => {
       cancelled = true;
     };
-  }, [itemId]);
+  }, [itemId, onRerolled]);
 
   if (loading) {
     return <CenteredMessage onBack={onBack} backLabel={strings.draw.backToFeed} message={strings.draw.loading} />;
@@ -79,7 +92,9 @@ export function Draw({ itemId, onBack }: DrawProps) {
     return <CenteredMessage onBack={onBack} backLabel={strings.draw.backToFeed} message={strings.draw.loadError} />;
   }
   if (data.status !== "completed") {
-    // pending or rerolled -- no reveal UI designed for these yet (see file header comment).
+    // Only `pending` reaches here now -- `rerolled` redirects via onRerolled above (or, if the
+    // caller didn't pass one, falls through to this same message as a safe default rather than
+    // silently rendering nothing).
     return (
       <CenteredMessage
         onBack={onBack}
