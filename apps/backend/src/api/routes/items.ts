@@ -12,8 +12,17 @@ itemsRoute.get("/", requireAuth("read"), async (c) => {
   // is_paused (migrations/0005_items_is_paused.sql) is a separate admin-override axis from
   // `status` -- a paused item is still status='open' (sales aren't otherwise resolved), so this
   // must be excluded explicitly or paused items would keep appearing (and being buyable) in the feed.
+  //
+  // NOTE: Hyperdrive caches read-only SELECT queries by default and does not invalidate on writes
+  // elsewhere -- without the comment below, this exact query text getting cached means a newly
+  // created (or newly paused/resolved) listing can silently fail to appear/disappear here for as
+  // long as the cache entry lives, even though the row is correct in Postgres. Referencing now()
+  // in a comment forces Hyperdrive to treat the query as uncacheable (see adminSettings.ts's
+  // loadSettingsWithUpdaterName for the fuller explanation, and this file's own GET /:id below for
+  // the same pattern already applied there). Do not remove.
   const items = await sql<ItemRow[]>`
     select * from items where status = 'open' and is_paused = false order by ends_at asc limit 50
+    -- cache-bust: now()
   `;
   return c.json({ items: items.map(toItemResponse) });
 });
