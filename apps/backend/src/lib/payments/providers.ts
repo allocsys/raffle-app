@@ -119,7 +119,7 @@ export const starsProvider: TopupProvider = {
       }),
     });
 
-    const data = await res.json<{ ok: boolean; result?: string; description?: string }>();
+    const data = (await res.json()) as { ok: boolean; result?: string; description?: string };
     if (!data.ok || !data.result) {
       throw new Error(`Telegram createInvoiceLink failed: ${data.description ?? "unknown error"}`);
     }
