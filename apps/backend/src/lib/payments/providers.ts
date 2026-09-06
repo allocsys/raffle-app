@@ -12,7 +12,19 @@ export interface CreateRequestInput {
   // from WalletTopupRequestRow.user_id, which is `string` because postgres.js returns bigint columns as strings.
   requestedAmount?: number;
   gateway?: string;
+  // Only starsProvider needs this (to call Telegram's createInvoiceLink Bot API method).
+  // Threaded through from the route handler's c.env.BOT_TOKEN rather than widening TopupProvider
+  // itself to take an env/context param -- every other provider ignores it.
+  botToken?: string;
 }
+
+// Placeholder pending an admin-configurable platform setting, same precedent as
+// FIRST_CHARGE_BONUS_PCT above and usd_to_toman_rate in platform_settings (plan.md Admin Panel).
+// Telegram doesn't publish an official USD-per-Star rate (it varies by region/platform cut), so
+// this is a rough placeholder, not a sourced figure -- tracked as an open question in plan.md.
+// Needed here so real Stars confirmations (see bot.ts's successful_payment handler) can actually
+// credit a wallet in USD; do not treat this number as authoritative.
+export const STARS_TO_USD_RATE = 0.015;
 
 export interface CreateRequestResult {
   clientDetails: Record<string, unknown>;
