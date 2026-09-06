@@ -42,5 +42,5 @@ export default {
   // Cron trigger (see wrangler.toml [triggers]) -- the only thing that discovers items whose
   // deadline passed without a full sell-out (see checkDeadlines' comment in consumer.ts for why
   // this didn't exist before and what broke as a result).
-  scheduled: (_event: ScheduledEvent, env: Env, ctx: ExecutionContext) => ctx.waitUntil(checkDeadlines(env)),
+  scheduled: (_event: ScheduledController, env: Env, ctx: ExecutionContext) => ctx.waitUntil(checkDeadlines(env)),
 } satisfies ExportedHandler<Env, DrawQueueMessage>;
