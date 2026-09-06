@@ -14,6 +14,7 @@ import { Outcome } from "@/screens/Outcome";
 import { ShareCard, type ShareCardVariant } from "@/screens/ShareCard";
 import { type Item } from "@/components/ItemCard";
 import { apiFetch } from "@/lib/api";
+import { PlatformRateProvider, usePlatformRate } from "@/lib/platformRate";
 
 // Navigation: bottom tabs (Feed/Watchlist/Wallet/Profile) plus a lightweight stack for screens
 // that sit outside the tab bar. Profile renders Settings (screen 20), which links out to Referral
@@ -36,9 +37,18 @@ type Route =
   | { screen: "outcome"; itemId: string }
   | { screen: "share"; variant: ShareCardVariant };
 
-type FetchedItem = Omit<Item, "watchlisted">;
+type FetchedItem = Omit<Item, "watchlisted" | "priceToman">;
 
 export function App() {
+  return (
+    <PlatformRateProvider>
+      <AppInner />
+    </PlatformRateProvider>
+  );
+}
+
+function AppInner() {
+  const usdToTomanRate = usePlatformRate();
   const [activeTab, setActiveTab] = useState<TabKey>("feed");
   const [route, setRoute] = useState<Route>({ screen: "tabs" });
   const [showBonus, setShowBonus] = useState(false);
@@ -74,7 +84,6 @@ export function App() {
             title: raw.title,
             imageUrl: raw.imageUrl,
             priceUsd,
-            priceToman: Math.round(priceUsd * 580_000), // matches the rate used across the app
             oddsDenominator: raw.oddsDenominator ?? raw.ticketsTotal ?? 100,
             // Not rendered anywhere -- screens render a live Countdown from endsAt instead. Left
             // blank rather than a hardcoded/misleading label, same precedent as ItemDetail.tsx.
@@ -100,8 +109,12 @@ export function App() {
     };
   }, []);
 
+  // priceToman is derived here (not baked in at fetch time) so that if the platform rate
+  // resolves asynchronously after items have already loaded, prices update to match rather than
+  // staying stuck on the fallback rate PlatformRateProvider used while its own fetch was pending.
   const items: Item[] = rawItems.map((item) => ({
     ...item,
+    priceToman: Math.round(item.priceUsd * usdToTomanRate),
     watchlisted: watchlistedIds.has(item.id),
   }));
 

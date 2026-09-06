@@ -95,6 +95,8 @@ export interface Strings {
     loading: string;
     loadError: string;
     noTransactions: string;
+    ticketWord: string;
+    ticketsWord: string;
     txType: {
       topupCrypto: string;
       topupStars: string;
@@ -275,6 +277,8 @@ const en: Strings = {
     loading: "Loading wallet...",
     loadError: "Couldn't load your wallet. Try again shortly.",
     noTransactions: "No transactions yet",
+    ticketWord: "ticket",
+    ticketsWord: "tickets",
     txType: {
       topupCrypto: "Crypto top-up",
       topupStars: "Telegram Stars top-up",
@@ -460,6 +464,8 @@ const fa: Strings = {
     loading: "در حال بارگذاری کیف پول...",
     loadError: "بارگذاری کیف پول با خطا مواجه شد. کمی بعد دوباره امتحان کنید.",
     noTransactions: "هنوز تراکنشی ثبت نشده",
+    ticketWord: "بلیت",
+    ticketsWord: "بلیت",
     txType: {
       topupCrypto: "شارژ ارز دیجیتال",
       topupStars: "شارژ استارز تلگرام",

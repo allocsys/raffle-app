@@ -7,17 +7,14 @@
 //
 // Balance + transaction history now come from the real GET /api/wallet backend
 // (apps/backend/src/api/routes/wallet.ts). That endpoint returns `{ balanceUsd, transactions:
-// [{ id, amountUsd, type, createdAt }] }` — it does NOT return an item title or ticket quantity
-// for `ticket_purchase` rows (only a `reference_id` pointing at the item, not fetched here to
-// keep this simple and avoid N+1 lookups), so each row is labeled purely from its `type` via the
-// txType i18n dictionary rather than a fabricated item name. Sign (credit/debit) comes from
-// whether amountUsd is positive or negative. Top-up METHODS below are still a static list — no
-// backend concept of "available methods" exists to fetch.
+// [{ id, amountUsd, type, createdAt, itemTitle, quantity }] }`. Ticket-purchase rows are
+// joined backend-side against items to display the item name and ticket quantity.
 import { useState, useEffect, type CSSProperties } from "react";
 import { IconChevronRight, IconExternalLink } from "@tabler/icons-react";
 import { useLanguage, Num } from "@/lib/i18n";
 import type { TopUpMethodId } from "@/screens/TopUpDetail";
 import { apiFetch } from "@/lib/api";
+import { usePlatformRate } from "@/lib/platformRate";
 import type { Strings } from "@/lib/i18n";
 
 interface WalletProps {
@@ -49,6 +46,8 @@ interface Transaction {
   amountUsd: number;
   type: TxType;
   createdAt: number;
+  itemTitle?: string;
+  quantity?: number;
 }
 
 function txLabel(type: TxType, txType: Strings["wallet"]["txType"]): string {
@@ -85,6 +84,7 @@ function formatDate(ms: number): string {
 
 export function Wallet({ onTopUp, onSelectMethod }: WalletProps) {
   const { strings } = useLanguage();
+  const usdToTomanRate = usePlatformRate();
   const [balanceUsd, setBalanceUsd] = useState(0);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
@@ -115,7 +115,7 @@ export function Wallet({ onTopUp, onSelectMethod }: WalletProps) {
     };
   }, []);
 
-  const balanceToman = Math.round(balanceUsd * 580_000); // matches the rate used across the app
+  const balanceToman = Math.round(balanceUsd * usdToTomanRate);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
@@ -225,6 +225,7 @@ export function Wallet({ onTopUp, onSelectMethod }: WalletProps) {
           >
             {transactions.map((tx, i) => {
               const credit = tx.amountUsd >= 0;
+              const titleText = tx.itemTitle || txLabel(tx.type, strings.wallet.txType);
               return (
                 <div
                   key={tx.id}
@@ -237,8 +238,15 @@ export function Wallet({ onTopUp, onSelectMethod }: WalletProps) {
                   }}
                 >
                   <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                    <span style={{ fontSize: 14 }}>{txLabel(tx.type, strings.wallet.txType)}</span>
-                    <span style={{ fontSize: 12, color: "var(--text-muted)" }}><Num>{formatDate(tx.createdAt)}</Num></span>
+                    <span style={{ fontSize: 14, fontWeight: tx.itemTitle ? 500 : 400 }}>{titleText}</span>
+                    <span style={{ fontSize: 12, color: "var(--text-muted)", display: "flex", alignItems: "center", gap: 4 }}>
+                      {tx.quantity !== undefined && (
+                        <>
+                          <Num>{tx.quantity}</Num> {tx.quantity > 1 ? strings.wallet.ticketsWord : strings.wallet.ticketWord} ·{" "}
+                        </>
+                      )}
+                      <Num>{formatDate(tx.createdAt)}</Num>
+                    </span>
                   </span>
                   <span
                     style={{
