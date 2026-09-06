@@ -178,10 +178,10 @@ function AppInner() {
             onComplete={(res) => {
               setRoute({ screen: "tabs" });
               setActiveTab("wallet");
-              if (res.isFirstChargeBonus) {
+              if (res.isFirstChargeBonus && res.amountUsd != null && res.bonusAmountUsd != null) {
                 setBonusDetails({
                   topUpUsd: res.amountUsd,
-                  bonusUsd: res.bonusAmountUsd ?? 0,
+                  bonusUsd: res.bonusAmountUsd,
                 });
               }
             }}
