@@ -37,7 +37,7 @@ type Route =
   | { screen: "outcome"; itemId: string }
   | { screen: "share"; variant: ShareCardVariant };
 
-type FetchedItem = Omit<Item, "watchlisted">;
+type FetchedItem = Omit<Item, "watchlisted" | "priceToman">;
 
 export function App() {
   return (
@@ -84,7 +84,6 @@ function AppInner() {
             title: raw.title,
             imageUrl: raw.imageUrl,
             priceUsd,
-            priceToman: Math.round(priceUsd * usdToTomanRate),
             oddsDenominator: raw.oddsDenominator ?? raw.ticketsTotal ?? 100,
             // Not rendered anywhere -- screens render a live Countdown from endsAt instead. Left
             // blank rather than a hardcoded/misleading label, same precedent as ItemDetail.tsx.
@@ -110,8 +109,12 @@ function AppInner() {
     };
   }, []);
 
+  // priceToman is derived here (not baked in at fetch time) so that if the platform rate
+  // resolves asynchronously after items have already loaded, prices update to match rather than
+  // staying stuck on the fallback rate PlatformRateProvider used while its own fetch was pending.
   const items: Item[] = rawItems.map((item) => ({
     ...item,
+    priceToman: Math.round(item.priceUsd * usdToTomanRate),
     watchlisted: watchlistedIds.has(item.id),
   }));
 
