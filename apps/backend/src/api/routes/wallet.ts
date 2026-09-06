@@ -27,21 +27,34 @@ walletRoute.get("/", requireAuth("read"), async (c) => {
   // NOTE: Hyperdrive caches read-only SELECT queries by default and does not invalidate on writes.
   // `now()` below is a comment that forces Hyperdrive to treat this query as uncacheable.
   // Do not remove as dead code.
-  const transactions = await sql<WalletTransactionRow[]>`
-    select * from wallet_transactions
-    where user_id = ${telegramUser.id}
-    order by created_at desc
+  const transactions = await sql<(WalletTransactionRow & { item_title: string | null; item_ticket_price: string | null })[]>`
+    select t.*, i.title as item_title, i.ticket_price_usd as item_ticket_price
+    from wallet_transactions t
+    left join items i on i.id = t.reference_id
+    where t.user_id = ${telegramUser.id}
+    order by t.created_at desc
     limit 50
     -- cache-bust: now()
   `;
 
   return c.json({
     balanceUsd: Number(balance),
-    transactions: transactions.map((t) => ({
-      id: t.id,
-      amountUsd: Number(t.amount_usd),
-      type: t.type,
-      createdAt: t.created_at.getTime(),
-    })),
+    transactions: transactions.map((t) => {
+      let quantity: number | undefined = undefined;
+      if (t.type === "ticket_purchase" && t.item_ticket_price) {
+        const price = Number(t.item_ticket_price);
+        if (price > 0) {
+          quantity = Math.round(Math.abs(Number(t.amount_usd)) / price);
+        }
+      }
+      return {
+        id: t.id,
+        amountUsd: Number(t.amount_usd),
+        type: t.type,
+        createdAt: t.created_at.getTime(),
+        itemTitle: t.item_title ?? undefined,
+        quantity,
+      };
+    }),
   });
 });
