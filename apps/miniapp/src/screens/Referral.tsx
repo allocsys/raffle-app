@@ -1,41 +1,90 @@
 // Screen 5 — Referral. See design.md pattern notes: referral link card (monospace, text-accent,
 // centered) with a share CTA below; two stat mini-cards (referred/earned) matching the item-detail
-// stat-pair pattern; a SEGMENTED tier progress bar (solid accent = verified referrals that count
-// toward the tier, lighter accent tint = started-but-unconverted) with a dot-legend underneath;
-// referred users list reusing the wallet transaction-history row-list pattern with avatar-initial
-// circles. Scaffold: mock data, share/copy are stubs (no real Telegram share-sheet call yet).
-import { useState } from "react";
+// stat-pair pattern; a SEGMENTED progress bar showing the real active-vs-joined-only split of
+// referred users (dot-legend underneath); referred users list reusing the wallet
+// transaction-history row-list pattern with avatar-initial circles.
+//
+// Wired to real GET /api/referral (referralLink, referredCount, earnedUsd, referredUsers).
+//
+// IMPORTANT: there is no tier system anywhere in the backend (no tier table/thresholds). An
+// earlier version of this screen had a fabricated "invite N more verified friends for the next
+// tier" progress bar against a hardcoded TIER_TARGET=20 — that number didn't come from anywhere
+// real. Removed. The segmented bar below shows the real proportion of referredUsers who have
+// ever topped up (`hasActivity`, a real DB-derived proxy — see referral.ts's route comment) vs
+// those who only joined — a real breakdown of real data, not a target/threshold that doesn't
+// exist yet. If a real tiered-rewards mechanism gets built later, this is the place to add it.
+import { useEffect, useState } from "react";
 import { IconShare } from "@tabler/icons-react";
 import { useLanguage, Ltr, Num } from "@/lib/i18n";
+import { apiFetch } from "@/lib/api";
 
 interface ReferralProps {
   onBack?: () => void;
 }
 
-const MOCK_LINK = "t.me/rafflebot?start=ref_8f2a1c";
+interface ReferredUser {
+  id: string;
+  username: string | null;
+  firstName: string | null;
+  hasActivity: boolean;
+}
 
-const MOCK_STATS = { referred: 14, earnedUsd: 32.5 };
+interface ReferralData {
+  referralLink: string;
+  referredCount: number;
+  earnedUsd: number;
+  referredUsers: ReferredUser[];
+}
 
-// Tier target: 20 verified referrals for next tier.
-const TIER_TARGET = 20;
-const MOCK_VERIFIED = 9;
-const MOCK_PENDING = 5; // started but not yet verified/converted
+function displayLabel(u: ReferredUser): string {
+  if (u.username) return `@${u.username}`;
+  if (u.firstName) return u.firstName;
+  return `#${u.id}`;
+}
 
-const MOCK_REFERRED_USERS = [
-  { id: "u1", handle: "@sara_m", initial: "S", activity: "toppedUp" as const },
-  { id: "u2", handle: "@rezakh", initial: "R", activity: "joined" as const },
-  { id: "u3", handle: "@niloofar_a", initial: "N", activity: "toppedUp" as const },
-];
+function initialFor(u: ReferredUser): string {
+  const source = u.username ?? u.firstName ?? u.id;
+  return source.charAt(0).toUpperCase();
+}
 
 export function Referral({ onBack }: ReferralProps) {
   const { strings, dir } = useLanguage();
   const [copied, setCopied] = useState(false);
+  const [data, setData] = useState<ReferralData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
-  const verifiedPct = Math.min(100, Math.round((MOCK_VERIFIED / TIER_TARGET) * 100));
-  const pendingPct = Math.min(100 - verifiedPct, Math.round((MOCK_PENDING / TIER_TARGET) * 100));
-  const remaining = Math.max(0, TIER_TARGET - MOCK_VERIFIED);
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(false);
+    apiFetch("/api/referral")
+      .then((res) => {
+        if (!res.ok) throw new Error(`referral fetch failed: ${res.status}`);
+        return res.json() as Promise<ReferralData>;
+      })
+      .then((json) => {
+        if (!cancelled) setData(json);
+      })
+      .catch(() => {
+        if (!cancelled) setError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  function handleShare() {
+  async function handleCopy() {
+    if (!data) return;
+    try {
+      await navigator.clipboard.writeText(data.referralLink);
+    } catch {
+      // Clipboard API can be unavailable/blocked (e.g. no secure context) — the visible link
+      // text itself is still selectable/copyable by hand, so this failure is silent by design.
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   }
@@ -53,103 +102,123 @@ export function Referral({ onBack }: ReferralProps) {
         {strings.referral.title}
       </h2>
 
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: 10,
-          background: "var(--card)",
-          border: "1px solid var(--hairline)",
-          borderRadius: "var(--radius-card)",
-          padding: 20,
-          textAlign: "center",
-        }}
-      >
-        <span style={{ fontSize: 12, color: "var(--text-2)" }}>{strings.referral.linkCaption}</span>
-        <span style={{ fontFamily: "var(--font-mono, monospace)", fontSize: 14, color: "var(--gold)" }}>
-          <Ltr>{MOCK_LINK}</Ltr>
-        </span>
-        <button
-          onClick={handleShare}
-          style={{
-            marginTop: 4,
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            background: "var(--gold)",
-            color: "var(--void)",
-            border: "none",
-            borderRadius: "var(--radius-sm)",
-            padding: "10px 20px",
-            fontSize: 14,
-            fontWeight: 600,
-            cursor: "pointer",
-          }}
-        >
-          <IconShare size={16} stroke={1.75} />
-          {copied ? strings.referral.copied : strings.referral.share}
-        </button>
-      </div>
+      {loading && <p style={{ fontSize: 14, color: "var(--text-2)" }}>{strings.referral.loading}</p>}
+      {!loading && error && <p style={{ fontSize: 14, color: "var(--text-2)" }}>{strings.referral.loadError}</p>}
 
-      <div style={{ display: "flex", gap: 12 }}>
-        <StatCard label={strings.referral.referredLabel} value={<Num>{MOCK_STATS.referred}</Num>} />
-        <StatCard label={strings.referral.earnedLabel} value={<Num>${MOCK_STATS.earnedUsd.toFixed(2)}</Num>} />
-      </div>
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <div style={{ height: 8, borderRadius: 4, background: "var(--surface-1)", overflow: "hidden", display: "flex" }}>
-          <div style={{ width: `${verifiedPct}%`, height: "100%", background: "var(--gold)" }} />
-          <div style={{ width: `${pendingPct}%`, height: "100%", background: "var(--bg-accent)" }} />
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 16, fontSize: 12, color: "var(--text-2)" }}>
-          <LegendDot color="var(--gold)" label={strings.referral.verifiedLegend} count={MOCK_VERIFIED} />
-          <LegendDot color="var(--bg-accent)" label={strings.referral.pendingLegend} count={MOCK_PENDING} />
-        </div>
-        <p style={{ fontSize: 12, color: "var(--text-2)", margin: 0 }}>
-          {strings.referral.tierHelperPrefix} <Num>{remaining}</Num> {strings.referral.tierHelperSuffix}
-        </p>
-      </div>
-
-      <div>
-        <p style={{ fontSize: 13, color: "var(--text-2)", marginBottom: 8 }}>{strings.referral.referredUsersTitle}</p>
-        <div style={{ border: "1px solid var(--hairline)", borderRadius: "var(--radius-sm)", overflow: "hidden" }}>
-          {MOCK_REFERRED_USERS.map((u, i) => (
-            <div
-              key={u.id}
+      {!loading && !error && data && (
+        <>
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 10,
+              background: "var(--card)",
+              border: "1px solid var(--hairline)",
+              borderRadius: "var(--radius-card)",
+              padding: 20,
+              textAlign: "center",
+            }}
+          >
+            <span style={{ fontSize: 12, color: "var(--text-2)" }}>{strings.referral.linkCaption}</span>
+            <span style={{ fontFamily: "var(--font-mono, monospace)", fontSize: 14, color: "var(--gold)" }}>
+              <Ltr>{data.referralLink}</Ltr>
+            </span>
+            <button
+              onClick={handleCopy}
               style={{
+                marginTop: 4,
                 display: "flex",
                 alignItems: "center",
-                gap: 10,
-                padding: "12px 14px",
-                borderTop: i === 0 ? "none" : "1px solid var(--hairline)",
+                gap: 6,
+                background: "var(--gold)",
+                color: "var(--void)",
+                border: "none",
+                borderRadius: "var(--radius-sm)",
+                padding: "10px 20px",
+                fontSize: 14,
+                fontWeight: 600,
+                cursor: "pointer",
               }}
             >
-              <div
-                style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: "50%",
-                  background: "var(--bg-accent)",
-                  color: "var(--gold)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontSize: 13,
-                  fontWeight: 600,
-                  flexShrink: 0,
-                }}
-              >
-                {u.initial}
-              </div>
-              <span style={{ fontSize: 14, color: "var(--text-1)" }}><Ltr>{u.handle}</Ltr></span>
-              <span style={{ fontSize: 12, color: "var(--text-2)", marginInlineStart: "auto" }}>
-                {u.activity === "joined" ? strings.referral.joinedWord : strings.referral.toppedUpWord}
-              </span>
+              <IconShare size={16} stroke={1.75} />
+              {copied ? strings.referral.copied : strings.referral.share}
+            </button>
+          </div>
+
+          <div style={{ display: "flex", gap: 12 }}>
+            <StatCard label={strings.referral.referredLabel} value={<Num>{data.referredCount}</Num>} />
+            <StatCard label={strings.referral.earnedLabel} value={<Num>${data.earnedUsd.toFixed(2)}</Num>} />
+          </div>
+
+          {data.referredUsers.length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {(() => {
+                const total = data.referredUsers.length;
+                const active = data.referredUsers.filter((u) => u.hasActivity).length;
+                const activePct = Math.round((active / total) * 100);
+                const joinedOnlyPct = 100 - activePct;
+                return (
+                  <>
+                    <div style={{ height: 8, borderRadius: 4, background: "var(--surface-1)", overflow: "hidden", display: "flex" }}>
+                      <div style={{ width: `${activePct}%`, height: "100%", background: "var(--gold)" }} />
+                      <div style={{ width: `${joinedOnlyPct}%`, height: "100%", background: "var(--bg-accent)" }} />
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 16, fontSize: 12, color: "var(--text-2)" }}>
+                      <LegendDot color="var(--gold)" label={strings.referral.activeLegend} count={active} />
+                      <LegendDot color="var(--bg-accent)" label={strings.referral.joinedOnlyLegend} count={total - active} />
+                    </div>
+                  </>
+                );
+              })()}
             </div>
-          ))}
-        </div>
-      </div>
+          )}
+
+          <div>
+            <p style={{ fontSize: 13, color: "var(--text-2)", marginBottom: 8 }}>{strings.referral.referredUsersTitle}</p>
+            {data.referredUsers.length === 0 ? (
+              <p style={{ fontSize: 13, color: "var(--text-2)" }}>{strings.referral.noReferrals}</p>
+            ) : (
+              <div style={{ border: "1px solid var(--hairline)", borderRadius: "var(--radius-sm)", overflow: "hidden" }}>
+                {data.referredUsers.map((u, i) => (
+                  <div
+                    key={u.id}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 10,
+                      padding: "12px 14px",
+                      borderTop: i === 0 ? "none" : "1px solid var(--hairline)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: "50%",
+                        background: "var(--bg-accent)",
+                        color: "var(--gold)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontSize: 13,
+                        fontWeight: 600,
+                        flexShrink: 0,
+                      }}
+                    >
+                      {initialFor(u)}
+                    </div>
+                    <span style={{ fontSize: 14, color: "var(--text-1)" }}><Ltr>{displayLabel(u)}</Ltr></span>
+                    <span style={{ fontSize: 12, color: "var(--text-2)", marginInlineStart: "auto" }}>
+                      {u.hasActivity ? strings.referral.toppedUpWord : strings.referral.joinedWord}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }
