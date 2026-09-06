@@ -9,18 +9,33 @@
 // (apps/backend/src/api/routes/wallet.ts). That endpoint returns `{ balanceUsd, transactions:
 // [{ id, amountUsd, type, createdAt, itemTitle, quantity }] }`. Ticket-purchase rows are
 // joined backend-side against items to display the item name and ticket quantity.
-import { useState, useEffect, type CSSProperties } from "react";
-import { IconChevronRight, IconExternalLink } from "@tabler/icons-react";
+//
+// Telegram Stars is now wired to the real backend too (previously a no-op stub): tapping the row
+// calls POST /api/wallet/topup(method:'stars') for a real Bot API invoice link, then opens
+// Telegram's native payment sheet via WebApp.openInvoice (see lib/telegram.ts). On 'paid', polls
+// GET /api/wallet/topup/:id -- same pattern as TopUpDetail.tsx -- until the backend's
+// successful_payment webhook confirms it, then reports the result up via onStarsComplete (reusing
+// TopUpDetail's TopUpCompleteResult shape) so App.tsx can show the FirstChargeBonus modal exactly
+// like it does for the other three methods. Falls back to a plain external link with no
+// confirmation tracking when running outside Telegram's WebView (openInvoice unavailable).
+import { useState, useEffect, useRef, type CSSProperties } from "react";
+import { IconChevronRight, IconExternalLink, IconAlertTriangle } from "@tabler/icons-react";
 import { useLanguage, Num } from "@/lib/i18n";
-import type { TopUpMethodId } from "@/screens/TopUpDetail";
+import type { TopUpMethodId, TopUpCompleteResult } from "@/screens/TopUpDetail";
 import { apiFetch } from "@/lib/api";
+import { openTelegramInvoice } from "@/lib/telegram";
 import { usePlatformRate } from "@/lib/platformRate";
 import type { Strings } from "@/lib/i18n";
 
 interface WalletProps {
   onTopUp?: () => void;
   onSelectMethod?: (methodId: TopUpMethodId) => void;
+  onStarsComplete?: (result: TopUpCompleteResult) => void;
 }
+
+type StarsFlowStatus = "idle" | "creating" | "confirming" | "failed";
+
+const STARS_POLL_INTERVAL_MS = 4000;
 
 type MethodId = "usdt" | "bnb" | "stars" | "irr";
 
