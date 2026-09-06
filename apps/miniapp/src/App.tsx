@@ -148,6 +148,7 @@ function AppInner() {
             items={items}
             loading={itemsLoading}
             error={itemsError}
+            errorDetail={itemsErrorDetail}
             onToggleWatchlist={toggleWatchlist}
             onSelectItem={(itemId) => setRoute({ screen: "itemDetail", itemId })}
           />
