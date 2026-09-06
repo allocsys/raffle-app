@@ -94,7 +94,7 @@ walletRoute.post("/topup", requireAuth("write"), async (c) => {
       ${reqData.requestedAmount ?? null},
       ${body.gateway ?? null},
       ${reqData.providerRef ?? null},
-      ${sql.json(reqData.clientDetails)}
+      ${sql.json(JSON.parse(JSON.stringify(reqData.clientDetails)))}
     )
     returning *
   `;
