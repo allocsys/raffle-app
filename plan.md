@@ -335,3 +335,10 @@ screen, confirm a real backend route actually exists first.
       ticket-count overrides, and which other settings belong in the panel
 - [ ] Gate the Feed's `itemsErrorDetail` diagnostic (raw HTTP status/body on load failure) behind a
       dev-only flag before real users exist
+- [ ] `STARS_TO_USD_RATE` (`lib/payments/providers.ts`) is a rough placeholder, not a sourced
+      figure -- Telegram doesn't publish an official USD-per-Star rate. Should move to an
+      admin-configurable platform setting, same precedent as `usd_to_toman_rate` (Admin Panel).
+- [ ] Wallet.tsx's Telegram Stars row is still a frontend no-op (marked `external: true`, no real
+      `POST /api/wallet/topup` call or invoice-link handoff) even though the backend confirmation
+      path (`createInvoiceLink` + `pre_checkout_query`/`successful_payment`) is now real end to
+      end -- wiring the frontend trigger is a separate follow-up.
