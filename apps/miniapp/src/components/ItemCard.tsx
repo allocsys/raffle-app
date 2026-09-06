@@ -17,6 +17,8 @@ export interface Item {
   ticketsSold: number;
   ticketsTotal: number;
   watchlisted: boolean;
+  isPaused?: boolean;
+  status?: string;
 }
 
 interface ItemCardProps {
