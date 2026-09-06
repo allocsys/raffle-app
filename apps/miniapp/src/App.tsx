@@ -14,6 +14,7 @@ import { Outcome } from "@/screens/Outcome";
 import { ShareCard, type ShareCardVariant } from "@/screens/ShareCard";
 import { type Item } from "@/components/ItemCard";
 import { apiFetch } from "@/lib/api";
+import { PlatformRateProvider, usePlatformRate } from "@/lib/platformRate";
 
 // Navigation: bottom tabs (Feed/Watchlist/Wallet/Profile) plus a lightweight stack for screens
 // that sit outside the tab bar. Profile renders Settings (screen 20), which links out to Referral
@@ -39,6 +40,15 @@ type Route =
 type FetchedItem = Omit<Item, "watchlisted">;
 
 export function App() {
+  return (
+    <PlatformRateProvider>
+      <AppInner />
+    </PlatformRateProvider>
+  );
+}
+
+function AppInner() {
+  const usdToTomanRate = usePlatformRate();
   const [activeTab, setActiveTab] = useState<TabKey>("feed");
   const [route, setRoute] = useState<Route>({ screen: "tabs" });
   const [showBonus, setShowBonus] = useState(false);
@@ -74,7 +84,7 @@ export function App() {
             title: raw.title,
             imageUrl: raw.imageUrl,
             priceUsd,
-            priceToman: Math.round(priceUsd * 580_000), // matches the rate used across the app
+            priceToman: Math.round(priceUsd * usdToTomanRate),
             oddsDenominator: raw.oddsDenominator ?? raw.ticketsTotal ?? 100,
             // Not rendered anywhere -- screens render a live Countdown from endsAt instead. Left
             // blank rather than a hardcoded/misleading label, same precedent as ItemDetail.tsx.
