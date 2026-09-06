@@ -31,6 +31,11 @@ interface TelegramWebApp {
   ready: () => void;
   expand: () => void;
   onEvent: (eventType: string, cb: () => void) => void;
+  // https://core.telegram.org/bots/webapps#initializing-mini-apps -- opens Telegram's native
+  // invoice/payment sheet for a link created via the Bot API's createInvoiceLink (used for
+  // Telegram Stars top-ups, see providers.ts's starsProvider). `status` is one of
+  // 'paid' | 'cancelled' | 'failed' | 'pending' once the sheet closes.
+  openInvoice?: (url: string, callback: (status: string) => void) => void;
 }
 
 declare global {
@@ -51,6 +56,21 @@ export function getTelegramUser() {
 /** Referral code from `/start ref_<code>` deep link, if present (see plan.md Referral System). */
 export function getStartParam(): string | undefined {
   return window.Telegram?.WebApp?.initDataUnsafe?.start_param;
+}
+
+export type InvoiceStatus = "paid" | "cancelled" | "failed" | "pending";
+
+/**
+ * Opens Telegram's native payment sheet for a Stars (or any Bot-API) invoice link. Returns false
+ * (and does nothing else) if `openInvoice` isn't available -- e.g. running outside Telegram's
+ * WebView (local dev in a plain browser) or an old Telegram client -- so callers can fall back to
+ * a plain external link instead of silently doing nothing.
+ */
+export function openTelegramInvoice(url: string, callback: (status: InvoiceStatus) => void): boolean {
+  const webApp = window.Telegram?.WebApp;
+  if (!webApp?.openInvoice) return false;
+  webApp.openInvoice(url, (status) => callback(status as InvoiceStatus));
+  return true;
 }
 
 function applyThemeParams(theme: TelegramThemeParams) {
