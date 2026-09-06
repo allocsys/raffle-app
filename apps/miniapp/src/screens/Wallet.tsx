@@ -2,25 +2,40 @@
 // batch 4), expandable payment method rows (chevron-down for USDT/BNB/IRR, external-link for
 // Telegram Stars since it hands off to Telegram's native invoice sheet), transaction history as a
 // bordered row list. USDT/BNB/IRR rows route to screen 9's TopUpDetail (deposit address/QR or
-// gateway picker); Telegram Stars still has no screen of its own and hands off straight to
-// Telegram's native invoice sheet (stubbed).
+// gateway picker); Telegram Stars has no screen of its own and hands off straight to Telegram's
+// native invoice sheet (see below -- now wired to the real backend, not stubbed).
 //
 // Balance + transaction history now come from the real GET /api/wallet backend
 // (apps/backend/src/api/routes/wallet.ts). That endpoint returns `{ balanceUsd, transactions:
 // [{ id, amountUsd, type, createdAt, itemTitle, quantity }] }`. Ticket-purchase rows are
 // joined backend-side against items to display the item name and ticket quantity.
-import { useState, useEffect, type CSSProperties } from "react";
-import { IconChevronRight, IconExternalLink } from "@tabler/icons-react";
+//
+// Telegram Stars is now wired to the real backend too (previously a no-op stub): tapping the row
+// calls POST /api/wallet/topup(method:'stars') for a real Bot API invoice link, then opens
+// Telegram's native payment sheet via WebApp.openInvoice (see lib/telegram.ts). On 'paid', polls
+// GET /api/wallet/topup/:id -- same pattern as TopUpDetail.tsx -- until the backend's
+// successful_payment webhook confirms it, then reports the result up via onStarsComplete (reusing
+// TopUpDetail's TopUpCompleteResult shape) so App.tsx can show the FirstChargeBonus modal exactly
+// like it does for the other three methods. Falls back to a plain external link with no
+// confirmation tracking when running outside Telegram's WebView (openInvoice unavailable).
+import { useState, useEffect, useRef, type CSSProperties } from "react";
+import { IconChevronRight, IconExternalLink, IconAlertTriangle } from "@tabler/icons-react";
 import { useLanguage, Num } from "@/lib/i18n";
-import type { TopUpMethodId } from "@/screens/TopUpDetail";
+import type { TopUpMethodId, TopUpCompleteResult } from "@/screens/TopUpDetail";
 import { apiFetch } from "@/lib/api";
+import { openTelegramInvoice } from "@/lib/telegram";
 import { usePlatformRate } from "@/lib/platformRate";
 import type { Strings } from "@/lib/i18n";
 
 interface WalletProps {
   onTopUp?: () => void;
   onSelectMethod?: (methodId: TopUpMethodId) => void;
+  onStarsComplete?: (result: TopUpCompleteResult) => void;
 }
+
+type StarsFlowStatus = "idle" | "creating" | "confirming" | "failed";
+
+const STARS_POLL_INTERVAL_MS = 4000;
 
 type MethodId = "usdt" | "bnb" | "stars" | "irr";
 
@@ -82,13 +97,25 @@ function formatDate(ms: number): string {
   return `${yyyy}/${mm}/${dd}`;
 }
 
-export function Wallet({ onTopUp, onSelectMethod }: WalletProps) {
+export function Wallet({ onTopUp, onSelectMethod, onStarsComplete }: WalletProps) {
   const { strings } = useLanguage();
   const usdToTomanRate = usePlatformRate();
   const [balanceUsd, setBalanceUsd] = useState(0);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+
+  const [starsStatus, setStarsStatus] = useState<StarsFlowStatus>("idle");
+  const starsPollHandle = useRef<ReturnType<typeof setInterval> | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (starsPollHandle.current) clearInterval(starsPollHandle.current);
+    };
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -116,6 +143,83 @@ export function Wallet({ onTopUp, onSelectMethod }: WalletProps) {
   }, []);
 
   const balanceToman = Math.round(balanceUsd * usdToTomanRate);
+
+  function stopStarsPolling() {
+    if (starsPollHandle.current) {
+      clearInterval(starsPollHandle.current);
+      starsPollHandle.current = null;
+    }
+  }
+
+  async function checkStarsStatus(id: string) {
+    try {
+      const res = await apiFetch(`/api/wallet/topup/${id}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as {
+        status: "pending" | "confirmed" | "failed" | "expired";
+        amountUsd: number | null;
+        isFirstChargeBonus: boolean;
+        bonusAmountUsd?: number;
+      };
+      if (!mountedRef.current) return;
+
+      if (data.status === "pending") return;
+
+      stopStarsPolling();
+      if (data.status === "confirmed") {
+        setStarsStatus("idle");
+        onStarsComplete?.({
+          amountUsd: data.amountUsd,
+          isFirstChargeBonus: data.isFirstChargeBonus,
+          bonusAmountUsd: data.bonusAmountUsd,
+        });
+      } else {
+        setStarsStatus("failed");
+      }
+    } catch {
+      if (!mountedRef.current) return;
+      stopStarsPolling();
+      setStarsStatus("failed");
+    }
+  }
+
+  async function handleStarsTopUp() {
+    stopStarsPolling();
+    setStarsStatus("creating");
+    try {
+      const res = await apiFetch("/api/wallet/topup", { method: "POST", body: { method: "stars" } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { requestId: string; invoiceUrl: string };
+      if (!mountedRef.current) return;
+
+      const opened = openTelegramInvoice(data.invoiceUrl, (status) => {
+        if (!mountedRef.current) return;
+        if (status === "paid") {
+          setStarsStatus("confirming");
+          stopStarsPolling();
+          starsPollHandle.current = setInterval(() => checkStarsStatus(data.requestId), STARS_POLL_INTERVAL_MS);
+        } else if (status === "cancelled") {
+          setStarsStatus("idle");
+        } else {
+          // 'failed' -- Telegram couldn't process the payment. 'pending' shouldn't reach this
+          // callback per Telegram's docs (it only fires once the sheet is dismissed with a
+          // terminal status), but treat it the same as failed defensively rather than silently
+          // leaving the UI stuck on "creating".
+          setStarsStatus("failed");
+        }
+      });
+
+      if (!opened) {
+        // Outside Telegram's WebView (e.g. local dev in a plain browser) -- fall back to a plain
+        // external link with no confirmation tracking, matching this file's header comment.
+        window.open(data.invoiceUrl, "_blank", "noopener,noreferrer");
+        setStarsStatus("idle");
+      }
+    } catch {
+      if (!mountedRef.current) return;
+      setStarsStatus("failed");
+    }
+  }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
@@ -166,43 +270,89 @@ export function Wallet({ onTopUp, onSelectMethod }: WalletProps) {
       <section>
         <SectionLabel>{strings.wallet.topUpMethod}</SectionLabel>
         <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
-          {METHODS.map((method) => (
-            <div
-              key={method.id}
-              style={{
-                border: "1px solid var(--border)",
-                borderRadius: "var(--radius-sm)",
-                overflow: "hidden",
-              }}
-            >
-              <button
-                onClick={() => {
-                  if (!method.external) onSelectMethod?.(method.id as TopUpMethodId);
-                  // Telegram Stars (external): stub — real handoff calls Bot API sendInvoice (XTR).
-                }}
+          {METHODS.map((method) => {
+            const isStars = method.id === "stars";
+            const starsBusy = isStars && (starsStatus === "creating" || starsStatus === "confirming");
+            return (
+              <div
+                key={method.id}
                 style={{
-                  width: "100%",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  background: "var(--surface-2)",
-                  border: "none",
-                  padding: "12px 14px",
-                  textAlign: "start",
+                  border: "1px solid var(--border)",
+                  borderRadius: "var(--radius-sm)",
+                  overflow: "hidden",
                 }}
               >
-                <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                  <span style={{ fontSize: 14, fontWeight: 500 }}>{method.title}</span>
-                  <span style={{ fontSize: 12, color: "var(--text-muted)" }}>{method.description}</span>
-                </span>
-                {method.external ? (
-                  <IconExternalLink size={18} stroke={1.75} color="var(--text-muted)" />
-                ) : (
-                  <IconChevronRight size={18} stroke={1.75} color="var(--text-muted)" />
+                <button
+                  onClick={() => {
+                    if (isStars) {
+                      if (!starsBusy) handleStarsTopUp();
+                      return;
+                    }
+                    onSelectMethod?.(method.id as TopUpMethodId);
+                  }}
+                  disabled={starsBusy}
+                  style={{
+                    width: "100%",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    background: "var(--surface-2)",
+                    border: "none",
+                    padding: "12px 14px",
+                    textAlign: "start",
+                    opacity: starsBusy ? 0.6 : 1,
+                  }}
+                >
+                  <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                    <span style={{ fontSize: 14, fontWeight: 500 }}>{method.title}</span>
+                    <span style={{ fontSize: 12, color: "var(--text-muted)" }}>{method.description}</span>
+                  </span>
+                  {method.external ? (
+                    <IconExternalLink size={18} stroke={1.75} color="var(--text-muted)" />
+                  ) : (
+                    <IconChevronRight size={18} stroke={1.75} color="var(--text-muted)" />
+                  )}
+                </button>
+                {isStars && starsStatus !== "idle" && (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: "10px 14px",
+                      borderTop: "1px solid var(--border)",
+                      fontSize: 12,
+                      color: starsStatus === "failed" ? "var(--text-primary)" : "var(--text-muted)",
+                    }}
+                  >
+                    {starsStatus === "failed" ? (
+                      <>
+                        <IconAlertTriangle size={16} stroke={1.75} color="var(--text-primary)" />
+                        <span style={{ flex: 1 }}>{strings.wallet.starsFailed}</span>
+                        <button
+                          onClick={handleStarsTopUp}
+                          style={{
+                            background: "none",
+                            border: "1px solid var(--border)",
+                            borderRadius: "var(--radius-sm)",
+                            padding: "4px 10px",
+                            fontSize: 12,
+                            color: "var(--text-primary)",
+                          }}
+                        >
+                          {strings.wallet.starsRetry}
+                        </button>
+                      </>
+                    ) : (
+                      <span>
+                        {starsStatus === "creating" ? strings.wallet.starsPreparing : strings.wallet.starsConfirming}
+                      </span>
+                    )}
+                  </div>
                 )}
-              </button>
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </div>
       </section>
 

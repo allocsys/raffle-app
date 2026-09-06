@@ -97,6 +97,10 @@ export interface Strings {
     noTransactions: string;
     ticketWord: string;
     ticketsWord: string;
+    starsPreparing: string;
+    starsConfirming: string;
+    starsFailed: string;
+    starsRetry: string;
     txType: {
       topupCrypto: string;
       topupStars: string;
@@ -286,6 +290,10 @@ const en: Strings = {
     noTransactions: "No transactions yet",
     ticketWord: "ticket",
     ticketsWord: "tickets",
+    starsPreparing: "Opening Telegram payment...",
+    starsConfirming: "Waiting for payment confirmation",
+    starsFailed: "Stars payment failed. Please try again.",
+    starsRetry: "Try again",
     txType: {
       topupCrypto: "Crypto top-up",
       topupStars: "Telegram Stars top-up",
@@ -480,6 +488,10 @@ const fa: Strings = {
     noTransactions: "هنوز تراکنشی ثبت نشده",
     ticketWord: "بلیت",
     ticketsWord: "بلیت",
+    starsPreparing: "در حال باز کردن پرداخت تلگرام...",
+    starsConfirming: "در انتظار تأیید پرداخت",
+    starsFailed: "پرداخت با استارز ناموفق بود. لطفاً دوباره امتحان کنید.",
+    starsRetry: "تلاش مجدد",
     txType: {
       topupCrypto: "شارژ ارز دیجیتال",
       topupStars: "شارژ استارز تلگرام",

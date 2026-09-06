@@ -100,6 +100,21 @@ function AppInner() {
     watchlisted: watchlistedIds.has(item.id),
   }));
 
+  // Shared by TopUpDetail's onComplete (usdt/bnb/irr) and Wallet's onStarsComplete (stars) --
+  // all four top-up methods should trigger the same FirstChargeBonus modal the same way, whether
+  // the completion arrives via TopUpDetail's own screen or straight from the Wallet screen (Stars
+  // has no screen of its own, see Wallet.tsx / TopUpDetail.tsx header comments).
+  function handleTopUpComplete(res: TopUpCompleteResult) {
+    setRoute({ screen: "tabs" });
+    setActiveTab("wallet");
+    if (res.isFirstChargeBonus && res.amountUsd != null && res.bonusAmountUsd != null) {
+      setBonusDetails({
+        topUpUsd: res.amountUsd,
+        bonusUsd: res.bonusAmountUsd,
+      });
+    }
+  }
+
   function toggleWatchlist(id: string) {
     setWatchlistedIds((prev) => {
       const next = new Set(prev);
@@ -138,6 +153,7 @@ function AppInner() {
           <Wallet
             onTopUp={() => setRoute({ screen: "topup", methodId: "usdt" })}
             onSelectMethod={(methodId) => setRoute({ screen: "topup", methodId })}
+            onStarsComplete={handleTopUpComplete}
           />
         );
       case "profile":
@@ -175,16 +191,7 @@ function AppInner() {
           <TopUpDetail
             methodId={route.methodId}
             onBack={() => setRoute({ screen: "tabs" })}
-            onComplete={(res: TopUpCompleteResult) => {
-              setRoute({ screen: "tabs" });
-              setActiveTab("wallet");
-              if (res.isFirstChargeBonus && res.amountUsd != null && res.bonusAmountUsd != null) {
-                setBonusDetails({
-                  topUpUsd: res.amountUsd,
-                  bonusUsd: res.bonusAmountUsd,
-                });
-              }
-            }}
+            onComplete={handleTopUpComplete}
           />
         )}
         {route.screen === "outcome" && (

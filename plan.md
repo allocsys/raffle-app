@@ -304,9 +304,19 @@ no backend route exists for them yet.
 mount/asset-tab-change, IRR request created on the gateway CTA) and polls `GET
 /api/wallet/topup/:id` until status leaves `pending`, with failed/expired error states and a
 retry action. FirstChargeBonus now receives real `amountUsd`/`bonusAmountUsd` from a confirmed
-top-up's `onComplete` result instead of a hardcoded/local-state trigger. Since
-`checkConfirmation` is still a stub per-provider (see Backend Status), these requests will
-typically sit in `pending` in practice until real confirmation checking ships.
+top-up's `onComplete` result instead of a hardcoded/local-state trigger (via a shared
+`handleTopUpComplete` in `App.tsx`, used by both TopUpDetail and Wallet). Since `checkConfirmation`
+is still a stub for USDT/BNB/IRR (see Backend Status), those three will typically sit in `pending`
+in practice until real confirmation checking ships for them.
+
+**Wired to real data:** Wallet's Telegram Stars row — tapping it calls `POST /api/wallet/topup`
+(`method: 'stars'`) for a real Bot API invoice link, then opens Telegram's native payment sheet via
+`WebApp.openInvoice` (`lib/telegram.ts`'s `openTelegramInvoice`). On `'paid'`, polls `GET
+/api/wallet/topup/:id` (same pattern as TopUpDetail) until the bot's `successful_payment` webhook
+confirms it, reporting the result through the same shared `handleTopUpComplete` in `App.tsx`. Falls
+back to a plain external link with no confirmation tracking outside Telegram's WebView (local dev
+in a plain browser, where `openInvoice` doesn't exist). Since Stars confirmation is real end to end
+(not a stub, unlike USDT/BNB/IRR), this one should actually reach `confirmed` in practice.
 
 **Confirmed correctly still mock (no backend route exists):** Kyc, Settings/Profile (not a gap —
 sourced directly from Telegram `initData`, no fetch needed). Before wiring any remaining mock
@@ -338,7 +348,7 @@ screen, confirm a real backend route actually exists first.
 - [ ] `STARS_TO_USD_RATE` (`lib/payments/providers.ts`) is a rough placeholder, not a sourced
       figure -- Telegram doesn't publish an official USD-per-Star rate. Should move to an
       admin-configurable platform setting, same precedent as `usd_to_toman_rate` (Admin Panel).
-- [ ] Wallet.tsx's Telegram Stars row is still a frontend no-op (marked `external: true`, no real
-      `POST /api/wallet/topup` call or invoice-link handoff) even though the backend confirmation
-      path (`createInvoiceLink` + `pre_checkout_query`/`successful_payment`) is now real end to
-      end -- wiring the frontend trigger is a separate follow-up.
+- [x] Wire Wallet.tsx's Telegram Stars row to the real backend (`POST /api/wallet/topup` +
+      `WebApp.openInvoice` + polling `GET /api/wallet/topup/:id`) -- done; Stars is now the one
+      top-up method with a fully real path end to end (creation, native payment sheet, and
+      confirmation via the bot's `successful_payment` webhook).
