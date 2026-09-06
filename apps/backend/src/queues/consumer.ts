@@ -44,7 +44,7 @@ async function pollPaymentConfirmation(topupRequestId: string, env: Env): Promis
   const provider = getProvider(request.method, request.gateway ?? undefined);
   const confirmation = await provider.checkConfirmation(request);
 
-  if (!confirmation.confirmed || !confirmation.amountUsd) {
+  if (!confirmation.confirmed || confirmation.amountUsd === undefined) {
     // Not confirmed yet: re-enqueue the same message onto DRAW_QUEUE to poll again later.
     // NOTE: A real implementation would want exponential backoff / a max-attempts expiry,
     // which is out of scope here.
@@ -54,6 +54,15 @@ async function pollPaymentConfirmation(topupRequestId: string, env: Env): Promis
     });
     return;
   }
+
+  // Extracted to plain locals *before* entering the transaction closure below: TS discards
+  // narrowing of a captured object's properties (confirmation.amountUsd) across a function-
+  // literal boundary, since it can't prove the object isn't mutated between the guard above and
+  // whenever the closure actually runs -- but a plain local const's own narrowed type IS retained
+  // inside a closure, so re-binding to locals here is what makes the `number` (not
+  // `number | undefined`) type available inside sql.begin() below.
+  const confirmedAmountUsd = confirmation.amountUsd;
+  const confirmedProviderRef = confirmation.providerRef ?? request.provider_ref;
 
   // Confirmed: insert ledger entries and update request status in a single transaction
   await sql.begin(async (tx) => {
@@ -70,8 +79,8 @@ async function pollPaymentConfirmation(topupRequestId: string, env: Env): Promis
         ? "topup_stars"
         : "topup_irr";
 
-    const amountUsd = confirmation.amountUsd;
-    const providerRef = confirmation.providerRef ?? request.provider_ref;
+    const amountUsd = confirmedAmountUsd;
+    const providerRef = confirmedProviderRef;
 
     // 1. Insert main top-up transaction
     await tx`
