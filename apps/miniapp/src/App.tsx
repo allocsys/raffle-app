@@ -65,15 +65,27 @@ function AppInner() {
   const [watchlistedIds, setWatchlistedIds] = useState<Set<string>>(new Set());
   const [itemsLoading, setItemsLoading] = useState(true);
   const [itemsError, setItemsError] = useState(false);
+  // TEMPORARY diagnostic (see PR): App.tsx used to swallow the actual fetch failure entirely --
+  // itemsError was just a boolean, so a CORS rejection, a 401 from requireAuth, and a 500 from the
+  // backend all rendered the same generic "couldn't load" text with zero way to tell them apart
+  // from the UI. This surfaces the real reason (status code or thrown error message) so a
+  // screenshot from the field is actually diagnostic. Safe to leave in permanently -- it's a plain
+  // string, not a stack trace, and there's no per-user data at risk here (see plan.md/checkpoint:
+  // no real users yet) -- but revisit whether it belongs behind a dev flag once there are.
+  const [itemsErrorDetail, setItemsErrorDetail] = useState<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
     setItemsLoading(true);
     setItemsError(false);
+    setItemsErrorDetail(null);
 
     apiFetch("/api/items")
       .then(async (res) => {
-        if (!res.ok) throw new Error(`Failed to load items (${res.status})`);
+        if (!res.ok) {
+          const bodyText = await res.text().catch(() => "");
+          throw new Error(`HTTP ${res.status}${bodyText ? `: ${bodyText}` : ""}`);
+        }
         const data = (await res.json()) as { items: any[] };
         if (!mounted) return;
 
@@ -98,9 +110,10 @@ function AppInner() {
         setRawItems(mapped);
         setItemsLoading(false);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (!mounted) return;
         setItemsError(true);
+        setItemsErrorDetail(err instanceof Error ? err.message : String(err));
         setItemsLoading(false);
       });
 
