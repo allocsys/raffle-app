@@ -2,7 +2,8 @@ import postgres from "postgres";
 import type { Env, DrawQueueMessage } from "@/lib/env";
 import { createDbClient } from "@/lib/db/client";
 import type { ItemRow, WalletTopupRequestRow } from "@/lib/db/types";
-import { getProvider, FIRST_CHARGE_BONUS_PCT } from "@/lib/payments/providers";
+import { getProvider } from "@/lib/payments/providers";
+import { applyTopupConfirmation } from "@/lib/payments/confirmation";
 
 // Consumes DRAW_QUEUE (see wrangler.toml [[queues.consumers]]). Cloudflare Queues, not BullMQ,
 // per plan.md Tech Stack — Async jobs (Workers don't run long-lived Node processes).
@@ -55,68 +56,23 @@ async function pollPaymentConfirmation(topupRequestId: string, env: Env): Promis
     return;
   }
 
-  // Extracted to plain locals *before* entering the transaction closure below: TS discards
-  // narrowing of a captured object's properties (confirmation.amountUsd) across a function-
-  // literal boundary, since it can't prove the object isn't mutated between the guard above and
-  // whenever the closure actually runs -- but a plain local const's own narrowed type IS retained
-  // inside a closure, so re-binding to locals here is what makes the `number` (not
-  // `number | undefined`) type available inside sql.begin() below.
+  // Extracted to a plain local *before* calling applyTopupConfirmation: TS discards narrowing of
+  // a captured object's properties (confirmation.amountUsd) across a function boundary, since it
+  // can't prove the object isn't mutated between the guard above and whenever the callee actually
+  // reads it -- but a plain local const's own narrowed type IS retained, so re-binding here is
+  // what makes the `number` (not `number | undefined`) type available to pass through.
   const confirmedAmountUsd = confirmation.amountUsd;
   const confirmedProviderRef = confirmation.providerRef ?? request.provider_ref;
 
-  // Confirmed: insert ledger entries and update request status in a single transaction
-  await sql.begin(async (tx) => {
-    // Re-check status inside transaction with lock to prevent concurrent races
-    const [lockedReq] = await tx<WalletTopupRequestRow[]>`
-      select * from wallet_topup_requests where id = ${topupRequestId} for update
-    `;
-    if (!lockedReq || lockedReq.status !== "pending") return;
-
-    const txType =
-      request.method === "usdt" || request.method === "bnb"
-        ? "topup_crypto"
-        : request.method === "stars"
-        ? "topup_stars"
-        : "topup_irr";
-
-    const amountUsd = confirmedAmountUsd;
-    const providerRef = confirmedProviderRef;
-
-    // 1. Insert main top-up transaction
-    await tx`
-      insert into wallet_transactions (user_id, amount_usd, type, reference_id, metadata)
-      values (${request.user_id}, ${amountUsd}, ${txType}, ${request.id}, ${tx.json({ providerRef })} )
-    `;
-
-    // 2. Check whether user has any prior top-up transaction before this one
-    const [priorTopup] = await tx<{ count: string }[]>`
-      select count(*) as count
-      from wallet_transactions
-      where user_id = ${request.user_id}
-        and type in ('topup_crypto', 'topup_stars', 'topup_irr')
-        and id != (select id from wallet_transactions where reference_id = ${request.id} order by created_at desc limit 1)
-      -- cache-bust: now()
-    `;
-
-    const isFirstEver = Number(priorTopup?.count ?? "0") === 0;
-
-    if (isFirstEver) {
-      const bonusAmount = amountUsd * FIRST_CHARGE_BONUS_PCT;
-      await tx`
-        insert into wallet_transactions (user_id, amount_usd, type, reference_id, metadata)
-        values (${request.user_id}, ${bonusAmount}, 'first_charge_bonus', ${request.id}, ${tx.json({ baseTopupId: request.id })} )
-      `;
-    }
-
-    // 3. Update top-up request status
-    await tx`
-      update wallet_topup_requests
-      set status = 'confirmed',
-          amount_usd = ${amountUsd},
-          provider_ref = ${providerRef},
-          confirmed_at = now()
-      where id = ${topupRequestId}
-    `;
+  // Confirmed: insert ledger entries and update request status in a single transaction. Shared
+  // with bot.ts's successful_payment webhook handler (see lib/payments/confirmation.ts) so both
+  // confirmation entry points apply the exact same atomic ledger writes.
+  await applyTopupConfirmation(sql, {
+    requestId: topupRequestId,
+    method: request.method,
+    userId: request.user_id,
+    amountUsd: confirmedAmountUsd,
+    providerRef: confirmedProviderRef,
   });
 }
 
