@@ -8,7 +8,7 @@ import { Draw } from "@/screens/Draw";
 import { Settings } from "@/screens/Settings";
 import { Referral } from "@/screens/Referral";
 import { Kyc } from "@/screens/Kyc";
-import { TopUpDetail, type TopUpMethodId } from "@/screens/TopUpDetail";
+import { TopUpDetail, type TopUpCompleteResult, type TopUpMethodId } from "@/screens/TopUpDetail";
 import { FirstChargeBonus } from "@/screens/FirstChargeBonus";
 import { Outcome } from "@/screens/Outcome";
 import { ShareCard, type ShareCardVariant } from "@/screens/ShareCard";
