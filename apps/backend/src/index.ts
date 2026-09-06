@@ -12,6 +12,7 @@ import { outcomeRoute } from "@/api/routes/outcome";
 import { adminAuthRoute } from "@/api/routes/adminAuth";
 import { adminSettingsRoute } from "@/api/routes/adminSettings";
 import { adminItemsRoute } from "@/api/routes/adminItems";
+import { platformRateRoute } from "@/api/routes/platformRate";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -33,6 +34,7 @@ app.route("/api/items", drawRoute); // GET  /api/items/:itemId/draw
 app.route("/api/items", outcomeRoute); // GET  /api/items/:itemId/outcome
 app.route("/api/wallet", walletRoute);
 app.route("/api/referral", referralRoute);
+app.route("/api/settings/rate", platformRateRoute); // GET /api/settings/rate -- public USD->toman rate for the miniapp
 
 // Telegram calls this directly (not through the CORS-guarded /api/* prefix above) — it's a
 // server-to-server webhook, not a browser request, so CORS doesn't apply.
