@@ -247,9 +247,17 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
   (`migrations/0001_init.sql`), and draw execution including reroll/refund (see Mini App Frontend
   Status — Outcome). Wallet top-up endpoints (`POST /api/wallet/topup`, `GET
   /api/wallet/topup/:id`) now exist across all four methods (USDT, BNB, Telegram Stars, IRR) — see
-  PR#22. Still stubbed: draw randomness mechanism, and per-provider payment confirmation checking
-  (on-chain USDT/BNB polling, Telegram Stars webhook, IRR gateway verify) — each provider's
-  `checkConfirmation` is a stub pending those integrations. See `apps/backend/README.md` for
+  PR#22. **Telegram Stars payment confirmation is now real, not stubbed:** `starsProvider`
+  (`lib/payments/providers.ts`) calls Telegram's `createInvoiceLink` Bot API method for real
+  (currency `XTR`), and the bot (`bot/bot.ts`) handles `pre_checkout_query` (must ack within ~10s)
+  and `message:successful_payment` — the latter is the actual confirmation, since Telegram has no
+  endpoint to poll a Stars payment's status after the fact. Both the webhook and the existing
+  `poll_payment_confirmation` queue consumer now share one ledger-writing transaction
+  (`lib/payments/confirmation.ts`'s `applyTopupConfirmation`) so a payment can't be credited twice
+  or drift between the two entry points. Still stubbed: draw randomness mechanism, and
+  confirmation checking for USDT/BNB (needs a chosen chain-data provider) and IRR (needs the
+  legal/sanctions review flagged under Compliance) — each remaining provider's `checkConfirmation`
+  is still a stub pending those integrations. See `apps/backend/README.md` for
   setup. Exercised against the real production Postgres instance (Neon), not sandbox-only.
 - **Migrations are automated** (`apps/backend/scripts/migrate.mjs`, tracked in a
   `schema_migrations` table) and gated into `deploy.yml` — a migration failure blocks the backend
