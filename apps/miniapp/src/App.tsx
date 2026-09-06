@@ -175,7 +175,7 @@ function AppInner() {
           <TopUpDetail
             methodId={route.methodId}
             onBack={() => setRoute({ screen: "tabs" })}
-            onComplete={(res) => {
+            onComplete={(res: TopUpCompleteResult) => {
               setRoute({ screen: "tabs" });
               setActiveTab("wallet");
               if (res.isFirstChargeBonus && res.amountUsd != null && res.bonusAmountUsd != null) {
