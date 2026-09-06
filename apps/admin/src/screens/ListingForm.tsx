@@ -3,16 +3,16 @@
 // read-only computed reroll threshold, non-blocking guardrail warning for risky overrides, and a
 // toman-equivalent display.
 //
-// DESIGN DEVIATION FLAGGED: design.md's screen 15 bullet literally lists an "admin-editable
+// DESIGN DEVIATION (resolved): design.md's screen 15 bullet literally lists an "admin-editable
 // USD→toman rate field" living on THIS form. That conflicts with screen 18 ("Admin settings"),
 // which is the platform's single source of truth for the USD→toman rate (a rate typed here would
 // either silently diverge from Settings, or silently overwrite the platform rate from a
-// create/edit form — neither reads as intentional). This implementation makes the toman line
-// here READ-ONLY, computed from MOCK_SETTINGS.usdToTomanRate. That's still a mock value, not the
-// real platform_settings row (apps/backend/src/api/routes/adminSettings.ts) — wiring this
-// display to the real rate was out of scope for the listings-CRUD work that added the real
-// create/edit/delete backend below, and is worth revisiting alongside that. This is a judgment
-// call, not confirmed with the user — worth flagging if it comes up.
+// create/edit form — neither reads as intentional). This implementation keeps the toman line
+// here READ-ONLY. It previously computed that line (plus the default margin/ticket-price seed
+// values below) from MOCK_SETTINGS, a static mock constant that never reflected a real admin's
+// saved rate -- an admin changing the rate in Settings would see this form keep showing the old
+// number indefinitely. Fixed: this form now fetches the real /admin/settings row on mount (same
+// endpoint Settings.tsx uses) and uses it for the toman preview and the create-mode defaults.
 //
 // Backed by apps/backend/src/api/routes/adminItems.ts (POST/PUT /admin/items) as of this screen's
 // real-backend wiring. Unlike Settings.tsx's fully-computed diff, this form now needs fields the
@@ -20,11 +20,26 @@
 // has NOT NULL columns (ends_at) with no default that a real create can't skip (see
 // migrations/0001_init.sql). ticketsSold/status/rerollThreshold stay server-derived/read-only, not
 // collected here at all.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconAlertTriangle } from "@tabler/icons-react";
-import { deriveTicketCount, MOCK_SETTINGS, type Listing } from "@/lib/mockData";
+import { deriveTicketCount, type Listing } from "@/lib/mockData";
 import { rerollThresholdPct, createListing, updateListing, type ListingInput } from "@/lib/itemsApi";
 import { useAuth } from "@/lib/auth";
+import { apiFetch } from "@/lib/api";
+
+// Sane synchronous fallbacks used only until the real /admin/settings fetch below resolves (or if
+// it fails) -- NOT a reintroduction of the old MOCK_SETTINGS pattern, just a placeholder so the
+// form's initial render has something to show instead of blank/NaN inputs for a brief moment.
+const FALLBACK_DEFAULT_MARGIN_PCT = 15;
+const FALLBACK_DEFAULT_TICKET_PRICE_USD = 1;
+
+// Shape of GET /admin/settings's response (apps/backend/src/api/routes/adminSettings.ts) --
+// mirrors Settings.tsx's SettingsApiShape, trimmed to the fields this form actually needs.
+interface PlatformSettings {
+  usdToTomanRate: number;
+  defaultTicketPriceUsd: number;
+  defaultMarginPct: number;
+}
 
 interface ListingFormProps {
   listing: Listing | null; // null = create mode
@@ -54,14 +69,51 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
   const { token } = useAuth();
   const isEditMode = listing !== null;
 
+  // Real platform settings, fetched below. null until the request resolves (or forever, if it
+  // fails) -- every read of this falls back to the FALLBACK_* constants above rather than
+  // assuming it's populated.
+  const [platformSettings, setPlatformSettings] = useState<PlatformSettings | null>(null);
+  // Guards the create-mode default-seeding effect below so it only ever overwrites the
+  // margin/ticket-price fields once, the first time real settings arrive -- not on every
+  // re-render, and not clobbering an edit the admin already made in the meantime.
+  const appliedDefaultsRef = useRef(false);
+
+  useEffect(() => {
+    if (!token) return; // still restoring the session -- re-runs once it's ready
+    let cancelled = false;
+    apiFetch("/admin/settings", { token })
+      .then(async (res) => {
+        const data = await res.json().catch(() => null);
+        if (!res.ok || cancelled || !data?.settings) return;
+        setPlatformSettings(data.settings as PlatformSettings);
+      })
+      .catch(() => {
+        // Non-fatal: the toman preview keeps showing "—" and the defaults stay at the
+        // FALLBACK_* constants above. The form is still fully usable either way.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
   const [title, setTitle] = useState(listing?.title ?? "");
   const [description, setDescription] = useState(listing?.description ?? "");
   const [imageUrl, setImageUrl] = useState(listing?.imageUrl ?? "");
   const [valueUsd, setValueUsd] = useState(String(listing?.valueUsd ?? ""));
-  const [marginPct, setMarginPct] = useState(String(listing?.marginPct ?? MOCK_SETTINGS.defaultMarginPct));
+  const [marginPct, setMarginPct] = useState(String(listing?.marginPct ?? FALLBACK_DEFAULT_MARGIN_PCT));
   const [ticketPriceUsd, setTicketPriceUsd] = useState(
-    String(listing?.ticketPriceUsd ?? MOCK_SETTINGS.defaultTicketPriceUsd),
+    String(listing?.ticketPriceUsd ?? FALLBACK_DEFAULT_TICKET_PRICE_USD),
   );
+
+  // Once the real settings load, seed the still-untouched create-mode defaults from them instead
+  // of the FALLBACK_* constants. Skipped entirely in edit mode (an existing listing's own saved
+  // values always win) and only ever runs once per mount.
+  useEffect(() => {
+    if (isEditMode || !platformSettings || appliedDefaultsRef.current) return;
+    appliedDefaultsRef.current = true;
+    setMarginPct(String(platformSettings.defaultMarginPct));
+    setTicketPriceUsd(String(platformSettings.defaultTicketPriceUsd));
+  }, [isEditMode, platformSettings]);
   const [ticketCountOverride, setTicketCountOverride] = useState<string | null>(
     listing ? String(listing.ticketCount) : null,
   );
@@ -75,7 +127,7 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
   const derivedTicketCount = deriveTicketCount(valueNum, marginNum);
   const effectiveTicketCount = ticketCountOverride !== null ? Number(ticketCountOverride) || 0 : derivedTicketCount;
   const rerollThreshold = rerollThresholdPct(marginNum);
-  const tomanEquivalent = Math.round(valueNum * MOCK_SETTINGS.usdToTomanRate);
+  const tomanEquivalent = platformSettings ? Math.round(valueNum * platformSettings.usdToTomanRate) : null;
 
   const isOverridden = ticketCountOverride !== null && Number(ticketCountOverride) !== derivedTicketCount;
   const showLowMarginWarning = marginNum <= LOW_MARGIN_WARNING_THRESHOLD;
@@ -249,10 +301,12 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
         <LabelValueRow label="Reroll threshold (read-only)" value={`${rerollThreshold}%`} />
         <LabelValueRow
           label="Toman equivalent"
-          value={valueNum > 0 ? `${tomanEquivalent.toLocaleString()} T` : "—"}
+          value={valueNum > 0 && tomanEquivalent !== null ? `${tomanEquivalent.toLocaleString()} T` : "—"}
         />
         <p style={{ fontSize: 11, color: "var(--text-muted)", margin: 0 }}>
-          Computed from the platform USD→toman rate ({MOCK_SETTINGS.usdToTomanRate.toLocaleString()}).
+          {platformSettings
+            ? `Computed from the platform USD→toman rate (${platformSettings.usdToTomanRate.toLocaleString()}).`
+            : "Loading the platform USD→toman rate…"}{" "}
           Change the rate itself in Settings.
         </p>
       </div>
