@@ -19,6 +19,9 @@ interface FeedProps {
   items: Item[];
   loading: boolean;
   error: boolean;
+  // TEMPORARY diagnostic -- see App.tsx's itemsErrorDetail comment. Optional/nullable so this
+  // stays a no-op for any other caller of Feed (e.g. tests) that doesn't pass it.
+  errorDetail?: string | null;
   onToggleWatchlist: (id: string) => void;
   onSelectItem?: (id: string) => void;
 }
@@ -186,7 +189,7 @@ function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => v
   );
 }
 
-export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem }: FeedProps) {
+export function Feed({ items, loading, error, errorDetail, onToggleWatchlist, onSelectItem }: FeedProps) {
   const { strings } = useLanguage();
 
   const featured = pickFeatured(items);
@@ -207,8 +210,13 @@ export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem }:
       )}
 
       {!loading && error && (
-        <div style={{ display: "flex", justifyContent: "center", padding: "40px 0", color: "var(--text-2)", textAlign: "center" }}>
-          {strings.feed.loadError}
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: "40px 0 20px", color: "var(--text-2)", textAlign: "center" }}>
+          <div>{strings.feed.loadError}</div>
+          {errorDetail && (
+            <div style={{ fontSize: 11, color: "var(--text-3)", wordBreak: "break-word", maxWidth: 280 }}>
+              {errorDetail}
+            </div>
+          )}
         </div>
       )}
 
