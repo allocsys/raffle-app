@@ -118,13 +118,14 @@ export interface Strings {
     copied: string;
     referredLabel: string;
     earnedLabel: string;
-    tierHelperPrefix: string;
-    tierHelperSuffix: string;
-    verifiedLegend: string;
-    pendingLegend: string;
+    activeLegend: string;
+    joinedOnlyLegend: string;
     referredUsersTitle: string;
+    noReferrals: string;
     joinedWord: string;
     toppedUpWord: string;
+    loading: string;
+    loadError: string;
   };
   topup: {
     title: string;
@@ -284,17 +285,18 @@ const en: Strings = {
     title: "Referral program",
     back: "Back",
     linkCaption: "Your referral link",
-    share: "Share link",
+    share: "Copy link",
     copied: "Copied",
     referredLabel: "Referred",
     earnedLabel: "Earned",
-    tierHelperPrefix: "Invite",
-    tierHelperSuffix: "more verified friends for the next tier",
-    verifiedLegend: "Verified",
-    pendingLegend: "Pending",
+    activeLegend: "Topped up",
+    joinedOnlyLegend: "Joined only",
     referredUsersTitle: "Referred users",
+    noReferrals: "No referrals yet. Share your link to get started.",
     joinedWord: "joined",
     toppedUpWord: "topped up",
+    loading: "Loading your referral stats...",
+    loadError: "Couldn't load your referral stats. Try again shortly.",
   },
   topup: {
     title: "Top up",
@@ -459,17 +461,18 @@ const fa: Strings = {
     title: "برنامه معرفی دوستان",
     back: "بازگشت",
     linkCaption: "لینک معرفی شما",
-    share: "اشتراک‌گذاری لینک",
+    share: "کپی لینک",
     copied: "کپی شد",
     referredLabel: "معرفی‌شده",
     earnedLabel: "درآمد",
-    tierHelperPrefix: "دعوت از",
-    tierHelperSuffix: "دوست تأییدشده دیگر برای رسیدن به سطح بعدی",
-    verifiedLegend: "تأییدشده",
-    pendingLegend: "در انتظار",
+    activeLegend: "شارژ کرده",
+    joinedOnlyLegend: "فقط عضو شده",
     referredUsersTitle: "کاربران معرفی‌شده",
+    noReferrals: "هنوز کسی معرفی نکرده‌اید. لینک خود را به اشتراک بگذارید.",
     joinedWord: "عضو شد",
     toppedUpWord: "شارژ کرد",
+    loading: "در حال بارگذاری آمار معرفی...",
+    loadError: "بارگذاری آمار معرفی با خطا مواجه شد. کمی بعد دوباره امتحان کنید.",
   },
   topup: {
     title: "شارژ حساب",
