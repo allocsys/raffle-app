@@ -35,6 +35,8 @@ interface Strings {
     heroTicketsWord: string;
     heroOddsWord: string;
     heroBuyButton: string;
+    loading: string;
+    loadError: string;
   };
   itemCard: {
     perTicket: string;
@@ -49,6 +51,8 @@ interface Strings {
     emptyHeadline: string;
     emptyBody: string;
     browseFeed: string;
+    loading: string;
+    loadError: string;
   };
   itemDetail: {
     itemValue: string;
@@ -188,6 +192,8 @@ const en: Strings = {
     heroTicketsWord: "tickets",
     heroOddsWord: "odds",
     heroBuyButton: "Buy a ticket",
+    loading: "Loading items...",
+    loadError: "Couldn't load items. Try again shortly.",
   },
   itemCard: {
     perTicket: "/ticket",
@@ -202,6 +208,8 @@ const en: Strings = {
     emptyHeadline: "Nothing saved yet",
     emptyBody: "Items you save show up here.",
     browseFeed: "Browse the feed",
+    loading: "Loading your watchlist...",
+    loadError: "Couldn't load your watchlist. Try again shortly.",
   },
   itemDetail: {
     itemValue: "Item value",
@@ -346,6 +354,8 @@ const fa: Strings = {
     heroTicketsWord: "بلیت",
     heroOddsWord: "شانس",
     heroBuyButton: "خرید بلیت",
+    loading: "در حال بارگذاری آیتم‌ها...",
+    loadError: "بارگذاری آیتم‌ها با خطا مواجه شد. کمی بعد دوباره امتحان کنید.",
   },
   itemCard: {
     perTicket: "/بلیت",
@@ -360,6 +370,8 @@ const fa: Strings = {
     emptyHeadline: "هنوز چیزی ذخیره نشده",
     emptyBody: "آیتم‌هایی که ذخیره می‌کنید اینجا نمایش داده می‌شوند.",
     browseFeed: "مشاهده فید",
+    loading: "در حال بارگذاری علاقه‌مندی‌ها...",
+    loadError: "بارگذاری علاقه‌مندی‌ها با خطا مواجه شد. کمی بعد دوباره امتحان کنید.",
   },
   itemDetail: {
     itemValue: "ارزش آیتم",
