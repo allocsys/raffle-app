@@ -1,46 +1,25 @@
-// Screen 1 — Marketplace feed. See design.md "Approved Patterns". Scaffold: mock items, no real
-// data fetching, watchlist toggle is local-only state (not persisted).
+// Screen 1 — Marketplace feed. See design.md "Approved Patterns".
 //
 // Hero card: docs/index.html's mockup leads with one big featured "hero" card (photo, "ending
-// soon" tag, live countdown, progress bar, buy button) above the plain item list. That was missing
-// here entirely — this file now picks the most time-sensitive item (soonest endsAt) as the
-// featured hero, shows it with a live ticking countdown, and lists the rest below as before so the
-// hero item isn't duplicated in the list underneath.
+// soon" tag, live countdown, progress bar, buy button) above the plain item list. This file picks
+// the most time-sensitive item (soonest endsAt) as the featured hero, shows it with a live
+// ticking countdown, and lists the rest below so the hero item isn't duplicated underneath.
+//
+// Items now come from the real GET /api/items backend (fetched once in App.tsx and passed down as
+// props, shared with Watchlist so toggling a heart in one screen shows up in the other — see
+// App.tsx's comment on why watchlisting is still client-side-only, since there's no backend
+// watchlist endpoint yet). The Winner Wall below is still mock data — there is no backend endpoint
+// for a cross-item winners list yet (apps/backend/src/api/routes/draw.ts only exposes a single
+// item's own draw result) — do not wire this up until that endpoint exists.
 import { useState, useEffect } from "react";
 import { ItemCard, ItemImage, type Item } from "@/components/ItemCard";
 import { useLanguage, Num, OddsText, Countdown } from "@/lib/i18n";
 
-const MOCK_ITEMS: Item[] = [
-  {
-    id: "1",
-    title: "iPhone 16 Pro",
-    imageUrl:
-      "https://images.unsplash.com/photo-1592286927505-1def25115481?w=640&h=400&fit=crop",
-    priceUsd: 1,
-    priceToman: 580_000,
-    oddsDenominator: 850,
-    timeLeftLabel: "2d left",
-    endsAt: Date.now() + 1000 * 60 * 60 * 24 * 2, // ~2d out, matches timeLeftLabel above
-    ticketsSold: 620,
-    ticketsTotal: 850,
-    watchlisted: false,
-  },
-  {
-    id: "2",
-    title: "PS5 Pro bundle",
-    // Intentionally left without an imageUrl to exercise ItemImage's no-photo fallback state too.
-    priceUsd: 1,
-    priceToman: 580_000,
-    oddsDenominator: 520,
-    timeLeftLabel: "5h left",
-    endsAt: Date.now() + 1000 * 60 * 60 * 5, // ~5h out, matches timeLeftLabel above — most urgent, becomes the hero
-    ticketsSold: 480,
-    ticketsTotal: 520,
-    watchlisted: true,
-  },
-];
-
 interface FeedProps {
+  items: Item[];
+  loading: boolean;
+  error: boolean;
+  onToggleWatchlist: (id: string) => void;
   onSelectItem?: (id: string) => void;
 }
 
@@ -207,15 +186,8 @@ function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => v
   );
 }
 
-export function Feed({ onSelectItem }: FeedProps) {
+export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem }: FeedProps) {
   const { strings } = useLanguage();
-  const [items, setItems] = useState(MOCK_ITEMS);
-
-  function toggleWatchlist(id: string) {
-    setItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, watchlisted: !item.watchlisted } : item))
-    );
-  }
 
   const featured = pickFeatured(items);
   const restItems = featured ? items.filter((item) => item.id !== featured.id) : items;
@@ -228,22 +200,38 @@ export function Feed({ onSelectItem }: FeedProps) {
         </h1>
       </div>
 
-      {featured && <HeroCard item={featured} onSelect={onSelectItem} />}
+      {loading && (
+        <div style={{ display: "flex", justifyContent: "center", padding: "40px 0", color: "var(--text-2)" }}>
+          {strings.feed.loading}
+        </div>
+      )}
 
-      <div style={{ fontSize: 13, fontFamily: "var(--font-heading)", fontWeight: 600, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-        {strings.feed.liveNow}
-      </div>
+      {!loading && error && (
+        <div style={{ display: "flex", justifyContent: "center", padding: "40px 0", color: "var(--text-2)", textAlign: "center" }}>
+          {strings.feed.loadError}
+        </div>
+      )}
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        {restItems.map((item) => (
-          <ItemCard
-            key={item.id}
-            item={item}
-            onSelect={onSelectItem}
-            onToggleWatchlist={toggleWatchlist}
-          />
-        ))}
-      </div>
+      {!loading && !error && (
+        <>
+          {featured && <HeroCard item={featured} onSelect={onSelectItem} />}
+
+          <div style={{ fontSize: 13, fontFamily: "var(--font-heading)", fontWeight: 600, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+            {strings.feed.liveNow}
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            {restItems.map((item) => (
+              <ItemCard
+                key={item.id}
+                item={item}
+                onSelect={onSelectItem}
+                onToggleWatchlist={onToggleWatchlist}
+              />
+            ))}
+          </div>
+        </>
+      )}
 
       <div style={{ fontSize: 13, fontFamily: "var(--font-heading)", fontWeight: 600, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
         {strings.feed.winnerWall}

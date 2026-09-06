@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { BottomTabBar, type TabKey } from "@/components/BottomTabBar";
 import { Feed } from "@/screens/Feed";
 import { Watchlist } from "@/screens/Watchlist";
@@ -12,6 +12,8 @@ import { TopUpDetail, type TopUpMethodId } from "@/screens/TopUpDetail";
 import { FirstChargeBonus } from "@/screens/FirstChargeBonus";
 import { Outcome, type OutcomeVariant } from "@/screens/Outcome";
 import { ShareCard, type ShareCardVariant } from "@/screens/ShareCard";
+import { type Item } from "@/components/ItemCard";
+import { apiFetch } from "@/lib/api";
 
 // Navigation: bottom tabs (Feed/Watchlist/Wallet/Profile) plus a lightweight stack for screens
 // that sit outside the tab bar. Profile renders Settings (screen 20), which links out to Referral
@@ -31,22 +33,103 @@ type Route =
   | { screen: "outcome"; variant: OutcomeVariant }
   | { screen: "share"; variant: ShareCardVariant };
 
+type FetchedItem = Omit<Item, "watchlisted">;
+
 export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>("feed");
   const [route, setRoute] = useState<Route>({ screen: "tabs" });
   const [showBonus, setShowBonus] = useState(false);
+
+  // Shared items + watchlist state, lifted here so Feed and Watchlist (which mount/unmount
+  // independently on tab switch) see the same data and toggling a heart in one screen shows up
+  // in the other. Fetched once from the real backend on mount.
+  //
+  // IMPORTANT: there is no backend watchlist table/endpoint at all (confirmed by reading
+  // apps/backend/src/api/routes — no such route exists), so `watchlistedIds` can only ever be
+  // client-side state for now, not persisted across reloads or devices. See plan.md backlog for
+  // when a real watchlist endpoint gets built.
+  const [rawItems, setRawItems] = useState<FetchedItem[]>([]);
+  const [watchlistedIds, setWatchlistedIds] = useState<Set<string>>(new Set());
+  const [itemsLoading, setItemsLoading] = useState(true);
+  const [itemsError, setItemsError] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    setItemsLoading(true);
+    setItemsError(false);
+
+    apiFetch("/api/items")
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Failed to load items (${res.status})`);
+        const data = (await res.json()) as { items: any[] };
+        if (!mounted) return;
+
+        const mapped: FetchedItem[] = data.items.map((raw) => {
+          const priceUsd = Number(raw.priceUsd ?? 1);
+          return {
+            id: raw.id,
+            title: raw.title,
+            imageUrl: raw.imageUrl,
+            priceUsd,
+            priceToman: Math.round(priceUsd * 580_000), // matches the rate used across the app
+            oddsDenominator: raw.oddsDenominator ?? raw.ticketsTotal ?? 100,
+            // Not rendered anywhere -- screens render a live Countdown from endsAt instead. Left
+            // blank rather than a hardcoded/misleading label, same precedent as ItemDetail.tsx.
+            timeLeftLabel: "",
+            endsAt: Number(raw.endsAt ?? Date.now()),
+            ticketsSold: raw.ticketsSold ?? 0,
+            ticketsTotal: raw.ticketsTotal ?? 100,
+            isPaused: raw.isPaused,
+            status: raw.status,
+          };
+        });
+        setRawItems(mapped);
+        setItemsLoading(false);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setItemsError(true);
+        setItemsLoading(false);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const items: Item[] = rawItems.map((item) => ({
+    ...item,
+    watchlisted: watchlistedIds.has(item.id),
+  }));
+
+  function toggleWatchlist(id: string) {
+    setWatchlistedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   function renderTabContent() {
     switch (activeTab) {
       case "feed":
         return (
           <Feed
+            items={items}
+            loading={itemsLoading}
+            error={itemsError}
+            onToggleWatchlist={toggleWatchlist}
             onSelectItem={(itemId) => setRoute({ screen: "itemDetail", itemId })}
           />
         );
       case "watchlist":
         return (
           <Watchlist
+            items={items}
+            loading={itemsLoading}
+            error={itemsError}
+            onToggleWatchlist={toggleWatchlist}
             onSelectItem={(itemId) => setRoute({ screen: "itemDetail", itemId })}
             onNavigateToFeed={() => setActiveTab("feed")}
           />
