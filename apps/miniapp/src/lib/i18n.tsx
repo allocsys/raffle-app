@@ -78,6 +78,11 @@ export interface Strings {
     drawSeed: string;
     verify: string;
     backToFeed: string;
+    loading: string;
+    notFound: string;
+    loadError: string;
+    pending: string;
+    rerolledShort: string;
   };
   wallet: {
     balance: string;
@@ -249,6 +254,11 @@ const en: Strings = {
     drawSeed: "Draw seed",
     verify: "Verify this draw",
     backToFeed: "Back to feed",
+    loading: "Loading draw result...",
+    notFound: "This item hasn't been drawn yet.",
+    loadError: "Couldn't load the draw result. Try again shortly.",
+    pending: "Draw is queued and hasn't run yet. Check back soon.",
+    rerolledShort: "This draw was rerolled with fewer tickets.",
   },
   wallet: {
     balance: "Balance",
@@ -425,6 +435,11 @@ const fa: Strings = {
     drawSeed: "کد قرعه‌کشی",
     verify: "بررسی این قرعه‌کشی",
     backToFeed: "بازگشت به فید",
+    loading: "در حال بارگذاری نتیجه قرعه‌کشی...",
+    notFound: "این آیتم هنوز قرعه‌کشی نشده است.",
+    loadError: "بارگذاری نتیجه قرعه‌کشی با خطا مواجه شد. کمی بعد دوباره امتحان کنید.",
+    pending: "قرعه‌کشی در صف است و هنوز انجام نشده. کمی بعد دوباره سر بزنید.",
+    rerolledShort: "این قرعه‌کشی با تعداد بلیت کمتر دوباره انجام شد.",
   },
   wallet: {
     balance: "موجودی",
