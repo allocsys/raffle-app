@@ -2,8 +2,8 @@
 // batch 4), expandable payment method rows (chevron-down for USDT/BNB/IRR, external-link for
 // Telegram Stars since it hands off to Telegram's native invoice sheet), transaction history as a
 // bordered row list. USDT/BNB/IRR rows route to screen 9's TopUpDetail (deposit address/QR or
-// gateway picker); Telegram Stars still has no screen of its own and hands off straight to
-// Telegram's native invoice sheet (stubbed).
+// gateway picker); Telegram Stars has no screen of its own and hands off straight to Telegram's
+// native invoice sheet (see below -- now wired to the real backend, not stubbed).
 //
 // Balance + transaction history now come from the real GET /api/wallet backend
 // (apps/backend/src/api/routes/wallet.ts). That endpoint returns `{ balanceUsd, transactions:
