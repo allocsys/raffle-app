@@ -2,9 +2,7 @@ import postgres from "postgres";
 import type { Env, DrawQueueMessage } from "@/lib/env";
 import { createDbClient } from "@/lib/db/client";
 import type { ItemRow, WalletTopupRequestRow } from "@/lib/db/types";
-import { getProvider } from "@/lib/payments/providers";
-
-const FIRST_CHARGE_BONUS_PCT = 0.10; // Placeholder pending admin-configurable platform setting
+import { getProvider, FIRST_CHARGE_BONUS_PCT } from "@/lib/payments/providers";
 
 // Consumes DRAW_QUEUE (see wrangler.toml [[queues.consumers]]). Cloudflare Queues, not BullMQ,
 // per plan.md Tech Stack — Async jobs (Workers don't run long-lived Node processes).
