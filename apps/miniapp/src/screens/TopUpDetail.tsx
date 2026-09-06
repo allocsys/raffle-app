@@ -1,29 +1,20 @@
-// Screen 9 — Top-up detail / confirm flow. See design.md pattern notes: crypto (USDT/BNB) shown
-// with pill asset-tabs above a deposit block (QR + network label above the address, monospace
-// truncated address + copy icon), no confirm button — a passive bg-accent status row instead,
-// since the app can't do anything until the chain confirms. IRR gets a text-entry amount field +
-// gateway picker (radio rows, ZarinPal pre-selected) with a CTA naming destination + amount before
-// the redirect. Telegram Stars has no screen of its own (handled directly from Wallet).
-// Scaffold: mock addresses/QR placeholder, no real chain polling or gateway redirect wired yet.
-// `onComplete` fires when the IRR flow's CTA is tapped, standing in for "redirected to gateway and
-// came back having completed their first payment" so the first-charge-bonus moment (screen 11) has
-// a real trigger to hang off of in this scaffold.
-import { useState } from "react";
-import { IconCopy, IconCheck, IconQrcode } from "@tabler/icons-react";
+// Screen 9 — Top-up detail / confirm flow. Wires real backend endpoints:
+// POST /api/wallet/topup and GET /api/wallet/topup/:id.
+// Supports USDT, BNB, and IRR methods with polling, error/expired/failed states,
+// and first-charge bonus data passing.
+
+import { useState, useEffect } from "react";
+import { IconCopy, IconCheck, IconQrcode, IconAlertCircle, IconClock } from "@tabler/icons-react";
 import { useLanguage, Ltr, Num } from "@/lib/i18n";
+import { apiFetch } from "@/lib/api";
 
 export type TopUpMethodId = "usdt" | "bnb" | "irr";
 
 interface TopUpDetailProps {
   methodId: TopUpMethodId;
   onBack?: () => void;
-  onComplete?: () => void;
+  onComplete?: (data: { isFirstChargeBonus: boolean; amountUsd: number; bonusAmountUsd?: number }) => void;
 }
-
-const CRYPTO_ASSETS: Record<"usdt" | "bnb", { label: string; network: string; address: string }> = {
-  usdt: { label: "USDT", network: "TRC20", address: "TXn9pQ2vK8mR4sYbW7cL1dZeH6fJ3gN5aP" },
-  bnb: { label: "BNB", network: "BEP20", address: "0x8f2a1c6b4e9d3a7f5c1b0e8d2a4f6c9b1e3d5a7f" },
-};
 
 const GATEWAYS = [
   { id: "zarinpal", label: "ZarinPal" },
@@ -37,6 +28,88 @@ export function TopUpDetail({ methodId, onBack, onComplete }: TopUpDetailProps) 
   const [copied, setCopied] = useState(false);
   const [amountToman, setAmountToman] = useState("500000");
   const [gateway, setGateway] = useState(GATEWAYS[0].id);
+
+  // API states
+  const [loading, setLoading] = useState<boolean>(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [requestId, setRequestId] = useState<string | null>(null);
+  const [status, setStatus] = useState<"pending" | "confirmed" | "failed" | "expired">("pending");
+  const [clientDetails, setClientDetails] = useState<any>(null);
+
+  // Create top-up request on mount (or when IRR user submits amount)
+  const createTopUpRequest = async (overrideMethod?: "usdt" | "bnb" | "irr", overrideAsset?: string) => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const m = overrideMethod ?? methodId;
+      const body: any = { method: m === "usdt" || m === "bnb" ? (overrideAsset ?? asset) : "irr" };
+      if (m === "irr") {
+        body.requestedAmount = Number(amountToman) || 500000;
+        body.gateway = gateway;
+      }
+
+      const res = await apiFetch("/api/wallet/topup", {
+        method: "POST",
+        body,
+      });
+
+      if (!res.ok) {
+        const txt = await res.text().catch(() => "");
+        throw new Error(`HTTP ${res.status}${txt ? `: ${txt}` : ""}`);
+      }
+
+      const data = await res.json();
+      setRequestId(data.requestId);
+      setStatus(data.status ?? "pending");
+      setClientDetails(data);
+      setLoading(false);
+
+      if (m === "irr" && data.redirectUrl) {
+        window.location.href = data.redirectUrl;
+      }
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (methodId !== "irr") {
+      createTopUpRequest(methodId, asset);
+    } else {
+      setLoading(false);
+    }
+  }, [methodId, asset]);
+
+  // Polling GET /api/wallet/topup/:id while pending
+  useEffect(() => {
+    if (!requestId || status !== "pending") return;
+
+    const interval = setInterval(async () => {
+      try {
+        const res = await apiFetch(`/api/wallet/topup/${requestId}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.status && data.status !== status) {
+          setStatus(data.status);
+          if (data.status === "confirmed") {
+            clearInterval(interval);
+            onComplete?.({
+              isFirstChargeBonus: !!data.isFirstChargeBonus,
+              amountUsd: Number(data.amountUsd ?? 0),
+              bonusAmountUsd: data.bonusAmountUsd ? Number(data.bonusAmountUsd) : undefined,
+            });
+          } else if (data.status === "failed" || data.status === "expired") {
+            clearInterval(interval);
+          }
+        }
+      } catch {
+        // ignore polling network blips
+      }
+    }, 4000);
+
+    return () => clearInterval(interval);
+  }, [requestId, status, onComplete]);
 
   const backButton = (
     <button
@@ -55,6 +128,12 @@ export function TopUpDetail({ methodId, onBack, onComplete }: TopUpDetailProps) 
         <h2 style={{ fontFamily: "var(--font-heading)", fontSize: 20, fontWeight: 700, color: "var(--text-1)", margin: 0 }}>
           {strings.topup.title}
         </h2>
+
+        {errorMsg && (
+          <div style={{ background: "var(--bg-error, #fee2e2)", color: "var(--text-error, #dc2626)", padding: 12, borderRadius: "var(--radius-sm)", fontSize: 13 }}>
+            {errorMsg}
+          </div>
+        )}
 
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <span style={{ fontSize: 12, color: "var(--text-2)" }}>{strings.topup.amountLabel}</span>
@@ -110,7 +189,8 @@ export function TopUpDetail({ methodId, onBack, onComplete }: TopUpDetailProps) 
         </div>
 
         <button
-          onClick={onComplete}
+          onClick={() => createTopUpRequest("irr")}
+          disabled={loading}
           style={{
             background: "var(--gold)",
             color: "var(--void)",
@@ -119,16 +199,19 @@ export function TopUpDetail({ methodId, onBack, onComplete }: TopUpDetailProps) 
             padding: "16px 0",
             fontSize: 15,
             fontWeight: 700,
-            cursor: "pointer",
+            cursor: loading ? "wait" : "pointer",
+            opacity: loading ? 0.7 : 1,
           }}
         >
-          {strings.topup.continueTo} {selectedGatewayLabel} · <Num>{Number(amountToman || 0).toLocaleString()}</Num> IRR
+          {loading ? "..." : `${strings.topup.continueTo} ${selectedGatewayLabel} · `}
+          {!loading && <Num>{Number(amountToman || 0).toLocaleString()}</Num>} {!loading && "IRR"}
         </button>
       </div>
     );
   }
 
-  const active = CRYPTO_ASSETS[asset];
+  const depositAddress = clientDetails?.depositAddress ?? "...";
+  const activeNetwork = clientDetails?.network ?? (asset === "usdt" ? "TRC20" : "BEP20");
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20, paddingTop: 16 }}>
@@ -141,7 +224,10 @@ export function TopUpDetail({ methodId, onBack, onComplete }: TopUpDetailProps) 
         {(["usdt", "bnb"] as const).map((id) => (
           <button
             key={id}
-            onClick={() => setAsset(id)}
+            onClick={() => {
+              setAsset(id);
+              createTopUpRequest(methodId, id);
+            }}
             style={{
               flex: 1,
               padding: "8px 0",
@@ -154,69 +240,130 @@ export function TopUpDetail({ methodId, onBack, onComplete }: TopUpDetailProps) 
               cursor: "pointer",
             }}
           >
-            {CRYPTO_ASSETS[id].label}
+            {id.toUpperCase()}
           </button>
         ))}
       </div>
 
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: 12,
-          background: "var(--card)",
-          border: "1px solid var(--hairline)",
-          borderRadius: "var(--radius-card)",
-          padding: 20,
-        }}
-      >
+      {errorMsg && (
+        <div style={{ background: "var(--bg-error, #fee2e2)", color: "var(--text-error, #dc2626)", padding: 12, borderRadius: "var(--radius-sm)", fontSize: 13 }}>
+          {errorMsg}
+        </div>
+      )}
+
+      {status === "failed" || status === "expired" ? (
         <div
           style={{
-            width: 140,
-            height: 140,
-            background: "var(--surface-1)",
-            borderRadius: "var(--radius-sm)",
+            background: "var(--card)",
+            border: "1px solid var(--hairline)",
+            borderRadius: "var(--radius-card)",
+            padding: 32,
             display: "flex",
+            flexDirection: "column",
             alignItems: "center",
-            justifyContent: "center",
-            color: "var(--text-3)",
+            gap: 16,
+            textAlign: "center",
           }}
         >
-          <IconQrcode size={64} stroke={1} />
+          <div
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: "50%",
+              background: "var(--bg-error, #fee2e2)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: "var(--text-error, #dc2626)",
+            }}
+          >
+            {status === "expired" ? <IconClock size={28} stroke={1.75} /> : <IconAlertCircle size={28} stroke={1.75} />}
+          </div>
+          <div>
+            <p style={{ fontSize: 16, fontWeight: 700, color: "var(--text-1)", margin: "0 0 4px" }}>
+              {status === "expired" ? "Top-up Request Expired" : "Top-up Failed"}
+            </p>
+            <p style={{ fontSize: 13, color: "var(--text-2)", margin: 0 }}>
+              {status === "expired" ? "The time window for this deposit has expired." : "We were unable to confirm your payment."}
+            </p>
+          </div>
+          <button
+            onClick={() => createTopUpRequest(methodId, asset)}
+            style={{
+              background: "var(--gold)",
+              color: "var(--void)",
+              border: "none",
+              borderRadius: "var(--radius-sm)",
+              padding: "12px 24px",
+              fontSize: 14,
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            Try Again
+          </button>
         </div>
+      ) : (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 12,
+            background: "var(--card)",
+            border: "1px solid var(--hairline)",
+            borderRadius: "var(--radius-card)",
+            padding: 20,
+          }}
+        >
+          <div
+            style={{
+              width: 140,
+              height: 140,
+              background: "var(--surface-1)",
+              borderRadius: "var(--radius-sm)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: "var(--text-3)",
+            }}
+          >
+            <IconQrcode size={64} stroke={1} />
+          </div>
 
-        <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 4, alignItems: "center" }}>
-          <span style={{ fontSize: 11, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-            {strings.topup.network}: <Ltr>{active.network}</Ltr>
-          </span>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, maxWidth: "100%" }}>
-            <span
-              style={{
-                fontFamily: "var(--font-mono, monospace)",
-                fontSize: 12,
-                color: "var(--text-1)",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-                maxWidth: 220,
-              }}
-            >
-              <Ltr>{active.address}</Ltr>
+          <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 4, alignItems: "center" }}>
+            <span style={{ fontSize: 11, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+              {strings.topup.network}: <Ltr>{activeNetwork}</Ltr>
             </span>
-            <button
-              onClick={() => {
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              }}
-              style={{ background: "none", border: "none", color: "var(--gold)", cursor: "pointer", display: "flex" }}
-              aria-label={strings.topup.copy}
-            >
-              {copied ? <IconCheck size={16} stroke={1.75} /> : <IconCopy size={16} stroke={1.75} />}
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, maxWidth: "100%" }}>
+              <span
+                style={{
+                  fontFamily: "var(--font-mono, monospace)",
+                  fontSize: 12,
+                  color: "var(--text-1)",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  maxWidth: 220,
+                }}
+              >
+                <Ltr>{depositAddress}</Ltr>
+              </span>
+              <button
+                onClick={() => {
+                  navigator.clipboard.writeText(depositAddress);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1500);
+                }}
+                style={{ background: "none", border: "none", color: "var(--gold)", cursor: "pointer", display: "flex" }}
+                aria-label={strings.topup.copy}
+              >
+                {copied ? <IconCheck size={16} stroke={1.75} /> : <IconCopy size={16} stroke={1.75} />}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       <div
         style={{
@@ -229,7 +376,7 @@ export function TopUpDetail({ methodId, onBack, onComplete }: TopUpDetailProps) 
           textAlign: "center",
         }}
       >
-        {strings.topup.waitingConfirmation}
+        {status === "confirmed" ? "Payment Confirmed!" : loading ? "Creating request..." : strings.topup.waitingConfirmation}
       </div>
     </div>
   );
