@@ -1,7 +1,8 @@
 import postgres from "postgres";
 import type { Env, DrawQueueMessage } from "@/lib/env";
 import { createDbClient } from "@/lib/db/client";
-import type { ItemRow } from "@/lib/db/types";
+import type { ItemRow, WalletTopupRequestRow } from "@/lib/db/types";
+import { getProvider, FIRST_CHARGE_BONUS_PCT } from "@/lib/payments/providers";
 
 // Consumes DRAW_QUEUE (see wrangler.toml [[queues.consumers]]). Cloudflare Queues, not BullMQ,
 // per plan.md Tech Stack — Async jobs (Workers don't run long-lived Node processes).
@@ -22,11 +23,101 @@ async function handleMessage(body: DrawQueueMessage, env: Env): Promise<void> {
     case "execute_draw":
       return executeDraw(body.itemId, env);
     case "poll_payment_confirmation":
-      // Stub: on-chain confirmation polling for crypto top-ups (plan.md Payments — Wallet
-      // Top-Up: USDT/TRC20, BNB/BEP20). Not yet implemented — needs a chosen chain-data
-      // provider, which is out of scope for this scaffold pass.
-      return;
+      return pollPaymentConfirmation(body.topupRequestId, env);
   }
+}
+
+async function pollPaymentConfirmation(topupRequestId: string, env: Env): Promise<void> {
+  const sql = createDbClient(env);
+
+  // Load top-up request row (Hyperdrive cache-bust comment)
+  const [request] = await sql<WalletTopupRequestRow[]>`
+    select * from wallet_topup_requests
+    where id = ${topupRequestId}
+    -- cache-bust: now()
+  `;
+
+  if (!request || request.status !== "pending") {
+    return; // Already resolved or not found (idempotency guard)
+  }
+
+  const provider = getProvider(request.method, request.gateway ?? undefined);
+  const confirmation = await provider.checkConfirmation(request);
+
+  if (!confirmation.confirmed || confirmation.amountUsd === undefined) {
+    // Not confirmed yet: re-enqueue the same message onto DRAW_QUEUE to poll again later.
+    // NOTE: A real implementation would want exponential backoff / a max-attempts expiry,
+    // which is out of scope here.
+    await env.DRAW_QUEUE.send({
+      type: "poll_payment_confirmation",
+      topupRequestId,
+    });
+    return;
+  }
+
+  // Extracted to plain locals *before* entering the transaction closure below: TS discards
+  // narrowing of a captured object's properties (confirmation.amountUsd) across a function-
+  // literal boundary, since it can't prove the object isn't mutated between the guard above and
+  // whenever the closure actually runs -- but a plain local const's own narrowed type IS retained
+  // inside a closure, so re-binding to locals here is what makes the `number` (not
+  // `number | undefined`) type available inside sql.begin() below.
+  const confirmedAmountUsd = confirmation.amountUsd;
+  const confirmedProviderRef = confirmation.providerRef ?? request.provider_ref;
+
+  // Confirmed: insert ledger entries and update request status in a single transaction
+  await sql.begin(async (tx) => {
+    // Re-check status inside transaction with lock to prevent concurrent races
+    const [lockedReq] = await tx<WalletTopupRequestRow[]>`
+      select * from wallet_topup_requests where id = ${topupRequestId} for update
+    `;
+    if (!lockedReq || lockedReq.status !== "pending") return;
+
+    const txType =
+      request.method === "usdt" || request.method === "bnb"
+        ? "topup_crypto"
+        : request.method === "stars"
+        ? "topup_stars"
+        : "topup_irr";
+
+    const amountUsd = confirmedAmountUsd;
+    const providerRef = confirmedProviderRef;
+
+    // 1. Insert main top-up transaction
+    await tx`
+      insert into wallet_transactions (user_id, amount_usd, type, reference_id, metadata)
+      values (${request.user_id}, ${amountUsd}, ${txType}, ${request.id}, ${tx.json({ providerRef })} )
+    `;
+
+    // 2. Check whether user has any prior top-up transaction before this one
+    const [priorTopup] = await tx<{ count: string }[]>`
+      select count(*) as count
+      from wallet_transactions
+      where user_id = ${request.user_id}
+        and type in ('topup_crypto', 'topup_stars', 'topup_irr')
+        and id != (select id from wallet_transactions where reference_id = ${request.id} order by created_at desc limit 1)
+      -- cache-bust: now()
+    `;
+
+    const isFirstEver = Number(priorTopup?.count ?? "0") === 0;
+
+    if (isFirstEver) {
+      const bonusAmount = amountUsd * FIRST_CHARGE_BONUS_PCT;
+      await tx`
+        insert into wallet_transactions (user_id, amount_usd, type, reference_id, metadata)
+        values (${request.user_id}, ${bonusAmount}, 'first_charge_bonus', ${request.id}, ${tx.json({ baseTopupId: request.id })} )
+      `;
+    }
+
+    // 3. Update top-up request status
+    await tx`
+      update wallet_topup_requests
+      set status = 'confirmed',
+          amount_usd = ${amountUsd},
+          provider_ref = ${providerRef},
+          confirmed_at = now()
+      where id = ${topupRequestId}
+    `;
+  });
 }
 
 // Cron entry point (see wrangler.toml [triggers] and src/index.ts's `scheduled` export). Until

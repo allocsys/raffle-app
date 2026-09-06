@@ -245,9 +245,12 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
   stubbed: `initData` validation, the ticket-purchase transaction (row-locked, wallet-checked,
   enqueues the draw on sell-out), `/start` with referral attribution, the DB schema
   (`migrations/0001_init.sql`), and draw execution including reroll/refund (see Mini App Frontend
-  Status — Outcome). Still stubbed: draw randomness mechanism, crypto payment confirmation
-  polling, wallet top-up endpoints. See `apps/backend/README.md` for setup. Exercised against the
-  real production Postgres instance (Neon), not sandbox-only.
+  Status — Outcome). Wallet top-up endpoints (`POST /api/wallet/topup`, `GET
+  /api/wallet/topup/:id`) now exist across all four methods (USDT, BNB, Telegram Stars, IRR) — see
+  PR#22. Still stubbed: draw randomness mechanism, and per-provider payment confirmation checking
+  (on-chain USDT/BNB polling, Telegram Stars webhook, IRR gateway verify) — each provider's
+  `checkConfirmation` is a stub pending those integrations. See `apps/backend/README.md` for
+  setup. Exercised against the real production Postgres instance (Neon), not sandbox-only.
 - **Migrations are automated** (`apps/backend/scripts/migrate.mjs`, tracked in a
   `schema_migrations` table) and gated into `deploy.yml` — a migration failure blocks the backend
   deploy.
@@ -289,9 +292,13 @@ no backend route exists for them yet.
 
 **Still dev-preview only (no backend event to trigger it):** ShareCard.
 
-**Confirmed correctly still mock (no backend route exists):** TopUpDetail, Kyc, FirstChargeBonus
-(depends on TopUpDetail), Settings/Profile (not a gap — sourced directly from Telegram `initData`,
-no fetch needed). Before wiring any of these, confirm a real backend route actually exists first.
+**Backend now exists, frontend deliberately not yet wired (PR#22 follow-up):** TopUpDetail,
+FirstChargeBonus — `POST /api/wallet/topup` and `GET /api/wallet/topup/:id` now back these
+screens, but wiring the miniapp UI to them was intentionally left as a separate pass.
+
+**Confirmed correctly still mock (no backend route exists):** Kyc, Settings/Profile (not a gap —
+sourced directly from Telegram `initData`, no fetch needed). Before wiring any remaining mock
+screen, confirm a real backend route actually exists first.
 
 ## Open Questions / Next Steps
 - [x] Bot framework/hosting — Node.js + TypeScript + grammY on Cloudflare Workers (Tech Stack)
@@ -311,3 +318,7 @@ no fetch needed). Before wiring any of these, confirm a real backend route actua
 - [ ] Referral abuse prevention (fraud detection for bot-farm referrals)
 - [ ] Admin panel remaining implementation: guardrail thresholds/copy for risky margin or
       ticket-count overrides, and which other settings belong in the panel
+- [ ] Wire TopUpDetail/FirstChargeBonus miniapp screens to the new wallet top-up backend endpoints
+      (PR#22 shipped the backend only; frontend wiring is a follow-up)
+- [ ] Gate the Feed's `itemsErrorDetail` diagnostic (raw HTTP status/body on load failure) behind a
+      dev-only flag before real users exist
