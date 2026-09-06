@@ -193,6 +193,25 @@ jobs:
             echo "::error::ADMIN_JWT_SECRET is not set as a Worker secret. Run 'wrangler secret put ADMIN_JWT_SECRET' once (see README.md), then re-run this deploy. Aborting to avoid deploying with no admin JWT secret bound."
             exit 1
           fi
+      - name: Verify BOT_TOKEN is set
+        # Same guard as ADMIN_JWT_SECRET above, for the same reason -- BOT_TOKEN is exactly as
+        # critical (it's the HMAC key every Telegram initData signature is validated against; see
+        # src/lib/telegram/initData.ts), and a missing/empty value fails silently at deploy time
+        # but breaks every real Mini App request at runtime with a 401 bad_signature -- a hard,
+        # confusing-from-the-client-side failure mode that this catches before it ships instead.
+        # This does NOT (and cannot) check the secret's VALUE, only that one by this name exists
+        # as a Worker secret -- it cannot catch a wrong-but-present token (e.g. the wrong bot's
+        # token). BOT_TOKEN is, like ADMIN_JWT_SECRET, deliberately never declared in
+        # wrangler.toml's [vars] -- see that file's comment for why that matters.
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if ! npx wrangler secret list | grep -q '"name": *"BOT_TOKEN"'; then
+            echo "::error::BOT_TOKEN is not set as a Worker secret. Run 'wrangler secret put BOT_TOKEN' once (see README.md), then re-run this deploy. Aborting to avoid deploying with no bot token bound (every Mini App request would 401 with bad_signature)."
+            exit 1
+          fi
       - name: Deploy
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
