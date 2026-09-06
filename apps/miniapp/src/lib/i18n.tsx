@@ -146,6 +146,13 @@ export interface Strings {
     amountLabel: string;
     gateway: string;
     continueTo: string;
+    creatingRequest: string;
+    waitingGatewayConfirmation: string;
+    failedTitle: string;
+    failedBody: string;
+    expiredTitle: string;
+    expiredBody: string;
+    tryAgain: string;
   };
   kyc: {
     title: string;
@@ -328,6 +335,13 @@ const en: Strings = {
     amountLabel: "Amount",
     gateway: "Gateway",
     continueTo: "Continue to",
+    creatingRequest: "Setting up your top-up...",
+    waitingGatewayConfirmation: "Waiting for payment confirmation",
+    failedTitle: "Top-up failed",
+    failedBody: "Something went wrong with this top-up. Please try again.",
+    expiredTitle: "Request expired",
+    expiredBody: "This top-up request has expired. Start a new one.",
+    tryAgain: "Try again",
   },
   kyc: {
     title: "Verification",
@@ -515,6 +529,13 @@ const fa: Strings = {
     amountLabel: "مبلغ",
     gateway: "درگاه",
     continueTo: "ادامه به",
+    creatingRequest: "در حال آماده‌سازی شارژ...",
+    waitingGatewayConfirmation: "در انتظار تأیید پرداخت",
+    failedTitle: "شارژ ناموفق بود",
+    failedBody: "مشکلی در این شارژ پیش آمد. لطفاً دوباره امتحان کنید.",
+    expiredTitle: "درخواست منقضی شد",
+    expiredBody: "این درخواست شارژ منقضی شده است. یک درخواست جدید شروع کنید.",
+    tryAgain: "تلاش مجدد",
   },
   kyc: {
     title: "احراز هویت",
