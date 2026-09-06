@@ -19,4 +19,4 @@ export interface Env {
 // Async jobs: Cloudflare Queues, not BullMQ, since Workers don't run long-lived processes).
 export type DrawQueueMessage =
   | { type: "execute_draw"; itemId: string }
-  | { type: "poll_payment_confirmation"; walletTransactionId: string };
+  | { type: "poll_payment_confirmation"; topupRequestId: string };
