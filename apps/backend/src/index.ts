@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Env, DrawQueueMessage } from "@/lib/env";
 import { createBotWebhookHandler } from "@/bot/bot";
-import { handleQueueBatch } from "@/queues/consumer";
+import { handleQueueBatch, checkDeadlines } from "@/queues/consumer";
 import { miniappCors, adminCors } from "@/api/middleware/cors";
 import { itemsRoute } from "@/api/routes/items";
 import { ticketsRoute } from "@/api/routes/tickets";
@@ -39,4 +39,8 @@ app.post("/telegram/webhook", async (c) => createBotWebhookHandler(c.env)(c.req.
 export default {
   fetch: app.fetch,
   queue: (batch: MessageBatch<DrawQueueMessage>, env: Env) => handleQueueBatch(batch, env),
+  // Cron trigger (see wrangler.toml [triggers]) -- the only thing that discovers items whose
+  // deadline passed without a full sell-out (see checkDeadlines' comment in consumer.ts for why
+  // this didn't exist before and what broke as a result).
+  scheduled: (_event: ScheduledController, env: Env, ctx: ExecutionContext) => ctx.waitUntil(checkDeadlines(env)),
 } satisfies ExportedHandler<Env, DrawQueueMessage>;
