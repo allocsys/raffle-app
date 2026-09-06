@@ -8,7 +8,8 @@ import type { WalletTopupRequestRow } from "@/lib/db/types";
 export const FIRST_CHARGE_BONUS_PCT = 0.10;
 
 export interface CreateRequestInput {
-  userId: string;
+  userId: number; // Telegram.WebApp.initDataUnsafe.user.id -- TelegramWebAppUser.id is `number`, distinct
+  // from WalletTopupRequestRow.user_id, which is `string` because postgres.js returns bigint columns as strings.
   requestedAmount?: number;
   gateway?: string;
 }
