@@ -142,11 +142,20 @@ function AppInner() {
       else next.add(id);
       return next;
     });
-    // Optimistic -- UI already updated above; this just persists it. Fire-and-forget: no rollback
-    // on failure for now (see plan.md), just don't let a rejected request go unhandled.
+    // Optimistic -- UI already updated above; this just persists it. On failure, rolled back below
+    // so local state doesn't silently drift from the backend (previously just swallowed the error
+    // and left the optimistic update in place -- see plan.md). Rollback re-applies the ORIGINAL
+    // toggle direction (isCurrentlyWatchlisted, captured before the optimistic update above) rather
+    // than re-reading current state at catch time, so it's correct even if the same id was toggled
+    // again in between (unlikely given the request is typically fast, but not reading stale closure
+    // state here would otherwise silently undo a later, unrelated toggle).
     apiFetch(`/api/watchlist/${id}`, { method: isCurrentlyWatchlisted ? "DELETE" : "POST" }).catch(() => {
-      // Non-fatal -- local state already reflects the toggle; worst case it's out of sync with
-      // the backend until the next reload re-fetches the real list.
+      setWatchlistedIds((prev) => {
+        const reverted = new Set(prev);
+        if (isCurrentlyWatchlisted) reverted.add(id);
+        else reverted.delete(id);
+        return reverted;
+      });
     });
   }
 
