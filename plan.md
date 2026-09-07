@@ -378,5 +378,10 @@ screen, confirm a real backend route actually exists first.
       confirmation via the bot's `successful_payment` webhook).
 - [x] Backend watchlist table/endpoint -- done; see `migrations/0008_watchlist.sql` and
       `api/routes/watchlist.ts`. Watchlisting persists across reloads now instead of being
-      client-side/session-only. No rollback-on-failure logic for the optimistic frontend toggle
-      yet -- low priority given the toggle is trivially retryable by the user.
+      client-side/session-only.
+- [x] Rollback-on-failure for the optimistic watchlist toggle -- done; `App.tsx`'s
+      `toggleWatchlist` now reverts local state to its pre-toggle value if the `POST`/`DELETE`
+      request fails, instead of silently leaving the optimistic update in place with no way to
+      tell it never persisted. No user-facing error message yet (no toast/inline-error pattern
+      exists elsewhere in the miniapp to reuse) -- the toggle just visibly snaps back, which is
+      enough signal for a trivially-retryable action.
