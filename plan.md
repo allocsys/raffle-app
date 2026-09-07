@@ -311,7 +311,13 @@ no backend route exists for them yet.
   routes by item status: `refunded` → Outcome directly, everything else resolved → Draw (which
   redirects internally for `rerolled`).
 
-**Still dev-preview only (no backend event to trigger it):** ShareCard.
+**Wired to real triggers:** ShareCard now opens with real item data instead of a hardcoded
+  "iPhone 16 Pro" mock. Purchase variant triggers via ItemDetail's `onPurchased` after a real buy
+  succeeds; win variant triggers via a new Share button on Draw.tsx's reveal, shown only when the
+  current Telegram user is the draw's winner (`winner_user_id` compared as a string — see Draw's
+  header comment on bigint columns). ShareCard's own share-sheet handoff / actual image export is
+  still a stub (explicitly out of scope per the component's own header comment) — this only fixes
+  how the screen is reached with real data, not what its own Share action does.
 
 **Wired to real data:** TopUpDetail — calls `POST /api/wallet/topup` (crypto request created on
 mount/asset-tab-change, IRR request created on the gateway CTA) and polls `GET
