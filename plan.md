@@ -285,7 +285,14 @@ screen with a corresponding backend route is now wired; the rest are correctly s
 no backend route exists for them yet.
 
 **Wired to real data:**
-- **ItemDetail** — `GET /api/items/:id`, including `isPaused`/`status`.
+- **ItemDetail** — `GET /api/items/:id`, including `isPaused`/`status`. The Buy button is now
+  wired to real `POST /api/items/:itemId/tickets` (previously had no `onClick` handler at all —
+  purchasing silently did nothing in the frontend despite a fully real backend endpoint). Errors
+  from the backend's `insufficient_balance`/`item_not_open`/`item_paused`/
+  `not_enough_tickets_remaining`/`invalid_quantity` codes are mapped to real i18n strings; on
+  success, `ticketsSold`/`status` are bumped optimistically (the endpoint doesn't return an
+  updated item). A successful purchase now also triggers ShareCard's purchase variant with the
+  item's real title/image/odds — see ShareCard note below.
 - **Feed / Watchlist** — one shared `GET /api/items` fetch. Watchlisting is now backed by the real
   `GET`/`POST`/`DELETE /api/watchlist` endpoint: `App.tsx` seeds `watchlistedIds` from `GET
   /api/watchlist` on mount and persists each toggle via `POST`/`DELETE /api/watchlist/:itemId`,
