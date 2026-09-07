@@ -37,6 +37,12 @@ export interface TicketRow {
   created_at: Date;
 }
 
+export interface WatchlistItemRow {
+  user_id: string; // bigint comes back as string from postgres.js by default
+  item_id: string;
+  created_at: Date;
+}
+
 export type WalletTransactionType =
   | "topup_crypto"
   | "topup_stars"
