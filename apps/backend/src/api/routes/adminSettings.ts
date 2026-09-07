@@ -43,6 +43,7 @@ function toSettingsResponse(row: PlatformSettingsRow & { updated_by_username: st
     usdToTomanRate: Number(row.usd_to_toman_rate),
     defaultTicketPriceUsd: Number(row.default_ticket_price_usd),
     defaultMarginPct: Number(row.default_margin_pct) * FRACTION_TO_PERCENT,
+    starsToUsdRate: Number(row.stars_to_usd_rate),
     updatedBy: row.updated_by_username, // null until the first real admin saves a change
     updatedAt: row.updated_at.toISOString(),
   };
