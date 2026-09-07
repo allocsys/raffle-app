@@ -94,6 +94,25 @@ function AppInner() {
     };
   }, []);
 
+  // Persisted watchlist (apps/backend/src/api/routes/watchlist.ts / migrations/0008_watchlist.sql)
+  // -- fetched once on mount to seed watchlistedIds; toggleWatchlist below keeps it in sync from
+  // there via optimistic local updates + fire-and-forget POST/DELETE calls.
+  useEffect(() => {
+    let mounted = true;
+    apiFetch("/api/watchlist")
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as { itemIds: string[] };
+        if (mounted) setWatchlistedIds(new Set(data.itemIds));
+      })
+      .catch(() => {
+        // Non-fatal -- watchlist just starts empty if this fails, same as before this was wired up.
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   const items: Item[] = rawItems.map((item) => ({
     ...item,
     priceToman: Math.round(item.priceUsd * usdToTomanRate),
@@ -116,11 +135,18 @@ function AppInner() {
   }
 
   function toggleWatchlist(id: string) {
+    const isCurrentlyWatchlisted = watchlistedIds.has(id);
     setWatchlistedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
+    });
+    // Optimistic -- UI already updated above; this just persists it. Fire-and-forget: no rollback
+    // on failure for now (see plan.md), just don't let a rejected request go unhandled.
+    apiFetch(`/api/watchlist/${id}`, { method: isCurrentlyWatchlisted ? "DELETE" : "POST" }).catch(() => {
+      // Non-fatal -- local state already reflects the toggle; worst case it's out of sync with
+      // the backend until the next reload re-fetches the real list.
     });
   }
 
