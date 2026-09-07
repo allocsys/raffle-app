@@ -303,6 +303,7 @@ no backend route exists for them yet.
   to it (`onRerolled`) rather than showing its own status line. ItemDetail's "View result" button
   routes by item status: `refunded` → Outcome directly, everything else resolved → Draw (which
   redirects internally for `rerolled`).
+
 **Still dev-preview only (no backend event to trigger it):** ShareCard.
 
 **Wired to real data:** TopUpDetail — calls `POST /api/wallet/topup` (crypto request created on
