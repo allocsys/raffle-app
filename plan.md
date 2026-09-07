@@ -240,6 +240,7 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
   added complexity unless a concrete need for it shows up later.
 
 ## Backend Status
+- **`apps/backend`** now implements a public `GET /api/winners` endpoint (no auth required) joining completed draws with items and users, ordered by completion time descending with optional limit.
 - **`apps/backend`** is a Hono app on Cloudflare Workers, grammY bot, Postgres via Hyperdrive
   (`postgres.js`), Cloudflare Queues for draw execution (matches Tech Stack above). Real, not
   stubbed: `initData` validation, the ticket-purchase transaction (row-locked, wallet-checked,
@@ -281,8 +282,7 @@ no backend route exists for them yet.
 **Wired to real data:**
 - **ItemDetail** — `GET /api/items/:id`, including `isPaused`/`status`.
 - **Feed / Watchlist** — one shared `GET /api/items` fetch; watchlisting itself is client-side
-  only (no backend table — resets on reload). Feed's Winner Wall is still mock (no cross-item
-  winners endpoint, only per-item).
+  only (no backend table — resets on reload). Feed's Winner Wall now fetches real winner data from `GET /api/winners`.
 - **Wallet** — `GET /api/wallet`. Ticket-purchase rows show no item name/quantity (the ledger
   only stores the item id).
 - **Referral** — `GET /api/referral`, including a real referred-users list. No tier system exists
