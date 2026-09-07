@@ -63,6 +63,7 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
   const usdToTomanRate = Number(body?.usdToTomanRate);
   const defaultTicketPriceUsd = Number(body?.defaultTicketPriceUsd);
   const defaultMarginPct = Number(body?.defaultMarginPct);
+  const starsToUsdRate = Number(body?.starsToUsdRate);
 
   // Mirrors the validation already in Settings.tsx's handleSave -- kept here too since that's
   // client-side only and this is the real trust boundary now.
@@ -78,6 +79,15 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
   if (!Number.isFinite(defaultMarginPct) || defaultMarginPct < 0) {
     return c.json({ error: "invalid_margin", message: "Default margin can't be negative." }, 400);
   }
+  // No official Telegram-published rate exists to sanity-check against (see
+  // lib/payments/providers.ts's former STARS_TO_USD_RATE comment) -- positive is the only
+  // invariant we can actually enforce here.
+  if (!Number.isFinite(starsToUsdRate) || starsToUsdRate <= 0) {
+    return c.json(
+      { error: "invalid_stars_rate", message: "Stars-to-USD rate must be a positive number." },
+      400,
+    );
+  }
 
   const sql = createDbClient(c.env);
   const admin = c.var.admin;
@@ -86,6 +96,7 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
     set usd_to_toman_rate = ${usdToTomanRate},
         default_ticket_price_usd = ${defaultTicketPriceUsd},
         default_margin_pct = ${defaultMarginPct / FRACTION_TO_PERCENT},
+        stars_to_usd_rate = ${starsToUsdRate},
         updated_by = ${admin.sub},
         updated_at = now()
     where id = true
