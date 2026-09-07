@@ -241,6 +241,11 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
 
 ## Backend Status
 - **`apps/backend`** now implements a public `GET /api/winners` endpoint (no auth required) joining completed draws with items and users, ordered by completion time descending with optional limit.
+- **`apps/backend`** now also implements a real, per-user `GET`/`POST /:itemId`/`DELETE /:itemId`
+  `/api/watchlist` endpoint (`requireAuth` — read for GET, write for POST/DELETE), backed by the
+  new `watchlist_items` table (`migrations/0008_watchlist.sql`, compound `(user_id, item_id)`
+  primary key). POST/DELETE are both idempotent (`on conflict ... do nothing` / plain
+  match-and-delete), so toggling never errors on a repeated call.
 - **`apps/backend`** is a Hono app on Cloudflare Workers, grammY bot, Postgres via Hyperdrive
   (`postgres.js`), Cloudflare Queues for draw execution (matches Tech Stack above). Real, not
   stubbed: `initData` validation, the ticket-purchase transaction (row-locked, wallet-checked,
@@ -281,8 +286,11 @@ no backend route exists for them yet.
 
 **Wired to real data:**
 - **ItemDetail** — `GET /api/items/:id`, including `isPaused`/`status`.
-- **Feed / Watchlist** — one shared `GET /api/items` fetch; watchlisting itself is client-side
-  only (no backend table — resets on reload). Feed's Winner Wall now fetches real winner data from `GET /api/winners`.
+- **Feed / Watchlist** — one shared `GET /api/items` fetch. Watchlisting is now backed by the real
+  `GET`/`POST`/`DELETE /api/watchlist` endpoint: `App.tsx` seeds `watchlistedIds` from `GET
+  /api/watchlist` on mount and persists each toggle via `POST`/`DELETE /api/watchlist/:itemId`,
+  optimistically updating local state first (no rollback on request failure yet — see Open
+  Questions). Feed's Winner Wall now fetches real winner data from `GET /api/winners`.
 - **Wallet** — `GET /api/wallet`. Ticket-purchase rows show no item name/quantity (the ledger
   only stores the item id).
 - **Referral** — `GET /api/referral`, including a real referred-users list. No tier system exists
@@ -295,9 +303,6 @@ no backend route exists for them yet.
   to it (`onRerolled`) rather than showing its own status line. ItemDetail's "View result" button
   routes by item status: `refunded` → Outcome directly, everything else resolved → Draw (which
   redirects internally for `rerolled`).
-- Still no backend watchlist table — watchlisting is client-side/session-only regardless of the
-  above.
-
 **Still dev-preview only (no backend event to trigger it):** ShareCard.
 
 **Wired to real data:** TopUpDetail — calls `POST /api/wallet/topup` (crypto request created on
