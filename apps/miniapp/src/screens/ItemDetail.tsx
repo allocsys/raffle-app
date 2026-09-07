@@ -8,12 +8,14 @@ import { ItemImage, type Item } from "@/components/ItemCard";
 import { useLanguage, Num, OddsText, Countdown } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
 import { usePlatformRate } from "@/lib/platformRate";
-import type { ShareCardVariant } from "@/screens/ShareCard";
 
 interface ItemDetailProps {
   itemId: string;
   onBack?: () => void;
-  onPreviewShare?: (variant: ShareCardVariant) => void;
+  // Real trigger (POST /api/items/:itemId/tickets succeeded) -- called with the item's own data
+  // so the caller (see App.tsx) can route to ShareCard's purchase variant with real title/image/
+  // odds instead of a hardcoded preview.
+  onPurchased?: (data: { itemTitle: string; imageUrl?: string; oddsDenominator: number }) => void;
   // Real fetch, not a hardcoded-prop preview (see Draw.tsx's own "real fetch" precedent). Used
   // for item.status === 'completed' | 'rerolled' -- Draw.tsx itself handles the internal redirect
   // to Outcome for 'rerolled' (see Draw.tsx's onRerolled), so this callback doesn't need to know
@@ -25,7 +27,7 @@ interface ItemDetailProps {
   onViewOutcome?: (itemId: string) => void;
 }
 
-export function ItemDetail({ itemId, onBack, onPreviewShare, onViewDraw, onViewOutcome }: ItemDetailProps) {
+export function ItemDetail({ itemId, onBack, onPurchased, onViewDraw, onViewOutcome }: ItemDetailProps) {
   const { strings, dir } = useLanguage();
   const usdToTomanRate = usePlatformRate();
   const [qty, setQty] = useState(1);
@@ -33,6 +35,43 @@ export function ItemDetail({ itemId, onBack, onPreviewShare, onViewDraw, onViewO
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [msRemaining, setMsRemaining] = useState(0);
+  const [buying, setBuying] = useState(false);
+  const [buyError, setBuyError] = useState<string | null>(null);
+
+  // Real fetch (POST /api/items/:itemId/tickets -- see tickets.ts's row-locked, wallet-checked
+  // transaction). On success, optimistically reflects the purchase locally (the endpoint only
+  // returns ticketNumbers, not the updated item, so ticketsSold/status are bumped client-side
+  // rather than re-fetched) and calls onPurchased with this item's real data.
+  async function handleBuy() {
+    if (!item || buying) return;
+    setBuying(true);
+    setBuyError(null);
+    try {
+      const res = await apiFetch(`/api/items/${itemId}/tickets`, { method: "POST", body: { quantity: qty } });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        setBuyError(mapBuyError(body.error, strings.itemDetail.buyErrors));
+        setBuying(false);
+        return;
+      }
+      const purchasedItem = item;
+      setItem((prev) => {
+        if (!prev) return prev;
+        const ticketsSold = prev.ticketsSold + qty;
+        const status = ticketsSold >= prev.ticketsTotal ? "sold_out" : prev.status;
+        return { ...prev, ticketsSold, status };
+      });
+      setBuying(false);
+      onPurchased?.({
+        itemTitle: purchasedItem.title,
+        imageUrl: purchasedItem.imageUrl,
+        oddsDenominator: purchasedItem.oddsDenominator,
+      });
+    } catch {
+      setBuyError(strings.itemDetail.buyErrors.generic);
+      setBuying(false);
+    }
+  }
 
   useEffect(() => {
     let mounted = true;
@@ -244,21 +283,35 @@ export function ItemDetail({ itemId, onBack, onPreviewShare, onViewDraw, onViewO
           {strings.itemDetail.temporarilyPaused}
         </div>
       ) : (
-        <button
-          style={{
-            background: "var(--gold)",
-            color: "var(--void)",
-            border: "none",
-            borderRadius: "var(--radius-sm)",
-            padding: "16px 0",
-            fontSize: 16,
-            fontWeight: 700,
-            cursor: "pointer",
-            boxShadow: "0 4px 12px rgba(245, 185, 53, 0.2)",
-          }}
-        >
-          {strings.itemDetail.buyWord} <Num>{qty}</Num> {qty > 1 ? strings.itemDetail.ticketsWord : strings.itemDetail.ticketWord} · <Num>${total}</Num>
-        </button>
+        <>
+          <button
+            onClick={handleBuy}
+            disabled={buying}
+            style={{
+              background: "var(--gold)",
+              color: "var(--void)",
+              border: "none",
+              borderRadius: "var(--radius-sm)",
+              padding: "16px 0",
+              fontSize: 16,
+              fontWeight: 700,
+              cursor: buying ? "default" : "pointer",
+              opacity: buying ? 0.7 : 1,
+              boxShadow: "0 4px 12px rgba(245, 185, 53, 0.2)",
+            }}
+          >
+            {buying ? (
+              strings.itemDetail.buying
+            ) : (
+              <>
+                {strings.itemDetail.buyWord} <Num>{qty}</Num> {qty > 1 ? strings.itemDetail.ticketsWord : strings.itemDetail.ticketWord} · <Num>${total}</Num>
+              </>
+            )}
+          </button>
+          {buyError && (
+            <span style={{ fontSize: 13, color: "var(--coral)", textAlign: "center" }}>{buyError}</span>
+          )}
+        </>
       )}
 
       <button
@@ -286,34 +339,27 @@ export function ItemDetail({ itemId, onBack, onPreviewShare, onViewDraw, onViewO
           {strings.itemDetail.viewResult}
         </button>
       )}
-      {onPreviewShare && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, borderTop: "1px dashed var(--hairline)", paddingTop: 12 }}>
-          <span style={{ width: "100%", fontSize: 11, color: "var(--text-3)" }}>Dev preview (no real trigger yet):</span>
-          <DevPreviewButton label="Share (purchase)" onClick={() => onPreviewShare("purchase")} />
-          <DevPreviewButton label="Share (win)" onClick={() => onPreviewShare("win")} />
-        </div>
-      )}
     </div>
   );
 }
 
-function DevPreviewButton({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      style={{
-        background: "var(--surface-1)",
-        border: "1px solid var(--hairline)",
-        borderRadius: "var(--radius-sm)",
-        padding: "6px 10px",
-        fontSize: 11,
-        color: "var(--text-2)",
-        cursor: "pointer",
-      }}
-    >
-      {label}
-    </button>
-  );
+// Maps tickets.ts's RouteError codes to a user-facing message. Falls back to the generic message
+// for item_not_found/invalid_quantity (neither should be user-reachable in normal flow -- the
+// former means the item vanished mid-purchase, the latter can't happen since qty only moves via
+// the +/- stepper) and for any unrecognized/future code, rather than showing nothing or throwing.
+function mapBuyError(code: string | undefined, errors: Strings["itemDetail"]["buyErrors"]): string {
+  switch (code) {
+    case "insufficient_balance":
+      return errors.insufficientBalance;
+    case "item_not_open":
+      return errors.itemNotOpen;
+    case "item_paused":
+      return errors.itemPaused;
+    case "not_enough_tickets_remaining":
+      return errors.notEnoughTicketsRemaining;
+    default:
+      return errors.generic;
+  }
 }
 
 const secondaryActionBtn: CSSProperties = {
