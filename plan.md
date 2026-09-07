@@ -315,9 +315,16 @@ no backend route exists for them yet.
   "iPhone 16 Pro" mock. Purchase variant triggers via ItemDetail's `onPurchased` after a real buy
   succeeds; win variant triggers via a new Share button on Draw.tsx's reveal, shown only when the
   current Telegram user is the draw's winner (`winner_user_id` compared as a string — see Draw's
-  header comment on bigint columns). ShareCard's own share-sheet handoff / actual image export is
-  still a stub (explicitly out of scope per the component's own header comment) — this only fixes
-  how the screen is reached with real data, not what its own Share action does.
+  header comment on bigint columns). **ShareCard's own Share action is now real, not a stub:** the
+  card DOM is captured with `html-to-image` (`toPng`, 3x pixel ratio) into a PNG, then handed to
+  `navigator.share()` as a file alongside a caption built from the purchase/win caption string +
+  item title + the user's own referral link (best-effort fetch from `GET /api/referral` — sharing
+  still proceeds without the link if that fetch is slow/fails). Where `navigator.share` with files
+  isn't supported (e.g. desktop Telegram), falls back to a browser download of the PNG plus a
+  best-effort clipboard copy of the caption so the user can attach both manually. User-cancelled
+  share (`AbortError`) is a silent no-op, not an error state. Known limitation: if `imageUrl`'s host
+  doesn't send permissive CORS headers, `html-to-image` can't inline the photo and export fails
+  (surfaced as a retryable error, not a crash) — worth a backend CORS header check if this comes up.
 
 **Wired to real data:** TopUpDetail — calls `POST /api/wallet/topup` (crypto request created on
 mount/asset-tab-change, IRR request created on the gateway CTA) and polls `GET
