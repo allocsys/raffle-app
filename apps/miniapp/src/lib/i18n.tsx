@@ -213,6 +213,11 @@ export interface Strings {
     winCaption: string;
     oddsWord: string;
     brand: string;
+    shareButton: string;
+    preparing: string;
+    downloadedNotice: string;
+    shareFailed: string;
+    tryAgain: string;
   };
 }
 
@@ -415,6 +420,11 @@ const en: Strings = {
     winCaption: "I just won",
     oddsWord: "odds",
     brand: "Raffle",
+    shareButton: "Share",
+    preparing: "Preparing image...",
+    downloadedNotice: "Image saved -- attach it to your message along with the caption text",
+    shareFailed: "Couldn't prepare the share image. Try again.",
+    tryAgain: "Try again",
   },
 };
 
@@ -622,6 +632,11 @@ const fa: Strings = {
     winCaption: "من الان برنده شدم",
     oddsWord: "شانس",
     brand: "رافل",
+    shareButton: "اشتراک‌گذاری",
+    preparing: "در حال آماده‌سازی تصویر...",
+    downloadedNotice: "تصویر ذخیره شد -- آن را همراه با متن پیام به اشتراک بگذارید",
+    shareFailed: "آماده‌سازی تصویر اشتراک‌گذاری با خطا مواجه شد. دوباره امتحان کنید.",
+    tryAgain: "تلاش مجدد",
   },
 };
 
