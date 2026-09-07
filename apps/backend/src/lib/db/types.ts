@@ -97,6 +97,7 @@ export interface PlatformSettingsRow {
   usd_to_toman_rate: string;
   default_ticket_price_usd: string;
   default_margin_pct: string;
+  stars_to_usd_rate: string; // migrations/0007_platform_settings_stars_rate.sql
   updated_at: Date;
   updated_by: string | null; // admins.id -- see migrations/0004_platform_settings_updated_by.sql
 }
