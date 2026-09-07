@@ -2,7 +2,6 @@ import { Bot, webhookCallback } from "grammy";
 import type { Env } from "@/lib/env";
 import { createDbClient } from "@/lib/db/client";
 import type { WalletTopupRequestRow } from "@/lib/db/types";
-import { STARS_TO_USD_RATE } from "@/lib/payments/providers";
 import { applyTopupConfirmation } from "@/lib/payments/confirmation";
 
 // The bot is intentionally thin (plan.md Platform: Telegram — "Telegram Bot is intentionally
@@ -106,7 +105,20 @@ export function createBot(env: Env) {
     // this avoids even attempting a transaction for the common resend case.
     if (!request || request.status !== "pending") return;
 
-    const amountUsd = starsCount * STARS_TO_USD_RATE;
+    // Read live from platform_settings (migrations/0007_platform_settings_stars_rate.sql) rather
+    // than a frozen code constant, so an admin's Settings-screen update takes effect on the very
+    // next payment with no deploy needed -- same precedent as usd_to_toman_rate elsewhere in this
+    // codebase. NOTE: Hyperdrive caches read-only SELECT queries by default and does not
+    // invalidate on writes elsewhere (e.g. an admin saving a new rate via PUT /admin/settings).
+    // Referencing now() in a comment forces Hyperdrive to treat this query as uncacheable, same
+    // pattern as adminSettings.ts/platformRate.ts. Do not remove as dead code.
+    const [rateRow] = await sql<{ stars_to_usd_rate: string }[]>`
+      select stars_to_usd_rate from platform_settings where id = true
+      -- cache-bust: now()
+    `;
+    const starsToUsdRate = rateRow ? Number(rateRow.stars_to_usd_rate) : 0.015;
+
+    const amountUsd = starsCount * starsToUsdRate;
     await applyTopupConfirmation(sql, {
       requestId: request.id,
       method: "stars",
