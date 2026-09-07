@@ -345,9 +345,14 @@ screen, confirm a real backend route actually exists first.
       ticket-count overrides, and which other settings belong in the panel
 - [ ] Gate the Feed's `itemsErrorDetail` diagnostic (raw HTTP status/body on load failure) behind a
       dev-only flag before real users exist
-- [ ] `STARS_TO_USD_RATE` (`lib/payments/providers.ts`) is a rough placeholder, not a sourced
-      figure -- Telegram doesn't publish an official USD-per-Star rate. Should move to an
-      admin-configurable platform setting, same precedent as `usd_to_toman_rate` (Admin Panel).
+- [x] `STARS_TO_USD_RATE` moved from a hardcoded `lib/payments/providers.ts` constant into an
+      admin-configurable `platform_settings.stars_to_usd_rate` column (same precedent as
+      `usd_to_toman_rate`) -- see `migrations/0007_platform_settings_stars_rate.sql`,
+      `adminSettings.ts` GET/PUT, and the admin Settings screen's new "Telegram Stars rate" card.
+      `bot.ts`'s `successful_payment` handler now reads it live from the DB per payment instead of
+      a frozen import. The number itself is still an admin-set manual figure, not a sourced one --
+      Telegram doesn't publish an official USD-per-Star rate -- but it can now be updated without
+      a deploy.
 - [x] Wire Wallet.tsx's Telegram Stars row to the real backend (`POST /api/wallet/topup` +
       `WebApp.openInvoice` + polling `GET /api/wallet/topup/:id`) -- done; Stars is now the one
       top-up method with a fully real path end to end (creation, native payment sheet, and

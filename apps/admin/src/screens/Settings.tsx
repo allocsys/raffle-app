@@ -20,6 +20,7 @@ interface SettingsApiShape {
   usdToTomanRate: number;
   defaultTicketPriceUsd: number;
   defaultMarginPct: number;
+  starsToUsdRate: number;
   updatedBy: string | null;
   updatedAt: string; // ISO
 }
@@ -42,6 +43,7 @@ export function Settings() {
   const [rateInput, setRateInput] = useState("");
   const [ticketPriceInput, setTicketPriceInput] = useState("");
   const [marginInput, setMarginInput] = useState("");
+  const [starsRateInput, setStarsRateInput] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,6 +64,7 @@ export function Settings() {
         setRateInput(String(loaded.usdToTomanRate));
         setTicketPriceInput(String(loaded.defaultTicketPriceUsd));
         setMarginInput(String(loaded.defaultMarginPct));
+        setStarsRateInput(String(loaded.starsToUsdRate));
       })
       .catch((err: Error) => {
         if (!cancelled) setLoadError(err.message || "Couldn't reach the server.");
@@ -80,6 +83,7 @@ export function Settings() {
     const rate = Number(rateInput);
     const ticketPrice = Number(ticketPriceInput);
     const margin = Number(marginInput);
+    const starsRate = Number(starsRateInput);
 
     if (!rate || rate <= 0) {
       setError("Exchange rate must be a positive number.");
@@ -93,6 +97,10 @@ export function Settings() {
       setError("Default margin can't be negative.");
       return;
     }
+    if (!starsRate || starsRate <= 0) {
+      setError("Stars-to-USD rate must be a positive number.");
+      return;
+    }
     if (!token) {
       setError("Session not ready yet — try again in a moment.");
       return;
@@ -104,7 +112,12 @@ export function Settings() {
       const res = await apiFetch("/admin/settings", {
         method: "PUT",
         token,
-        body: { usdToTomanRate: rate, defaultTicketPriceUsd: ticketPrice, defaultMarginPct: margin },
+        body: {
+          usdToTomanRate: rate,
+          defaultTicketPriceUsd: ticketPrice,
+          defaultMarginPct: margin,
+          starsToUsdRate: starsRate,
+        },
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -164,6 +177,38 @@ export function Settings() {
               <>Not yet updated by an admin — showing the seeded default.</>
             )}{" "}
             This is a manual rate — it is not fed live from any exchange.
+          </p>
+        </div>
+      </section>
+
+      <section>
+        <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: "0 0 8px" }}>Telegram Stars rate</p>
+        <div
+          style={{
+            background: "var(--surface-1)",
+            borderRadius: "var(--radius-card)",
+            padding: 16,
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ fontSize: 13, color: "var(--text-muted)" }}>1 Star =</span>
+            <input
+              type="number"
+              min="0"
+              step="0.000001"
+              value={starsRateInput}
+              onChange={(e) => setStarsRateInput(e.target.value)}
+              style={{ ...inputStyle, flex: 1 }}
+            />
+            <span style={{ fontSize: 13, color: "var(--text-muted)" }}>USD</span>
+          </div>
+          <p style={{ fontSize: 11, color: "var(--text-muted)", margin: 0 }}>
+            Telegram doesn't publish an official USD-per-Star rate (it varies by region/platform
+            cut) -- this is a manual figure used to credit wallet balances when a Stars top-up is
+            confirmed.
           </p>
         </div>
       </section>
