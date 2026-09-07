@@ -1,19 +1,7 @@
-// Screen 1 — Marketplace feed. See design.md "Approved Patterns".
-//
-// Hero card: docs/index.html's mockup leads with one big featured "hero" card (photo, "ending
-// soon" tag, live countdown, progress bar, buy button) above the plain item list. This file picks
-// the most time-sensitive item (soonest endsAt) as the featured hero, shows it with a live
-// ticking countdown, and lists the rest below so the hero item isn't duplicated underneath.
-//
-// Items now come from the real GET /api/items backend (fetched once in App.tsx and passed down as
-// props, shared with Watchlist so toggling a heart in one screen shows up in the other — see
-// App.tsx's comment on why watchlisting is still client-side-only, since there's no backend
-// watchlist endpoint yet). The Winner Wall below is still mock data — there is no backend endpoint
-// for a cross-item winners list yet (apps/backend/src/api/routes/draw.ts only exposes a single
-// item's own draw result) — do not wire this up until that endpoint exists.
 import { useState, useEffect } from "react";
 import { ItemCard, ItemImage, type Item } from "@/components/ItemCard";
 import { useLanguage, Num, OddsText, Countdown } from "@/lib/i18n";
+import { apiFetch } from "@/lib/api";
 
 interface FeedProps {
   items: Item[];
@@ -32,14 +20,54 @@ interface Winner {
   itemWon: string;
 }
 
-const MOCK_WINNERS: Winner[] = [
-  { id: "w1", name: "Aria K.", itemWon: "AirPods Pro 2" },
-  { id: "w2", name: "Milad R.", itemWon: "Nintendo Switch 2" },
-  { id: "w3", name: "Sara T.", itemWon: "Gold coin, 5g" },
-];
-
-function WinnerWall({ winners }: { winners: Winner[] }) {
+function WinnerWall() {
   const { strings } = useLanguage();
+  const [winners, setWinners] = useState<Winner[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch("/api/winners")
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as {
+          winners: { drawId: string; itemTitle: string; winnerName: string }[];
+        };
+        if (!cancelled) {
+          setWinners(
+            data.winners.map((w) => ({
+              id: w.drawId,
+              name: w.winnerName,
+              itemWon: w.itemTitle,
+            }))
+          );
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setError(true);
+          setLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (loading) {
+    return (
+      <div style={{ fontSize: 12, color: "var(--text-2)", padding: "8px 0" }}>
+        {strings.feed.loading}
+      </div>
+    );
+  }
+
+  if (error || winners.length === 0) {
+    return null;
+  }
+
   return (
     <div style={{ display: "flex", gap: 10, overflowX: "auto" }}>
       {winners.map((winner) => (
@@ -70,10 +98,10 @@ function WinnerWall({ winners }: { winners: Winner[] }) {
           >
             ● {strings.feed.wonBadge}
           </div>
-          <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 2, color: "var(--text-1)" }}>
+          <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 2, color: "var(--text-1)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {winner.name}
           </div>
-          <div style={{ fontSize: 11, color: "var(--text-2)" }}>{winner.itemWon}</div>
+          <div style={{ fontSize: 11, color: "var(--text-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{winner.itemWon}</div>
         </div>
       ))}
     </div>
@@ -245,7 +273,7 @@ export function Feed({ items, loading, error, errorDetail, onToggleWatchlist, on
         {strings.feed.winnerWall}
       </div>
 
-      <WinnerWall winners={MOCK_WINNERS} />
+      <WinnerWall />
     </div>
   );
 }
