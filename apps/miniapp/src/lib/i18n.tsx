@@ -71,6 +71,14 @@ export interface Strings {
     paused: string;
     temporarilyPaused: string;
     viewResult: string;
+    buying: string;
+    buyErrors: {
+      insufficientBalance: string;
+      itemNotOpen: string;
+      itemPaused: string;
+      notEnoughTicketsRemaining: string;
+      generic: string;
+    };
   };
   draw: {
     wonSuffix: string;
@@ -264,9 +272,18 @@ const en: Strings = {
     paused: "Paused",
     temporarilyPaused: "Temporarily paused",
     viewResult: "View result",
+    buying: "Buying...",
+    buyErrors: {
+      insufficientBalance: "Not enough balance. Top up your wallet first.",
+      itemNotOpen: "This item is no longer open for purchase.",
+      itemPaused: "This item is temporarily paused.",
+      notEnoughTicketsRemaining: "Not enough tickets remaining -- try a smaller quantity.",
+      generic: "Couldn't complete the purchase. Try again shortly.",
+    },
   },
   draw: {
     wonSuffix: "won",
+    shareWin: "Share",
     winningTicket: "Winning ticket",
     totalTickets: "Total tickets",
     drawSeed: "Draw seed",
@@ -462,9 +479,18 @@ const fa: Strings = {
     paused: "متوقف شده",
     temporarilyPaused: "موقتاً متوقف شده",
     viewResult: "مشاهده نتیجه",
+    buying: "در حال خرید...",
+    buyErrors: {
+      insufficientBalance: "موجودی کافی نیست. ابتدا کیف پول خود را شارژ کنید.",
+      itemNotOpen: "این آیتم دیگر برای خرید باز نیست.",
+      itemPaused: "این آیتم موقتاً متوقف شده است.",
+      notEnoughTicketsRemaining: "بلیت کافی باقی نمانده -- تعداد کمتری امتحان کنید.",
+      generic: "خرید انجام نشد. کمی بعد دوباره امتحان کنید.",
+    },
   },
   draw: {
     wonSuffix: "برنده شد",
+    shareWin: "اشتراک‌گذاری",
     winningTicket: "بلیت برنده",
     totalTickets: "مجموع بلیت‌ها",
     drawSeed: "کد قرعه‌کشی",
