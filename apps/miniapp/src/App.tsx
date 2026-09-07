@@ -24,7 +24,7 @@ type Route =
   | { screen: "kyc" }
   | { screen: "topup"; methodId: TopUpMethodId }
   | { screen: "outcome"; itemId: string }
-  | { screen: "share"; variant: ShareCardVariant };
+  | { screen: "share"; variant: ShareCardVariant; itemTitle: string; imageUrl?: string; oddsDenominator: number };
 
 type FetchedItem = Omit<Item, "watchlisted" | "priceToman">;
 
@@ -199,7 +199,9 @@ function AppInner() {
           <ItemDetail
             itemId={route.itemId}
             onBack={() => setRoute({ screen: "tabs" })}
-            onPreviewShare={(variant) => setRoute({ screen: "share", variant })}
+            onPurchased={(data) =>
+              setRoute({ screen: "share", variant: "purchase", itemTitle: data.itemTitle, imageUrl: data.imageUrl, oddsDenominator: data.oddsDenominator })
+            }
             onViewDraw={(itemId) => setRoute({ screen: "draw", itemId })}
             onViewOutcome={(itemId) => setRoute({ screen: "outcome", itemId })}
           />
@@ -209,6 +211,9 @@ function AppInner() {
             itemId={route.itemId}
             onBack={() => setRoute({ screen: "tabs" })}
             onRerolled={(itemId) => setRoute({ screen: "outcome", itemId })}
+            onShareWin={(data) =>
+              setRoute({ screen: "share", variant: "win", itemTitle: data.itemTitle, oddsDenominator: data.totalTickets })
+            }
           />
         )}
         {route.screen === "referral" && <Referral onBack={() => setRoute({ screen: "tabs" })} />}
@@ -226,8 +231,9 @@ function AppInner() {
         {route.screen === "share" && (
           <ShareCard
             variant={route.variant}
-            itemTitle="iPhone 16 Pro"
-            oddsDenominator={850}
+            itemTitle={route.itemTitle}
+            imageUrl={route.imageUrl}
+            oddsDenominator={route.oddsDenominator}
             onBack={() => setRoute({ screen: "tabs" })}
           />
         )}

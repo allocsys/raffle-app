@@ -16,6 +16,7 @@
 import { useEffect, useState } from "react";
 import { useLanguage, Ltr, Num } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
+import { getTelegramUser } from "@/lib/telegram";
 
 interface DrawProps {
   itemId: string;
@@ -24,6 +25,12 @@ interface DrawProps {
   // Outcome.tsx (the canonical screen for that status -- see file header comment). Not called for
   // `pending`/`completed`/`error`/`notFound`, which this screen still renders itself.
   onRerolled?: (itemId: string) => void;
+  // Real trigger -- only offered when the CURRENT Telegram user is the winner (see isMyWin below).
+  // Caller (see App.tsx) routes to ShareCard's win variant with this item's real title. totalTickets
+  // stands in for ShareCard's required oddsDenominator prop, which the win variant never actually
+  // renders (confirmed in ShareCard.tsx's isWin branch) -- so this is unused there, just satisfies
+  // the prop's type.
+  onShareWin?: (data: { itemTitle: string; totalTickets: number }) => void;
 }
 
 interface DrawData {
@@ -44,7 +51,7 @@ function winnerLabel(d: DrawData): string {
   return "";
 }
 
-export function Draw({ itemId, onBack, onRerolled }: DrawProps) {
+export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
   const { strings } = useLanguage();
   const [data, setData] = useState<DrawData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -104,6 +111,11 @@ export function Draw({ itemId, onBack, onRerolled }: DrawProps) {
     );
   }
 
+  // Confirmed via telegram.ts: winner_user_id comes back as a string from postgres.js (bigint), so
+  // the current Telegram user's numeric id needs String()-ing before comparing.
+  const telegramUser = getTelegramUser();
+  const isMyWin = data.winnerUserId != null && telegramUser != null && String(telegramUser.id) === data.winnerUserId;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, padding: "24px 0" }}>
       <div
@@ -158,6 +170,24 @@ export function Draw({ itemId, onBack, onRerolled }: DrawProps) {
       <button style={{ background: "none", border: "none", color: "var(--text-secondary)", fontSize: 13 }}>
         {strings.draw.verify}
       </button>
+
+      {isMyWin && onShareWin && (
+        <button
+          onClick={() => onShareWin({ itemTitle: data.itemTitle, totalTickets: data.totalTickets })}
+          style={{
+            width: "100%",
+            background: "var(--surface-1)",
+            color: "var(--text-1)",
+            border: "1px solid var(--hairline)",
+            borderRadius: "var(--radius-sm)",
+            padding: "14px 0",
+            fontSize: 15,
+            fontWeight: 600,
+          }}
+        >
+          {strings.draw.shareWin}
+        </button>
+      )}
 
       <button
         onClick={onBack}
