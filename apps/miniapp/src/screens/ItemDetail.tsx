@@ -5,7 +5,7 @@
 // and renders a neutral surface-1 paused state per design instructions when isPaused or status is paused.
 import { useState, useEffect, type CSSProperties } from "react";
 import { ItemImage, type Item } from "@/components/ItemCard";
-import { useLanguage, Num, OddsText, Countdown } from "@/lib/i18n";
+import { useLanguage, Num, OddsText, Countdown, type Strings } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
 import { usePlatformRate } from "@/lib/platformRate";
 
