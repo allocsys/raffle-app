@@ -363,3 +363,7 @@ screen, confirm a real backend route actually exists first.
       `WebApp.openInvoice` + polling `GET /api/wallet/topup/:id`) -- done; Stars is now the one
       top-up method with a fully real path end to end (creation, native payment sheet, and
       confirmation via the bot's `successful_payment` webhook).
+- [x] Backend watchlist table/endpoint -- done; see `migrations/0008_watchlist.sql` and
+      `api/routes/watchlist.ts`. Watchlisting persists across reloads now instead of being
+      client-side/session-only. No rollback-on-failure logic for the optimistic frontend toggle
+      yet -- low priority given the toggle is trivially retryable by the user.
