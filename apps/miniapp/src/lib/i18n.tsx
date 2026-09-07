@@ -82,6 +82,7 @@ export interface Strings {
   };
   draw: {
     wonSuffix: string;
+    shareWin: string;
     winningTicket: string;
     totalTickets: string;
     drawSeed: string;
