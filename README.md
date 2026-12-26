@@ -63,6 +63,6 @@ awake + at boot) and free Postgres expires after 30 days — upgrade the
 database before real money. Set `BOT_TOKEN`, `ADMIN_JWT_SECRET`,
 `TELEGRAM_WEBHOOK_SECRET` when Render prompts on first Blueprint deploy,
 register the Telegram webhook to
-`https://raffle-backend.onrender.com/telegram/webhook` with the matching
+`https://raffle-backend-3h3i.onrender.com/telegram/webhook` with the matching
 `secret_token`, and point BotFather's Mini App URL at
 `https://raffle-miniapp.onrender.com`.

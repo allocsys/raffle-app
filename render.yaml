@@ -27,7 +27,7 @@ services:
       - key: MINIAPP_ORIGIN
         value: https://raffle-miniapp.onrender.com
       - key: ADMIN_ORIGIN
-        value: https://raffle-admin.onrender.com
+        value: https://raffle-admin-y19o.onrender.com
       - key: BOT_USERNAME
         value: RaffleAppBot
       - key: BOT_TOKEN
@@ -45,7 +45,7 @@ services:
     staticPublishPath: ./dist
     envVars:
       - key: VITE_API_BASE_URL
-        value: https://raffle-backend.onrender.com
+        value: https://raffle-backend-3h3i.onrender.com
     routes:
       - type: rewrite
         source: /*
@@ -59,7 +59,7 @@ services:
     staticPublishPath: ./dist
     envVars:
       - key: VITE_API_BASE_URL
-        value: https://raffle-backend.onrender.com
+        value: https://raffle-backend-3h3i.onrender.com
     routes:
       - type: rewrite
         source: /*
