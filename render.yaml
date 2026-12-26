@@ -29,7 +29,7 @@ services:
       - key: ADMIN_ORIGIN
         value: https://raffle-admin-y19o.onrender.com
       - key: BOT_USERNAME
-        value: RaffleAppBot
+        value: MadRafflebot
       - key: BOT_TOKEN
         sync: false
       - key: ADMIN_JWT_SECRET
