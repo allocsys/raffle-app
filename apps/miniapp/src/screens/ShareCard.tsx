@@ -15,6 +15,7 @@ import { IconPhoto, IconTrophy } from "@tabler/icons-react";
 import { ItemImage } from "@/components/ItemCard";
 import { useLanguage, OddsText } from "@/lib/i18n";
 
+export type ShareCardStyle = "gold" | "violet" | "teal";
 export type ShareCardVariant = "purchase" | "win";
 
 interface ShareCardProps {
@@ -76,8 +77,15 @@ async function loadImage(url: string): Promise<HTMLImageElement | null> {
   });
 }
 
+export const SHARE_CARD_STYLES: Record<ShareCardStyle, { bg: string; accent: string; muted: string }> = {
+  gold: { bg: "#17142b", accent: "#f5b935", muted: "#b8b3d9" },
+  violet: { bg: "#1d1438", accent: "#a78bfa", muted: "#c4b5fd" },
+  teal: { bg: "#0c2620", accent: "#2fbf8f", muted: "#99d9c3" },
+};
+
 export async function renderShareCardPng(opts: {
   variant: ShareCardVariant;
+  style?: ShareCardStyle;
   itemTitle: string;
   imageUrl?: string;
   oddsDenominator: number;
@@ -93,7 +101,8 @@ export async function renderShareCardPng(opts: {
   if (!ctx) return null;
   const isWin = opts.variant === "win";
 
-  ctx.fillStyle = isWin ? "#123524" : "#17142b";
+  const palette = SHARE_CARD_STYLES[opts.style ?? (isWin ? "teal" : "gold")];
+  ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, size, size);
 
   if (!isWin && opts.imageUrl) {
@@ -111,7 +120,7 @@ export async function renderShareCardPng(opts: {
     }
   }
   if (isWin) {
-    ctx.fillStyle = "#2fbf8f";
+    ctx.fillStyle = palette.accent;
     ctx.font = "700 180px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText("🏆", size / 2, 430);
@@ -123,7 +132,7 @@ export async function renderShareCardPng(opts: {
   ctx.textAlign = isWin ? "center" : "left";
   const x = isWin ? size / 2 : textX;
 
-  ctx.fillStyle = "#b8b3d9";
+  ctx.fillStyle = palette.muted;
   ctx.font = "500 44px system-ui, sans-serif";
   ctx.fillText(opts.caption, x, y);
   y += 76;
@@ -136,12 +145,12 @@ export async function renderShareCardPng(opts: {
   }
 
   if (!isWin) {
-    ctx.fillStyle = "#f5b935";
+    ctx.fillStyle = palette.accent;
     ctx.font = "600 44px system-ui, sans-serif";
     ctx.fillText(`1/${opts.oddsDenominator} ${opts.oddsWord}`, x, y + 6);
   }
 
-  ctx.fillStyle = isWin ? "#2fbf8f" : "#8f89b8";
+  ctx.fillStyle = palette.accent;
   ctx.font = "700 40px system-ui, sans-serif";
   ctx.textAlign = "right";
   ctx.fillText(opts.brand, size - 56, size - 48);
@@ -160,6 +169,7 @@ export function ShareCard({ variant, itemTitle, imageUrl, oddsDenominator, onBac
   const isWin = variant === "win";
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [style, setStyle] = useState<ShareCardStyle>(isWin ? "teal" : "gold");
 
   async function handleShare() {
     const text = `${isWin ? strings.share.winCaption : strings.share.purchaseCaption}: ${itemTitle}`;
@@ -167,6 +177,7 @@ export function ShareCard({ variant, itemTitle, imageUrl, oddsDenominator, onBac
     try {
       const blob = await renderShareCardPng({
         variant,
+        style,
         itemTitle,
         imageUrl,
         oddsDenominator,
@@ -224,7 +235,7 @@ export function ShareCard({ variant, itemTitle, imageUrl, oddsDenominator, onBac
           borderRadius: "var(--radius-card)",
           overflow: "hidden",
           position: "relative",
-          background: isWin ? "var(--bg-success)" : "var(--card)",
+          background: SHARE_CARD_STYLES[style].bg,
           border: "1px solid var(--hairline)",
           display: "flex",
           flexDirection: "column",
@@ -274,7 +285,28 @@ export function ShareCard({ variant, itemTitle, imageUrl, oddsDenominator, onBac
         </span>
       </div>
 
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <span style={{ fontSize: 13, color: "var(--text-2)" }}>{strings.share.styleWord}</span>
+        {(Object.keys(SHARE_CARD_STYLES) as ShareCardStyle[]).map((key) => (
+          <button
+            key={key}
+            aria-label={key}
+            aria-pressed={style === key}
+            onClick={() => setStyle(key)}
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: "50%",
+              border: style === key ? "3px solid var(--text-1)" : "1px solid var(--hairline)",
+              background: `linear-gradient(135deg, ${SHARE_CARD_STYLES[key].bg} 55%, ${SHARE_CARD_STYLES[key].accent})`,
+              cursor: "pointer",
+            }}
+          />
+        ))}
+      </div>
+
       <button
+        className="btn-gold"
         onClick={handleShare}
         disabled={exporting}
         style={{

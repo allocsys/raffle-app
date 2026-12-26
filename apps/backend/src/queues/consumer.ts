@@ -8,7 +8,13 @@ import {
   sha256Hex,
   type DrawTranscript,
 } from "@/lib/draw/fairness";
-import { dispatchOutbox, enqueueNotification, enqueueOutbox } from "@/lib/outbox";
+import {
+  dispatchOutbox,
+  enqueueNotification,
+  enqueueOutbox,
+  loadNotificationPreferences,
+} from "@/lib/outbox";
+import { shouldDeliver } from "@/lib/notificationPrefs";
 
 // In-process job processor + reconciler (Render: no external queue/cron).
 //  - execute_draw: commit-reveal draw / reroll / refund (idempotent).
@@ -65,12 +71,18 @@ async function pollPaymentConfirmation(topupRequestId: string, env: Env): Promis
 async function sendNotification(notificationId: string, env: Env): Promise<void> {
   const sql = createDbClient(env);
   const [n] = await sql<
-    { user_id: string; title: string; body: string; status: string; attempts: number }[]
+    { user_id: string; type: string; title: string; body: string; status: string; attempts: number }[]
   >`
-    select user_id, title, body, status, attempts from notifications where id = ${notificationId}
+    select user_id, type, title, body, status, attempts from notifications where id = ${notificationId}
     -- cache-bust: now()
   `;
-  if (!n || n.status === "sent") return;
+  if (!n || n.status === "sent" || n.status === "skipped") return;
+  // Re-check preferences at delivery time (user may have muted since enqueue).
+  const prefs = await loadNotificationPreferences(sql, n.user_id);
+  if (!shouldDeliver(n.type, prefs)) {
+    await sql`update notifications set status = 'skipped' where id = ${notificationId}`;
+    return;
+  }
   try {
     const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
       method: "POST",
@@ -100,7 +112,7 @@ export async function checkDeadlines(env: Env): Promise<void> {
   await sql.begin(async (tx) => {
     const claimed = await tx<{ id: string }[]>`
       update items set status = 'drawing'
-      where status = 'open' and ends_at <= now()
+      where status = 'open' and ends_at <= now() and (starts_at is null or starts_at <= now())
       returning id
     `;
     for (const { id } of claimed) await enqueueOutbox(tx, { type: "execute_draw", itemId: id });

@@ -9,6 +9,7 @@ import {
   normalizeStarsQuote,
   normalizeTopUps,
   normalizeWatchlist,
+  normalizeMyTickets,
   normalizeWinners,
 } from "@/lib/contracts";
 import { shareCardFileName, wrapCanvasText } from "./ShareCard";
@@ -129,5 +130,31 @@ describe("ShareCard PNG helpers", () => {
     const lines = wrapCanvasText(measure, "aaaa bbbb cccc dddd eeee", 90, 2);
     expect(lines).toHaveLength(2);
     expect(lines[1].endsWith("…")).toBe(true);
+  });
+});
+
+describe("normalizeMyTickets (proposed contract)", () => {
+  it("handles grouped tickets[] shape", () => {
+    const entries = normalizeMyTickets({
+      tickets: [
+        { itemId: "a", itemTitle: "iPhone", status: "open", endsAt: 2000, ticketNumbers: [3, 7], quantity: 2 },
+        { itemId: "b", itemTitle: "Coin", status: "won", endsAt: 1000, ticketNumbers: [1] },
+      ],
+    });
+    expect(entries.map((e) => e.itemId)).toEqual(["b", "a"]);
+    expect(entries[1].ticketNumbers).toEqual([3, 7]);
+  });
+  it("groups flat per-ticket rows by item", () => {
+    const entries = normalizeMyTickets([
+      { itemId: "a", itemTitle: "iPhone", ticketNumber: 3 },
+      { itemId: "a", itemTitle: "iPhone", ticketNumber: 9 },
+    ]);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].ticketNumbers).toEqual([3, 9]);
+    expect(entries[0].quantity).toBe(2);
+  });
+  it("empty/garbage payloads yield no entries", () => {
+    expect(normalizeMyTickets(null)).toEqual([]);
+    expect(normalizeMyTickets({ tickets: "nope" })).toEqual([]);
   });
 });

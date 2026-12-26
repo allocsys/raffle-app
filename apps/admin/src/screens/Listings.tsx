@@ -54,7 +54,8 @@ export function Listings({ listings, onEditListing, onTogglePause, onDeleteListi
                 width: "100%",
                 border: "1px solid var(--border)",
                 borderRadius: "var(--radius-sm)",
-                padding: "8px 12px 8px 34px",
+                padding: "10px 12px 10px 36px",
+                minHeight: 42,
                 fontSize: 13,
                 background: "var(--surface-2)",
                 color: "var(--text-primary)",
@@ -79,7 +80,7 @@ export function Listings({ listings, onEditListing, onTogglePause, onDeleteListi
                     color: isActive ? "var(--text-primary)" : "var(--text-secondary)",
                   }}
                 >
-                  {f.label}
+                  {f.label} ({f.key === "all" ? listings.length : listings.filter((l) => l.status === f.key).length})
                 </button>
               );
             })}
@@ -104,9 +105,15 @@ export function Listings({ listings, onEditListing, onTogglePause, onDeleteListi
       </div>
 
       {filtered.length === 0 ? (
-        <p style={{ textAlign: "center", fontSize: 13, color: "var(--text-muted)", padding: "32px 0", margin: 0 }}>
-          No listings match this filter.
-        </p>
+        <div style={{ textAlign: "center", padding: "36px 20px", border: "1px dashed var(--border)", borderRadius: "var(--radius-card)" }}>
+          <p style={{ fontSize: 14, color: "var(--text-muted)", margin: "0 0 12px" }}>No listings match this filter.</p>
+          <button
+            onClick={() => { setSearch(""); setFilter("all"); }}
+            style={{ background: "none", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", padding: "9px 16px", fontSize: 13, fontWeight: 600, minHeight: 42, cursor: "pointer", color: "var(--text-primary)" }}
+          >
+            Clear search & filters
+          </button>
+        </div>
       ) : (
         <div style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", overflow: "hidden" }}>
           {filtered.map((listing, i) => (

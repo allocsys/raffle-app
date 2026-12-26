@@ -36,6 +36,14 @@ interface TelegramWebApp {
   // Telegram Stars top-ups, see providers.ts's starsProvider). `status` is one of
   // 'paid' | 'cancelled' | 'failed' | 'pending' once the sheet closes.
   openInvoice?: (url: string, callback: (status: string) => void) => void;
+  HapticFeedback?: {
+    impactOccurred: (style: "light" | "medium" | "heavy" | "rigid" | "soft") => void;
+    notificationOccurred: (type: "error" | "success" | "warning") => void;
+    selectionChanged: () => void;
+  };
+  setHeaderColor?: (color: string) => void;
+  setBackgroundColor?: (color: string) => void;
+  disableVerticalSwipes?: () => void;
 }
 
 declare global {
@@ -84,6 +92,21 @@ function applyThemeParams(theme: TelegramThemeParams) {
   if (theme.secondary_bg_color) root.setProperty("--tg-secondary-bg-color", theme.secondary_bg_color);
 }
 
+export type HapticKind = "tap" | "select" | "success" | "warning" | "error";
+
+/** Fire-and-forget haptics; no-op outside Telegram or on old clients. */
+export function haptic(kind: HapticKind = "tap"): void {
+  try {
+    const feedback = window.Telegram?.WebApp?.HapticFeedback;
+    if (!feedback) return;
+    if (kind === "tap") feedback.impactOccurred("light");
+    else if (kind === "select") feedback.selectionChanged();
+    else feedback.notificationOccurred(kind);
+  } catch {
+    // Haptics are decoration -- never let them break an action.
+  }
+}
+
 export function initTelegramWebApp(): void {
   const webApp = window.Telegram?.WebApp;
   if (!webApp) {
@@ -92,7 +115,21 @@ export function initTelegramWebApp(): void {
   }
   webApp.ready();
   webApp.expand();
-  applyThemeParams(webApp.themeParams);
-  webApp.onEvent("themeChanged", () => applyThemeParams(webApp.themeParams));
-  document.documentElement.dataset.colorScheme = webApp.colorScheme;
+  const applyAll = () => {
+    applyThemeParams(webApp.themeParams);
+    // global.css keys its light palette off this attribute; Telegram's own
+    // bg/text params are exposed as --tg-* for components that want them.
+    document.documentElement.dataset.colorScheme = webApp.colorScheme;
+    const bg = webApp.themeParams.bg_color;
+    if (bg) {
+      try {
+        webApp.setHeaderColor?.(bg);
+        webApp.setBackgroundColor?.(bg);
+      } catch {
+        // Older clients: ignore.
+      }
+    }
+  };
+  applyAll();
+  webApp.onEvent("themeChanged", applyAll);
 }

@@ -18,6 +18,10 @@ import { topupsQueueRoute, withdrawalsQueueRoute, kycQueueRoute, adminStatsRoute
 import { platformRateRoute } from "@/api/routes/platformRate";
 import { winnersRoute } from "@/api/routes/winners";
 import { watchlistRoute } from "@/api/routes/watchlist";
+import { activityRoute } from "@/api/routes/activity";
+import { adminUsersRoute } from "@/api/routes/adminUsers";
+import { healthRoute } from "@/api/routes/health";
+import { requestLogger } from "@/lib/logging";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -29,6 +33,7 @@ app.onError((err, c) => {
 });
 app.notFound((c) => c.json({ error: "not_found" }, 404));
 
+app.use("*", requestLogger());
 app.use("/api/*", miniappCors());
 app.use("/admin/*", adminCors());
 app.use("/api/admin/*", adminCors());
@@ -56,6 +61,7 @@ app.route("/admin/queues/topups", topupsQueueRoute);
 app.route("/admin/queues/withdrawals", withdrawalsQueueRoute);
 app.route("/admin/queues/kyc", kycQueueRoute);
 app.route("/admin/stats", adminStatsRoute);
+app.route("/admin/users", adminUsersRoute);
 // Beta contract aliases under /api/admin/* (same handlers, admin CORS).
 app.route("/api/admin/auth", adminAuthRoute);
 app.route("/api/admin/settings", adminSettingsRoute);
@@ -64,8 +70,11 @@ app.route("/api/admin/topups", topupsQueueRoute);
 app.route("/api/admin/withdrawals", withdrawalsQueueRoute);
 app.route("/api/admin/kyc", kycQueueRoute);
 app.route("/api/admin/stats", adminStatsRoute);
+app.route("/api/admin/users", adminUsersRoute);
 
 app.get("/healthz", (c) => c.text("ok"));
+app.route("/readyz", healthRoute);
+app.route("/api/health", healthRoute);
 
 app.route("/api/auth", authRoute); // POST /api/auth/session, GET /api/auth/me
 app.route("/api/items", itemsRoute);
@@ -78,6 +87,7 @@ app.route("/api/referral", referralRoute);
 app.route("/api/settings/rate", platformRateRoute);
 app.route("/api/winners", winnersRoute);
 app.route("/api/watchlist", watchlistRoute);
+app.route("/api/me", activityRoute); // tickets, activity, notification-preferences
 
 // Telegram server-to-server webhook (secret_token validated; fails closed if unset).
 app.post("/telegram/webhook", async (c) => createBotWebhookHandler(c.env)(c.req.raw));

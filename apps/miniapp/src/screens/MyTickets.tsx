@@ -1,0 +1,185 @@
+// My tickets (27 Dec 2026 upgrades). Designed against the proposed contract
+// GET /api/me/tickets (see normalizeMyTickets in lib/contracts.ts). Until the
+// backend ships it, a 404/501 shows an honest "not available yet" state
+// instead of inventing ticket data.
+import { useEffect, useState } from "react";
+import { IconTicket } from "@tabler/icons-react";
+import { ItemImage } from "@/components/ItemCard";
+import { EmptyState, ErrorState, SkeletonList } from "@/components/ui";
+import { useLanguage, Num, Countdown } from "@/lib/i18n";
+import { apiFetch } from "@/lib/api";
+import { normalizeMyTickets, type MyTicketEntry } from "@/lib/contracts";
+import { haptic } from "@/lib/telegram";
+
+interface MyTicketsProps {
+  onSelectItem?: (id: string) => void;
+  onNavigateToFeed?: () => void;
+}
+
+type LoadState = "loading" | "ready" | "error" | "unavailable";
+
+export function MyTickets({ onSelectItem, onNavigateToFeed }: MyTicketsProps) {
+  const { strings } = useLanguage();
+  const [state, setState] = useState<LoadState>("loading");
+  const [entries, setEntries] = useState<MyTicketEntry[]>([]);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setState("loading");
+    apiFetch("/api/me/tickets")
+      .then(async (res) => {
+        if (cancelled) return;
+        if (res.status === 404 || res.status === 501) {
+          setState("unavailable");
+          return;
+        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        setEntries(normalizeMyTickets(await res.json().catch(() => null)));
+        setState("ready");
+      })
+      .catch(() => {
+        if (!cancelled) setState("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
+
+  const statusLabel = (status: string): { text: string; color: string } => {
+    switch (status) {
+      case "won":
+      case "completed":
+        return { text: strings.myTickets.statusWon, color: "var(--teal)" };
+      case "lost":
+        return { text: strings.myTickets.statusLost, color: "var(--text-3)" };
+      case "refunded":
+        return { text: strings.myTickets.statusRefunded, color: "var(--coral)" };
+      case "pending":
+      case "drawing":
+        return { text: strings.myTickets.statusPending, color: "var(--gold)" };
+      default:
+        return { text: strings.myTickets.statusOpen, color: "var(--gold)" };
+    }
+  };
+
+  return (
+    <div className="screen-enter" style={{ display: "flex", flexDirection: "column", gap: 16, paddingTop: 16 }}>
+      <div>
+        <h1 style={{ fontFamily: "var(--font-heading)", fontSize: 24, fontWeight: 800, color: "var(--text-1)", margin: 0 }}>
+          {strings.myTickets.title}
+          <span style={{ color: "var(--gold)" }}>.</span>
+        </h1>
+        <p style={{ fontSize: 13, color: "var(--text-2)", margin: "4px 0 0" }}>{strings.myTickets.subtitle}</p>
+      </div>
+
+      {state === "loading" && <SkeletonList count={2} />}
+      {state === "error" && (
+        <ErrorState message={strings.myTickets.loadError} onRetry={() => setReloadKey((k) => k + 1)} />
+      )}
+      {state === "unavailable" && (
+        <EmptyState
+          icon={<IconTicket size={32} stroke={1.5} />}
+          headline={strings.myTickets.emptyHeadline}
+          body={strings.myTickets.unavailable}
+          actionLabel={strings.myTickets.browseFeed}
+          onAction={onNavigateToFeed}
+        />
+      )}
+      {state === "ready" && entries.length === 0 && (
+        <EmptyState
+          icon={<IconTicket size={32} stroke={1.5} />}
+          headline={strings.myTickets.emptyHeadline}
+          body={strings.myTickets.emptyBody}
+          actionLabel={strings.myTickets.browseFeed}
+          onAction={onNavigateToFeed}
+        />
+      )}
+      {state === "ready" &&
+        entries.map((entry) => {
+          const status = statusLabel(entry.status);
+          const msRemaining = entry.endsAt != null ? Math.max(0, entry.endsAt - Date.now()) : null;
+          return (
+            <div
+              key={entry.itemId}
+              role="button"
+              tabIndex={0}
+              aria-label={entry.itemTitle}
+              onClick={() => {
+                haptic("tap");
+                onSelectItem?.(entry.itemId);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSelectItem?.(entry.itemId);
+                }
+              }}
+              className="stub screen-enter"
+            >
+              <div className="stub-photo">
+                <ItemImage imageUrl={entry.imageUrl} title={entry.itemTitle} />
+              </div>
+              <div className="stub-perf" />
+              <div className="stub-info" style={{ gap: 8 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
+                  <span style={{ fontFamily: "var(--font-heading)", fontSize: 15, fontWeight: 600, color: "var(--text-1)", lineHeight: 1.25 }}>
+                    {entry.itemTitle}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      color: status.color,
+                      border: "1px solid var(--hairline)",
+                      borderRadius: 100,
+                      padding: "2px 8px",
+                      flexShrink: 0,
+                    }}
+                  >
+                    {status.text}
+                  </span>
+                </div>
+                <div style={{ fontSize: 12, color: "var(--text-2)" }}>
+                  <Num>{entry.quantity}</Num>{" "}
+                  {entry.quantity === 1 ? strings.itemDetail.ticketWord : strings.itemDetail.ticketsWord}
+                  {msRemaining != null && msRemaining > 0 && (
+                    <>
+                      {" · "}
+                      {strings.myTickets.drawIn}{" "}
+                      <Countdown msRemaining={msRemaining} common={strings.common} style="words" />
+                    </>
+                  )}
+                </div>
+                {entry.ticketNumbers.length > 0 && (
+                  <div>
+                    <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 4 }}>
+                      {strings.myTickets.ticketNumbers}
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                      {entry.ticketNumbers.map((n) => (
+                        <span
+                          key={n}
+                          style={{
+                            fontFamily: "var(--font-heading)",
+                            fontSize: 12,
+                            fontWeight: 700,
+                            color: "#3D2C05",
+                            background: "var(--gradient-gold)",
+                            borderRadius: 8,
+                            padding: "3px 9px",
+                          }}
+                        >
+                          <Num>#{n}</Num>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+    </div>
+  );
+}

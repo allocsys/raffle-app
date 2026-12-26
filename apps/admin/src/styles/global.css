@@ -69,3 +69,27 @@ button {
   margin: 0 auto;
   padding: 24px 20px 48px;
 }
+
+/* ---- 27 Dec 2026 upgrades ---- */
+:root { --gold: #d99a16; --violet: #7c5cff; --teal: #0f9d76; }
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface-1: #12101c; --surface-2: #1e1b2e; --border: #332f49;
+    --text-primary: #f4f2fa; --text-secondary: #b8b3d9; --text-muted: #8a86a3;
+    --accent: #f5b935; --text-accent: #f5b935;
+  }
+}
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+.toast-enter { animation: toast-in 0.22s ease both; }
+@keyframes skeleton-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.skeleton {
+  border-radius: var(--radius-sm);
+  background: linear-gradient(100deg, var(--surface-1) 40%, var(--border) 50%, var(--surface-1) 60%);
+  background-size: 200% 100%; animation: skeleton-shimmer 1.4s infinite linear;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input, select, textarea { color: var(--text-primary); }
+input:focus, select:focus, textarea:focus { border-color: var(--accent) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); outline: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

@@ -411,3 +411,20 @@ webhook auth, wallet concurrency, CORS DELETE, etc.) are the parallel backend wo
       tell it never persisted. No user-facing error message yet (no toast/inline-error pattern
       exists elsewhere in the miniapp to reuse) -- the toggle just visibly snaps back, which is
       enough signal for a trivially-retryable action.
+
+## Frontend/admin upgrades (27 Dec 2026) — backend contracts still needed
+
+- [ ] `GET /api/me/tickets` (auth) -> `{ tickets: [{ itemId, itemTitle, imageUrl?, status,
+      endsAt, ticketNumbers: number[], quantity, priceUsd? }] }` — powers the My Tickets tab.
+      Until it ships the tab shows an honest unavailable state (404/501). Flat per-ticket rows
+      (`ticketNumber`) are also tolerated by the client normalizer.
+- [ ] `category` (string) on item payloads (`GET /api/items`, `GET /api/items/:id`) — feed
+      category chips render only when present; no client-side guessing.
+- [ ] Notification read state: `read: boolean` on `GET /api/wallet/notifications` items and
+      ideally `POST /api/wallet/notifications/:id/read`; client currently tracks read ids in
+      localStorage as a stopgap.
+- [ ] Wallet activity is built from `GET /api/wallet` transactions; a unified
+      `GET /api/wallet/activity` (transactions + top-up/withdrawal status changes, cursor
+      pagination) would let the timeline show pending/approved states inline.
+- [ ] Admin stats time series (e.g. `GET /api/admin/stats/timeseries?days=30`) for trend
+      charts; current dashboard charts are all-time aggregates only.

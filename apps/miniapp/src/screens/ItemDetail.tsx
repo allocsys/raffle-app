@@ -9,6 +9,9 @@ import { useLanguage, Num, OddsText, Countdown, type Strings } from "@/lib/i18n"
 import { apiFetch, newIdempotencyKey } from "@/lib/api";
 import { isPurchasable } from "@/screens/Feed";
 import { usePlatformRate } from "@/lib/platformRate";
+import { ErrorState, ProgressBar, ProgressRing } from "@/components/ui";
+import { formatPct, isAlmostFull, progressPct, ticketsLeft, winChancePct } from "@/lib/feed";
+import { haptic } from "@/lib/telegram";
 
 interface ItemDetailProps {
   itemId: string;
@@ -71,6 +74,7 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
         return;
       }
       idempotencyRef.current = null;
+      haptic("success");
       const purchasedItem = item;
       setItem((prev) => {
         if (!prev) return prev;
@@ -166,16 +170,12 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
 
   if (loading) {
     return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 20, paddingTop: 16 }}>
-        <button
-          onClick={onBack}
-          style={{ background: "none", border: "none", color: "var(--text-2)", fontSize: 13, cursor: "pointer", padding: 0, textAlign: "start", width: "fit-content" }}
-        >
-          {dir === "rtl" ? "→" : "←"} {strings.itemDetail.back}
-        </button>
-        <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: 200, color: "var(--text-2)" }}>
-          {strings.itemDetail.loading}
-        </div>
+      <div className="screen-enter" style={{ display: "flex", flexDirection: "column", gap: 16, paddingTop: 16 }} role="status" aria-label={strings.itemDetail.loading}>
+        <div className="skeleton" style={{ height: 20, width: 90 }} />
+        <div className="skeleton" style={{ aspectRatio: "16 / 10", borderRadius: "var(--radius-card)" }} />
+        <div className="skeleton" style={{ height: 26, width: "75%" }} />
+        <div className="skeleton" style={{ height: 110, borderRadius: "var(--radius-card)" }} />
+        <div className="skeleton" style={{ height: 56, borderRadius: "var(--radius-sm)" }} />
       </div>
     );
   }
@@ -206,6 +206,7 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
           >
             {strings.itemDetail.back}
           </button>
+          <ErrorState message={error || strings.itemDetail.notFound} onRetry={() => void loadItem(true)} />
         </div>
       </div>
     );
@@ -225,10 +226,12 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
   }
   const priceToman = Math.round(item.priceUsd * usdToTomanRate);
   const total = (effectiveQty * item.priceUsd).toFixed(2);
-  const progressPct = Math.min(100, Math.round((item.ticketsSold / item.ticketsTotal) * 100));
+  const pct = progressPct(item);
+  const left = ticketsLeft(item);
+  const chance = winChancePct(effectiveQty, item.ticketsSold, item.ticketsTotal);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20, paddingTop: 16 }}>
+    <div className="screen-enter" style={{ display: "flex", flexDirection: "column", gap: 18, paddingTop: 16, paddingBottom: 8 }}>
       <button
         onClick={onBack}
         style={{ background: "none", border: "none", color: "var(--text-2)", fontSize: 13, cursor: "pointer", padding: 0, textAlign: "start", width: "fit-content" }}
@@ -295,26 +298,17 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
           )}
         </div>
 
-        <div
-          style={{
-            height: 8,
-            borderRadius: 4,
-            background: "var(--surface-1)",
-            overflow: "hidden",
-          }}
-        >
-          <div
-            style={{
-              width: `${progressPct}%`,
-              height: "100%",
-              background: isPaused ? "var(--text-3)" : "var(--gold)",
-            }}
-          />
-        </div>
-
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--text-2)" }}>
-          <span><Num>{`${item.ticketsSold}/${item.ticketsTotal}`}</Num> {strings.itemCard.sold}</span>
-          <span><Num>{progressPct}%</Num></span>
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <ProgressRing pct={pct} size={58} label={`${pct}%`} />
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 7 }}>
+            <ProgressBar pct={pct} hot={isAlmostFull(item)} />
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "var(--text-2)" }}>
+              <span><Num>{`${item.ticketsSold}/${item.ticketsTotal}`}</Num> {strings.itemCard.sold}</span>
+              <span style={{ color: isAlmostFull(item) ? "var(--coral)" : "var(--text-2)", fontWeight: isAlmostFull(item) ? 700 : 400 }}>
+                <Num>{left}</Num> {strings.itemCard.ticketsLeftWord}
+              </span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -325,7 +319,7 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
             <button
               aria-label="-"
               disabled={effectiveQty <= 1}
-              onClick={() => setQty(Math.max(1, effectiveQty - 1))}
+              onClick={() => { haptic("select"); setQty(Math.max(1, effectiveQty - 1)); }}
               style={{ ...stepperBtn, opacity: effectiveQty <= 1 ? 0.4 : 1 }}
             >
               −
@@ -336,12 +330,43 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
             <button
               aria-label="+"
               disabled={effectiveQty >= maxQty}
-              onClick={() => setQty(Math.min(maxQty, effectiveQty + 1))}
+              onClick={() => { haptic("select"); setQty(Math.min(maxQty, effectiveQty + 1)); }}
               style={{ ...stepperBtn, opacity: effectiveQty >= maxQty ? 0.4 : 1 }}
             >
               +
             </button>
           </div>
+        </div>
+      )}
+      {purchasable && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10, background: "var(--gradient-hero)", border: "1px solid var(--hairline)", borderRadius: "var(--radius-card)", padding: 16 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {[1, 5, 10].filter((n) => n <= maxQty).map((n) => (
+              <button key={n} className="chip" data-active={effectiveQty === n} aria-pressed={effectiveQty === n}
+                onClick={() => { haptic("select"); setQty(n); }}>
+                <Num>{n}</Num>
+              </button>
+            ))}
+            {maxQty > 10 && (
+              <button className="chip" data-active={effectiveQty === maxQty} aria-pressed={effectiveQty === maxQty}
+                onClick={() => { haptic("select"); setQty(maxQty); }}>
+                {strings.itemDetail.maxWord} <Num>{maxQty}</Num>
+              </button>
+            )}
+            {balanceUsd != null && (
+              <span style={{ marginInlineStart: "auto", fontSize: 12, color: "var(--text-2)", alignSelf: "center" }}>
+                {strings.itemDetail.balanceWord}: <Num>${balanceUsd.toFixed(2)}</Num>
+              </span>
+            )}
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
+            <span style={{ fontSize: 13, color: "var(--text-2)" }}>{strings.itemDetail.yourChance}</span>
+            <span style={{ fontFamily: "var(--font-heading)", fontSize: 22, fontWeight: 800, color: "var(--gold)" }}>
+              <Num>{formatPct(chance)}</Num>
+            </span>
+          </div>
+          <ProgressBar pct={chance} />
+          <p style={{ fontSize: 11, color: "var(--text-3)", margin: 0, lineHeight: 1.5 }}>{strings.itemDetail.chanceNote}</p>
         </div>
       )}
 
@@ -366,21 +391,20 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
         </div>
       ) : (
         <>
+          <div className="sticky-buy-bar">
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 11, color: "var(--text-3)" }}>
+                <Num>{effectiveQty}</Num> {effectiveQty > 1 ? strings.itemDetail.ticketsWord : strings.itemDetail.ticketWord}
+              </div>
+              <div style={{ fontFamily: "var(--font-heading)", fontSize: 18, fontWeight: 800, color: "var(--text-1)" }}>
+                <Num>${total}</Num>
+              </div>
+            </div>
           <button
+            className="btn-gold"
             onClick={handleBuy}
             disabled={buying}
-            style={{
-              background: "var(--gold)",
-              color: "var(--void)",
-              border: "none",
-              borderRadius: "var(--radius-sm)",
-              padding: "16px 0",
-              fontSize: 16,
-              fontWeight: 700,
-              cursor: buying ? "default" : "pointer",
-              opacity: buying ? 0.7 : 1,
-              boxShadow: "0 4px 12px rgba(245, 185, 53, 0.2)",
-            }}
+            style={{ flex: 1, padding: "14px 10px", fontSize: 15, opacity: buying ? 0.7 : 1 }}
           >
             {buying ? (
               strings.itemDetail.buying
@@ -390,6 +414,7 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
               </>
             )}
           </button>
+          </div>
           {buyError && (
             <span style={{ fontSize: 13, color: "var(--coral)", textAlign: "center" }}>{buyError}</span>
           )}
@@ -457,8 +482,8 @@ const secondaryActionBtn: CSSProperties = {
 };
 
 const stepperBtn: CSSProperties = {
-  width: 36,
-  height: 36,
+  width: 44,
+  height: 44,
   borderRadius: "50%",
   border: "1px solid var(--hairline)",
   background: "var(--surface-1)",

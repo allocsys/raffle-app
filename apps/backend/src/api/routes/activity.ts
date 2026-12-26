@@ -1,0 +1,238 @@
+import { Hono } from "hono";
+import type { Env } from "@/lib/env";
+import { createDbClient } from "@/lib/db/client";
+import type { ItemRow, NotificationPreferencesRow, WalletTransactionRow } from "@/lib/db/types";
+import { requireAuth } from "@/api/middleware/auth";
+import { parseJsonBody } from "@/lib/http";
+import { isIsoDateString, pageResult, parsePageParams } from "@/lib/pagination";
+import {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  parsePreferencesUpdate,
+  type NotificationPreferences,
+} from "@/lib/notificationPrefs";
+import { toItemResponse } from "@/api/routes/items";
+
+export const activityRoute = new Hono<{ Bindings: Env }>();
+
+const TX_TYPES = [
+  "topup_crypto", "topup_stars", "topup_irr", "topup_manual", "ticket_purchase",
+  "refund", "payout", "referral_bonus", "first_charge_bonus",
+  "withdrawal_hold", "withdrawal_refund",
+] as const;
+
+/**
+ * GET /api/me/tickets?state=all|active|won|lost|refunded&limit=&cursor=
+ * My tickets grouped by item, most recent purchase first.
+ * { tickets: [{ item, quantity, ticketNumbers, totalSpentUsd, outcome,
+ *               firstPurchasedAt, lastPurchasedAt }], nextCursor }
+ * outcome: active | won | lost | refunded.
+ */
+activityRoute.get("/tickets", requireAuth("read"), async (c) => {
+  const state = c.req.query("state") ?? "all";
+  if (!["all", "active", "won", "lost", "refunded"].includes(state)) {
+    return c.json({ error: "invalid_state" }, 400);
+  }
+  const page = parsePageParams((k) => c.req.query(k), 20, 100);
+  if (!page) return c.json({ error: "invalid_pagination" }, 400);
+  const k = page.cursor;
+  if (k && !(k.length === 2 && isIsoDateString(k[0]) && typeof k[1] === "string")) {
+    return c.json({ error: "invalid_cursor" }, 400);
+  }
+  const me = c.var.telegramUser.id;
+  const sql = createDbClient(c.env);
+  type Row = ItemRow & {
+    quantity: string;
+    ticket_numbers: number[];
+    first_purchased_at: Date;
+    last_purchased_at: Date;
+    draw_status: string | null;
+    winner_user_id: string | null;
+  };
+  const rows = await sql<Row[]>`
+    select i.*, count(t.id) as quantity,
+      array_agg(t.ticket_number order by t.ticket_number) as ticket_numbers,
+      min(t.created_at) as first_purchased_at, max(t.created_at) as last_purchased_at,
+      d.status as draw_status, d.winner_user_id
+    from tickets t
+    join items i on i.id = t.item_id
+    left join draws d on d.item_id = i.id
+    where t.user_id = ${me}
+      ${state === "active" ? sql`and i.status in ('open', 'sold_out', 'drawing')` : sql``}
+      ${state === "won" ? sql`and d.winner_user_id = ${me}` : sql``}
+      ${state === "lost" ? sql`and d.id is not null and d.winner_user_id is distinct from ${me} and i.status <> 'refunded'` : sql``}
+      ${state === "refunded" ? sql`and i.status = 'refunded'` : sql``}
+    group by i.id, d.status, d.winner_user_id
+    ${k ? sql`having (max(t.created_at), i.id) < (${k[0] as string}::timestamptz, ${k[1] as string}::uuid)` : sql``}
+    order by max(t.created_at) desc, i.id desc
+    limit ${page.limit + 1}
+    -- cache-bust: now()
+  `;
+  const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
+    new Date(r.last_purchased_at).toISOString(),
+    r.id,
+  ]);
+  return c.json({
+    tickets: pageRows.map((r) => ({
+      item: toItemResponse(r),
+      quantity: Number(r.quantity),
+      ticketNumbers: r.ticket_numbers,
+      totalSpentUsd: Math.round(Number(r.quantity) * Number(r.ticket_price_usd) * 100) / 100,
+      outcome:
+        r.status === "refunded"
+          ? "refunded"
+          : r.winner_user_id !== null && String(r.winner_user_id) === String(me)
+            ? "won"
+            : r.draw_status
+              ? "lost"
+              : "active",
+      firstPurchasedAt: new Date(r.first_purchased_at).getTime(),
+      lastPurchasedAt: new Date(r.last_purchased_at).getTime(),
+    })),
+    nextCursor,
+  });
+});
+
+/**
+ * GET /api/me/activity?type=&direction=credit|debit&from=&to=&limit=&cursor=
+ * Wallet ledger, newest first. { activity: [...], nextCursor }.
+ * (GET /api/wallet keeps its shape and accepts the same pagination/filter params.)
+ */
+activityRoute.get("/activity", requireAuth("read"), async (c) => {
+  const parsed = parseActivityQuery((key) => c.req.query(key));
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  const sql = createDbClient(c.env);
+  const { rows, nextCursor } = await fetchActivity(sql, c.var.telegramUser.id, parsed.value);
+  return c.json({ activity: rows.map(toActivityResponse), nextCursor });
+});
+
+export interface ActivityQuery {
+  type: string | null;
+  direction: "credit" | "debit" | null;
+  from: string | null;
+  to: string | null;
+  limit: number;
+  cursor: unknown[] | null;
+}
+
+export function parseActivityQuery(
+  query: (key: string) => string | undefined,
+): { ok: true; value: ActivityQuery } | { ok: false; error: string } {
+  const type = query("type") ?? null;
+  if (type && !(TX_TYPES as readonly string[]).includes(type)) {
+    return { ok: false, error: "invalid_type" };
+  }
+  const direction = query("direction") ?? null;
+  if (direction && direction !== "credit" && direction !== "debit") {
+    return { ok: false, error: "invalid_direction" };
+  }
+  const from = query("from") ?? null;
+  const to = query("to") ?? null;
+  if (from && !isIsoDateString(from)) return { ok: false, error: "invalid_from" };
+  if (to && !isIsoDateString(to)) return { ok: false, error: "invalid_to" };
+  const page = parsePageParams(query, 50, 100);
+  if (!page) return { ok: false, error: "invalid_pagination" };
+  const k = page.cursor;
+  if (k && !(k.length === 2 && isIsoDateString(k[0]) && typeof k[1] === "string")) {
+    return { ok: false, error: "invalid_cursor" };
+  }
+  return { ok: true, value: { type, direction: direction as "credit" | "debit" | null, from, to, limit: page.limit, cursor: k } };
+}
+
+export type ActivityRow = WalletTransactionRow & {
+  item_title: string | null;
+  item_ticket_price: string | null;
+};
+
+export async function fetchActivity(
+  sql: ReturnType<typeof createDbClient>,
+  userId: number,
+  q: ActivityQuery,
+): Promise<{ rows: ActivityRow[]; nextCursor: string | null }> {
+  const k = q.cursor;
+  const rows = await sql<ActivityRow[]>`
+    select t.*, i.title as item_title, i.ticket_price_usd as item_ticket_price
+    from wallet_transactions t
+    left join items i on i.id = t.reference_id
+    where t.user_id = ${userId}
+      ${q.type ? sql`and t.type = ${q.type}` : sql``}
+      ${q.direction === "credit" ? sql`and t.amount_usd > 0` : sql``}
+      ${q.direction === "debit" ? sql`and t.amount_usd < 0` : sql``}
+      ${q.from ? sql`and t.created_at >= ${q.from}::timestamptz` : sql``}
+      ${q.to ? sql`and t.created_at <= ${q.to}::timestamptz` : sql``}
+      ${k ? sql`and (t.created_at, t.id) < (${k[0] as string}::timestamptz, ${k[1] as string}::uuid)` : sql``}
+    order by t.created_at desc, t.id desc
+    limit ${q.limit + 1}
+    -- cache-bust: now()
+  `;
+  const { page, nextCursor } = pageResult(rows, q.limit, (r) => [
+    new Date(r.created_at).toISOString(),
+    r.id,
+  ]);
+  return { rows: page, nextCursor };
+}
+
+export function toActivityResponse(t: ActivityRow) {
+  let quantity: number | undefined;
+  if (t.type === "ticket_purchase") {
+    const metaQty = (t.metadata as { quantity?: unknown })?.quantity;
+    if (typeof metaQty === "number") quantity = metaQty;
+    else if (t.item_ticket_price && Number(t.item_ticket_price) > 0) {
+      quantity = Math.round(Math.abs(Number(t.amount_usd)) / Number(t.item_ticket_price));
+    }
+  }
+  return {
+    id: t.id,
+    amountUsd: Number(t.amount_usd),
+    type: t.type,
+    createdAt: new Date(t.created_at).getTime(),
+    itemId: t.type === "ticket_purchase" || t.type === "refund" || t.type === "payout"
+      ? t.reference_id
+      : undefined,
+    itemTitle: t.item_title ?? undefined,
+    quantity,
+  };
+}
+
+function prefsResponse(row: NotificationPreferencesRow | undefined): NotificationPreferences {
+  if (!row) return { ...DEFAULT_NOTIFICATION_PREFERENCES };
+  return {
+    drawResults: row.draw_results,
+    walletActivity: row.wallet_activity,
+    marketing: row.marketing,
+  };
+}
+
+// GET /api/me/notification-preferences -> { preferences: {drawResults, walletActivity, marketing} }
+activityRoute.get("/notification-preferences", requireAuth("read"), async (c) => {
+  const sql = createDbClient(c.env);
+  const [row] = await sql<NotificationPreferencesRow[]>`
+    select * from notification_preferences where user_id = ${c.var.telegramUser.id}
+    -- cache-bust: now()
+  `;
+  return c.json({ preferences: prefsResponse(row) });
+});
+
+// PUT /api/me/notification-preferences { drawResults?, walletActivity?, marketing? }
+// Partial update; at least one boolean required. Honoured by the Telegram notifier.
+activityRoute.put("/notification-preferences", requireAuth("write"), async (c) => {
+  const body = await parseJsonBody<Record<string, unknown>>(c.req);
+  if (!body) return c.json({ error: "invalid_json" }, 400);
+  const parsed = parsePreferencesUpdate(body);
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  const sql = createDbClient(c.env);
+  const [existing] = await sql<NotificationPreferencesRow[]>`
+    select * from notification_preferences where user_id = ${c.var.telegramUser.id}
+  `;
+  const merged = { ...prefsResponse(existing), ...parsed.value };
+  const [row] = await sql<NotificationPreferencesRow[]>`
+    insert into notification_preferences (user_id, draw_results, wallet_activity, marketing, updated_at)
+    values (${c.var.telegramUser.id}, ${merged.drawResults}, ${merged.walletActivity}, ${merged.marketing}, now())
+    on conflict (user_id) do update
+      set draw_results = excluded.draw_results,
+          wallet_activity = excluded.wallet_activity,
+          marketing = excluded.marketing,
+          updated_at = now()
+    returning *
+  `;
+  return c.json({ preferences: prefsResponse(row) });
+});

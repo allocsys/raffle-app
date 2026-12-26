@@ -21,7 +21,7 @@
 // migrations/0001_init.sql). ticketsSold/status/rerollThreshold stay server-derived/read-only, not
 // collected here at all.
 import { useEffect, useRef, useState } from "react";
-import { IconAlertTriangle } from "@tabler/icons-react";
+import { IconAlertTriangle, IconPhoto } from "@tabler/icons-react";
 import { deriveTicketCount, rerollRequiredTickets, validateListingInput, type Listing } from "@/lib/listings";
 import { rerollThresholdPct, createListing, updateListing, type ListingInput } from "@/lib/itemsApi";
 import { useAuth } from "@/lib/auth";
@@ -119,6 +119,8 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
   );
   const [endsAt, setEndsAt] = useState(listing ? isoToDatetimeLocal(listing.endsAt) : "");
   const [error, setError] = useState<string | null>(null);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [imageError, setImageError] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   const valueNum = Number(valueUsd) || 0;
@@ -214,8 +216,19 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
         <WarningBanner text="Tickets have already sold (or this listing has ended), so value, margin, ticket price, ticket count, and end time are frozen to protect existing buyers. Title, description, and image can still be edited." />
       )}
 
-      <Field label="Title">
-        <input value={title} onChange={(e) => setTitle(e.target.value)} style={inputStyle} />
+      <Field
+        label="Title"
+        error={touched.title && !title.trim() ? "Title is required." : null}
+        hint={`${title.length} characters`}
+      >
+        <input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          onBlur={() => setTouched((t) => ({ ...t, title: true }))}
+          aria-invalid={touched.title && !title.trim()}
+          placeholder="e.g. iPhone 16 Pro"
+          style={inputStyle}
+        />
       </Field>
 
       <Field label="Description">
@@ -227,25 +240,66 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
         />
       </Field>
 
-      <Field label="Image URL (optional)">
+      <Field
+        label="Image URL (optional)"
+        error={
+          imageUrl.trim() && !imageUrl.trim().startsWith("https://")
+            ? "Image URL must start with https://"
+            : imageError
+              ? "That image could not be loaded — check the URL."
+              : null
+        }
+        hint="Photo upload isn't wired up yet — paste a hosted image URL for now."
+      >
         <input
           value={imageUrl}
-          onChange={(e) => setImageUrl(e.target.value)}
+          onChange={(e) => {
+            setImageUrl(e.target.value);
+            setImageError(false);
+          }}
           placeholder="https://…"
+          inputMode="url"
           style={inputStyle}
         />
       </Field>
-      <p style={{ fontSize: 11, color: "var(--text-muted)", margin: "-12px 0 0" }}>
-        Photo upload isn't wired up yet — paste a hosted image URL for now.
-      </p>
+      <div
+        aria-label="Image preview"
+        style={{
+          aspectRatio: "16 / 9",
+          borderRadius: "var(--radius-card)",
+          overflow: "hidden",
+          border: "1px solid var(--border)",
+          background: "var(--surface-1)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          color: "var(--text-muted)",
+          marginTop: -8,
+        }}
+      >
+        {imageUrl.trim().startsWith("https://") && !imageError ? (
+          <img
+            src={imageUrl.trim()}
+            alt={title || "Listing preview"}
+            onError={() => setImageError(true)}
+            style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+          />
+        ) : (
+          <span style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, fontSize: 12 }}>
+            <IconPhoto size={32} stroke={1.5} />
+            {title.trim() || "Listing preview"}
+          </span>
+        )}
+      </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-        <Field label="Item value (USD)">
+        <Field label="Item value (USD)" error={touched.value && valueNum <= 0 ? "Enter a value above $0." : null}>
           <input
             type="number"
             min="0"
             step="0.01"
             value={valueUsd}
+            onBlur={() => setTouched((t) => ({ ...t, value: true }))}
             disabled={economicsFrozen}
             onChange={(e) => setValueUsd(e.target.value)}
             style={inputStyle}
@@ -265,12 +319,13 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-        <Field label="Ticket price (USD)">
+        <Field label="Ticket price (USD)" error={touched.price && ticketPriceNum <= 0 ? "Enter a price above $0." : null}>
           <input
             type="number"
             min="0"
             step="0.01"
             value={ticketPriceUsd}
+            onBlur={() => setTouched((t) => ({ ...t, price: true }))}
             disabled={economicsFrozen}
             onChange={(e) => setTicketPriceUsd(e.target.value)}
             style={inputStyle}
@@ -292,7 +347,7 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
         Derived from value × (1 + margin) ÷ ticket price: {derivedTicketCount.toLocaleString()} tickets. Overridable above.
       </p>
 
-      <Field label="Ends at">
+      <Field label="Ends at" error={touched.endsAt && !endsAt ? "Pick an end date and time." : null}>
         <input type="datetime-local" value={endsAt}
             disabled={economicsFrozen} onChange={(e) => setEndsAt(e.target.value)} style={inputStyle} />
       </Field>
@@ -330,7 +385,7 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
         </p>
       </div>
 
-      {error && <p style={{ fontSize: 13, color: "var(--danger)", margin: 0 }}>{error}</p>}
+      {error && <p role="alert" style={{ fontSize: 13, color: "var(--danger)", margin: 0, border: "1px solid var(--danger)", borderRadius: "var(--radius-sm)", padding: "10px 12px" }}>{error}</p>}
 
       <div style={{ display: "flex", gap: 12 }}>
         <button type="submit" disabled={isSaving} style={{ ...primaryButtonStyle, opacity: isSaving ? 0.7 : 1 }}>
@@ -371,11 +426,26 @@ function LabelValueRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({
+  label,
+  error,
+  hint,
+  children,
+}: {
+  label: string;
+  error?: string | null;
+  hint?: string;
+  children: React.ReactNode;
+}) {
   return (
     <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>{label}</span>
+      <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-secondary)" }}>{label}</span>
       {children}
+      {error ? (
+        <span role="alert" style={{ fontSize: 12, color: "var(--danger)" }}>{error}</span>
+      ) : hint ? (
+        <span style={{ fontSize: 12, color: "var(--text-muted)" }}>{hint}</span>
+      ) : null}
     </label>
   );
 }
@@ -391,7 +461,7 @@ const inputStyle: React.CSSProperties = {
 };
 
 const primaryButtonStyle: React.CSSProperties = {
-  background: "var(--text-primary)",
+  background: "var(--accent)",
   color: "#fff",
   border: "none",
   borderRadius: "var(--radius-sm)",

@@ -4,7 +4,7 @@
 // tickets-sold/total + margin as a muted caption line underneath. Paused listings swap the
 // progress fill to text-muted instead of accent (color signals status, not just literal progress —
 // a stalled bar shouldn't read as "still selling").
-import { IconEdit, IconPlayerPause, IconPlayerPlay, IconTrash } from "@tabler/icons-react";
+import { IconEdit, IconPhoto, IconPlayerPause, IconPlayerPlay, IconTrash } from "@tabler/icons-react";
 import type { Listing } from "@/lib/listings";
 
 interface ListingRowProps {
@@ -25,9 +25,17 @@ export function ListingRow({ listing, onEdit, onTogglePause, onDelete }: Listing
   const canDelete = listing.ticketsSold === 0;
 
   return (
-    <div style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, fontWeight: 500 }}>
+    <div style={{ padding: "12px 14px", display: "flex", gap: 14 }}>
+      <div style={{ width: 64, height: 64, borderRadius: 10, overflow: "hidden", flexShrink: 0, background: "var(--surface-1)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)" }}>
+        {listing.imageUrl ? (
+          <img src={listing.imageUrl} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+        ) : (
+          <IconPhoto size={24} stroke={1.5} />
+        )}
+      </div>
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, fontWeight: 600, minWidth: 0 }}>
           {listing.title}
           <StatusBadge status={listing.status} />
         </span>
@@ -62,18 +70,22 @@ export function ListingRow({ listing, onEdit, onTogglePause, onDelete }: Listing
       </div>
 
       <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
-        {listing.ticketsSold.toLocaleString()}/{listing.ticketCount.toLocaleString()} tickets sold ·{" "}
-        {listing.marginPct}% margin
+        {listing.ticketsSold.toLocaleString()}/{listing.ticketCount.toLocaleString()} tickets sold ({progressPct}%) ·{" "}
+        {listing.marginPct}% margin · ends {new Date(listing.endsAt).toLocaleDateString()}
       </span>
+      </div>
     </div>
   );
 }
 
 function StatusBadge({ status }: { status: Listing["status"] }) {
   const label = status === "active" ? "Active" : status === "paused" ? "Paused" : "Ended";
-  const color =
-    status === "active" ? "var(--text-success)" : status === "paused" ? "var(--text-muted)" : "var(--text-muted)";
-  return <span style={{ fontSize: 11, color, fontWeight: 400 }}>{label}</span>;
+  const color = status === "active" ? "var(--success)" : "var(--text-muted)";
+  return (
+    <span style={{ fontSize: 11, color, fontWeight: 700, border: "1px solid var(--border)", borderRadius: 999, padding: "2px 8px", flexShrink: 0 }}>
+      {label}
+    </span>
+  );
 }
 
 function IconButton({
@@ -97,6 +109,10 @@ function IconButton({
         background: "none",
         border: "none",
         padding: 6,
+        minWidth: 40,
+        minHeight: 40,
+        alignItems: "center",
+        justifyContent: "center",
         borderRadius: "var(--radius-sm)",
         display: "flex",
         opacity: disabled ? 0.5 : 1,

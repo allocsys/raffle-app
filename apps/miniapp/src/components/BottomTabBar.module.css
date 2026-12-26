@@ -28,3 +28,6 @@
 .label {
   font-size: 11px;
 }
+.bar { background: color-mix(in srgb, var(--card) 92%, transparent); backdrop-filter: blur(14px); z-index: 30; }
+.tab { min-height: 52px; transition: color 0.15s ease; }
+.tab[data-active="true"] .label { font-weight: 700; }

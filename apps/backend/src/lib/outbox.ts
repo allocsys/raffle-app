@@ -1,6 +1,11 @@
 import type postgres from "postgres";
 import type { DbClient } from "@/lib/db/client";
 import type { DrawQueueMessage, Env } from "@/lib/env";
+import {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  shouldDeliver,
+  type NotificationPreferences,
+} from "@/lib/notificationPrefs";
 
 type Sql = postgres.Sql | postgres.TransactionSql;
 
@@ -30,18 +35,41 @@ export function setOutboxProcessor(fn: OutboxProcessor): void {
   processor = fn;
 }
 
-/** Record a user notification + its delivery job, inside the caller's transaction. */
+export async function loadNotificationPreferences(
+  sql: Sql,
+  userId: string | number,
+): Promise<NotificationPreferences> {
+  const [row] = await sql<
+    { draw_results: boolean; wallet_activity: boolean; marketing: boolean }[]
+  >`select draw_results, wallet_activity, marketing
+    from notification_preferences where user_id = ${userId}`;
+  if (!row) return { ...DEFAULT_NOTIFICATION_PREFERENCES };
+  return {
+    drawResults: row.draw_results,
+    walletActivity: row.wallet_activity,
+    marketing: row.marketing,
+  };
+}
+
+/**
+ * Record a user notification + its delivery job, inside the caller's transaction.
+ * Preferences are honoured here: a muted category is recorded in-app with status
+ * 'skipped' and gets no Telegram delivery job.
+ */
 export async function enqueueNotification(
   tx: Sql,
   input: { userId: string | number; type: string; title: string; body: string; metadata?: Record<string, unknown> },
 ): Promise<void> {
+  const prefs = await loadNotificationPreferences(tx, input.userId);
+  const deliver = shouldDeliver(input.type, prefs);
   const [row] = await tx<{ id: string }[]>`
-    insert into notifications (user_id, type, title, body, metadata)
+    insert into notifications (user_id, type, title, body, metadata, status)
     values (${input.userId}, ${input.type}, ${input.title}, ${input.body},
-            ${tx.json(JSON.parse(JSON.stringify(input.metadata ?? {})))})
+            ${tx.json(JSON.parse(JSON.stringify(input.metadata ?? {})))},
+            ${deliver ? "pending" : "skipped"})
     returning id
   `;
-  if (row) await enqueueOutbox(tx, { type: "send_notification", notificationId: row.id });
+  if (row && deliver) await enqueueOutbox(tx, { type: "send_notification", notificationId: row.id });
 }
 
 /** Send pending outbox events to the queue; failures stay pending for the reconciler. */

@@ -9,6 +9,7 @@ import { Reviews } from "@/screens/Reviews";
 import { ListingForm } from "@/screens/ListingForm";
 import type { Listing } from "@/lib/listings";
 import { fetchListings, togglePauseListing, deleteListing } from "@/lib/itemsApi";
+import { ConfirmDialog, ToastProvider, useToast } from "@/components/feedback";
 
 // Mirrors apps/miniapp/src/App.tsx's lightweight state-based Route type — no react-router in
 // either app's deps. Unauthenticated -> Login (screen 14). Authenticated -> AdminNav + tab content
@@ -21,6 +22,15 @@ import { fetchListings, togglePauseListing, deleteListing } from "@/lib/itemsApi
 type FormRoute = { open: false } | { open: true; listing: Listing | null };
 
 export function App() {
+  return (
+    <ToastProvider>
+      <AppInner />
+    </ToastProvider>
+  );
+}
+
+function AppInner() {
+  const toast = useToast();
   const { isAuthenticated, isRestoringSession, token } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
   const [listings, setListings] = useState<Listing[]>([]);
@@ -28,6 +38,7 @@ export function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [formRoute, setFormRoute] = useState<FormRoute>({ open: false });
+  const [deleteTarget, setDeleteTarget] = useState<Listing | null>(null);
 
   function loadListings(authToken: string) {
     setIsLoadingListings(true);
@@ -65,20 +76,29 @@ export function App() {
     try {
       const updated = await togglePauseListing(token, id);
       setListings((prev) => prev.map((l) => (l.id === id ? updated : l)));
+      toast("success", updated.status === "paused" ? "Listing paused." : "Listing resumed.");
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Couldn't pause/resume listing.");
     }
   }
 
-  async function handleDeleteListing(id: string) {
-    if (!token) return;
-    if (!window.confirm("Delete this listing? This can't be undone.")) return;
+  function handleDeleteListing(id: string) {
+    setDeleteTarget(listings.find((l) => l.id === id) ?? null);
+  }
+
+  async function confirmDeleteListing() {
+    if (!token || !deleteTarget) return;
     setActionError(null);
     try {
-      await deleteListing(token, id);
-      setListings((prev) => prev.filter((l) => l.id !== id));
+      await deleteListing(token, deleteTarget.id);
+      setListings((prev) => prev.filter((l) => l.id !== deleteTarget.id));
+      toast("success", "Listing deleted.");
+      setDeleteTarget(null);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Couldn't delete listing.");
+      const message = err instanceof Error ? err.message : "Couldn't delete listing.";
+      setActionError(message);
+      toast("error", message);
+      setDeleteTarget(null);
     }
   }
 
@@ -92,6 +112,7 @@ export function App() {
   }
 
   function handleListingSaved() {
+    toast("success", "Listing saved.");
     setFormRoute({ open: false });
     if (token) loadListings(token);
   }
@@ -102,10 +123,26 @@ export function App() {
     if (activeTab === "reviews") return <Reviews />;
     if (activeTab === "settings") return <Settings />;
     if (isLoadingListings) {
-      return <p style={{ fontSize: 13, color: "var(--text-secondary)" }}>Loading listings…</p>;
+      return (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }} role="status" aria-label="Loading listings">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="skeleton" style={{ height: 84 }} />
+          ))}
+        </div>
+      );
     }
     if (loadError) {
-      return <p style={{ fontSize: 13, color: "var(--danger)" }}>{loadError}</p>;
+      return (
+        <div role="alert" style={{ textAlign: "center", padding: "36px 20px", border: "1px solid var(--border)", borderRadius: "var(--radius-card)", background: "var(--surface-2)" }}>
+          <p style={{ fontSize: 14, color: "var(--danger)", margin: "0 0 14px" }}>{loadError}</p>
+          <button
+            onClick={() => token && loadListings(token)}
+            style={{ background: "var(--accent)", color: "#fff", border: "none", borderRadius: "var(--radius-sm)", padding: "10px 18px", fontSize: 13, fontWeight: 700, minHeight: 44, cursor: "pointer" }}
+          >
+            Retry
+          </button>
+        </div>
+      );
     }
 
     switch (activeTab) {
@@ -153,6 +190,18 @@ export function App() {
           </>
         )}
       </main>
+      {deleteTarget && (
+        <ConfirmDialog
+          request={{
+            title: "Delete this listing?",
+            body: `"${deleteTarget.title}" will be permanently deleted. This can't be undone.`,
+            confirmLabel: "Delete",
+            danger: true,
+          }}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={() => void confirmDeleteListing()}
+        />
+      )}
     </div>
   );
 }
