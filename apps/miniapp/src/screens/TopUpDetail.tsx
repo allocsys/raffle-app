@@ -50,7 +50,9 @@ interface TopUpDetailProps {
 type ManualMethod = "bank_transfer" | "crypto" | "other";
 type SubmitState = "form" | "submitting" | "submitted" | "error";
 
-const AMOUNT_PRESETS_USD = [10, 25, 50, 100];
+const AMOUNT_PRESETS_USD = [1, 5, 10, 25, 50, 100];
+const MIN_DEPOSIT_USD = 1;
+const MIN_DEPOSIT_TOMAN = 10_000; // 100,000 rials
 
 export function ManualTopUpForm({
   onSubmitted,
@@ -79,7 +81,7 @@ export function ManualTopUpForm({
 
   async function handleSubmit() {
     const amountUsd = Number(amount);
-    if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
+    if (!Number.isFinite(amountUsd) || amountUsd < MIN_DEPOSIT_USD) {
       setError(strings.topup.invalidAmount);
       return;
     }
@@ -170,7 +172,7 @@ export function ManualTopUpForm({
         <input
           id="manual-topup-amount"
           type="number"
-          min="0"
+          min="1"
           step="0.01"
           inputMode="decimal"
           value={amount}
@@ -277,7 +279,7 @@ export function RialTopUpForm({
   const [quotedUsdAtSubmit, setQuotedUsdAtSubmit] = useState<number | null>(null);
 
   const amountToman = Math.floor(parseAmountInput(amountTomanRaw));
-  const amountValid = Number.isFinite(amountToman) && amountToman > 0;
+  const amountValid = Number.isFinite(amountToman) && amountToman >= MIN_DEPOSIT_TOMAN;
   const liveQuoteUsd = amountValid ? quoteUsdForToman(amountToman, usdToTomanRate) : NaN;
 
   async function handleSubmit() {
