@@ -2,7 +2,7 @@
 // Kept DB-free so the money-path rules are unit-testable without Postgres.
 import { roundUsd } from "@/lib/economics";
 import { boundedString, isHttpsUrl } from "@/lib/http";
-import { parseRialAmount } from "@/lib/payments/rial";
+import { parseRialAmount, MIN_WITHDRAWAL_RIAL } from "@/lib/payments/rial";
 
 // Beta contract methods + accepted aliases, normalized to canonical values.
 export const MANUAL_TOPUP_METHOD_ALIASES: Record<string, string> = {
@@ -20,7 +20,7 @@ export const MANUAL_TOPUP_METHOD_ALIASES: Record<string, string> = {
 export const WITHDRAWAL_METHODS = ["manual", "bank", "crypto", "irr", "other"] as const;
 export const MIN_TOPUP_USD = 1;
 export const MAX_TOPUP_USD = 100_000;
-export const MIN_WITHDRAWAL_USD = 1;
+export const MIN_WITHDRAWAL_USD = 10; // Joe: USD withdrawal at least $10
 export const MAX_WITHDRAWAL_USD = 100_000;
 export const MIN_STARS = 1;
 export const MAX_STARS = 100_000;
@@ -192,7 +192,7 @@ export function validateRialWithdrawal(
   if (currency !== null && currency !== "IRR") return { ok: false, error: "invalid_currency" };
   const method = typeof body.method === "string" ? body.method : "irr";
   if (method !== "irr") return { ok: false, error: "invalid_method" };
-  const amount = parseRialAmount(body);
+  const amount = parseRialAmount(body, MIN_WITHDRAWAL_RIAL);
   if (!amount.ok) return amount;
   const destination = boundedString(body.destination, 500);
   if (!destination) return { ok: false, error: "destination_required" };

@@ -179,12 +179,12 @@ describe("rial request validation", () => {
   it("validates rial withdrawal contract", () => {
     const ok = validateRialWithdrawal({
       currency: "IRR",
-      amountToman: 500_000,
+      amountToman: 1_000_000,
       method: "irr",
       destination: "IR00-123",
     });
     expect(ok.ok).toBe(true);
-    if (ok.ok) expect(ok.value.amountRial).toBe(5_000_000n);
+    if (ok.ok) expect(ok.value.amountRial).toBe(10_000_000n);
     expect(validateRialWithdrawal({ currency: "IRR", amountRial: 5_000_000 }).ok).toBe(false);
     expect(
       validateRialWithdrawal({

@@ -179,7 +179,7 @@ export function Reviews() {
       amountLabel:
         pending.kind === "topups" && pending.type === "single"
           ? isRialReviewItem(pending.item)
-            ? `Credited amount (rial) — USD recalculated at locked rate${
+            ? `Credited amount (toman x10) — USD recalculated at locked rate${
                 pending.item.lockedRateTomanPerUsd != null
                   ? ` 1 USD = ${pending.item.lockedRateTomanPerUsd.toLocaleString("en-US")} toman`
                   : ""
@@ -334,7 +334,7 @@ export function Reviews() {
                       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                         <span style={{ fontSize: 14, fontWeight: 600 }}>
                           {isRialReviewItem(item) && item.amountToman != null
-                            ? `${item.amountToman.toLocaleString("en-US")} toman (${(item.amountRial ?? item.amountToman * 10).toLocaleString("en-US")} rial)${item.amountUsd !== undefined ? ` · $${item.amountUsd.toFixed(2)}` : ""}`
+                            ? `${item.amountToman.toLocaleString("en-US")} toman${item.amountUsd !== undefined ? ` · $${item.amountUsd.toFixed(2)}` : ""}`
                             : item.amountUsd !== undefined
                               ? `$${item.amountUsd.toFixed(2)}`
                               : "Verification"}

@@ -46,7 +46,6 @@ import {
   pendingRequests,
   quoteUsdForToman,
   settledRequests,
-  tomanToRial,
   toWalletRequests,
   usdToToman,
   validateRialWithdrawal,
@@ -71,8 +70,8 @@ const STARS_POLL_INTERVAL_MS = 4000;
 // Bounded polling: stop after ~2 minutes instead of spinning forever.
 const STARS_POLL_MAX_ATTEMPTS = 30;
 const STARS_PRESETS = [50, 100, 250, 500];
-const WITHDRAW_PRESETS_USD = [1, 5, 10, 25, 50];
-const WITHDRAW_PRESETS_TOMAN = [100_000, 500_000, 1_000_000, 5_000_000];
+const WITHDRAW_PRESETS_USD = [10, 25, 50, 100];
+const WITHDRAW_PRESETS_TOMAN = [1_000_000, 5_000_000, 10_000_000, 25_000_000];
 
 type TxType =
   | "topup_crypto"
@@ -824,13 +823,6 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                             {" · "}
                             {formatGrouped(tx.amountToman ?? (tx.amountRial ?? 0) / 10, language)}{" "}
                             {strings.wallet.toman}
-                            {tx.amountRial != null && (
-                              <>
-                                {" ("}
-                                {formatGrouped(tx.amountRial, language)} {strings.wallet.rialWord}
-                                {")"}
-                              </>
-                            )}
                             {(tx.lockedRateTomanPerUsd ?? tx.lockedRate) != null && (
                               <>
                                 {" · "}
@@ -1154,10 +1146,10 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                     <span style={{ fontSize: 13, color: "var(--text-2)", lineHeight: 1.6 }}>
                       {strings.wallet.rialPayoutWord}:{" "}
                       {formatGrouped(
-                        tomanToRial(Math.floor(parseAmountInput(withdrawTomanAmount))),
+                        Math.floor(parseAmountInput(withdrawTomanAmount)),
                         language,
                       )}{" "}
-                      {strings.wallet.rialWord}
+                      {strings.wallet.toman}
                       <br />
                       {strings.wallet.usdHeldWord}:{" "}
                       <Num>
@@ -1195,7 +1187,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                   <input
                     id="withdraw-amount"
                     type="number"
-                    min="1"
+                    min="10"
                     step="0.01"
                     inputMode="decimal"
                     value={withdrawAmount}
@@ -1306,10 +1298,10 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                     </SummaryRow>
                     <SummaryRow label={strings.wallet.rialPayoutWord}>
                       {formatGrouped(
-                        tomanToRial(Math.floor(parseAmountInput(withdrawTomanAmount) || 0)),
+                        Math.floor(parseAmountInput(withdrawTomanAmount) || 0),
                         language,
                       )}{" "}
-                      {strings.wallet.rialWord}
+                      {strings.wallet.toman}
                     </SummaryRow>
                     <SummaryRow label={strings.wallet.lockedRateWord}>
                       <Num>1 USD = {formatGrouped(usdToTomanRate, "en")}</Num>{" "}
@@ -1391,8 +1383,6 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                   {withdrawResult.amountToman != null && (
                     <>
                       {formatGrouped(withdrawResult.amountToman, language)} {strings.wallet.toman}
-                      {withdrawResult.amountRial != null &&
-                        ` · ${formatGrouped(withdrawResult.amountRial, language)} ${strings.wallet.rialWord}`}
                       <br />
                     </>
                   )}
@@ -1487,12 +1477,6 @@ function RequestRow({
           <span style={{ fontSize: 12, color: "var(--text-2)", lineHeight: 1.5 }}>
             {formatGrouped(request.amountToman ?? (request.amountRial ?? 0) / 10, language)}{" "}
             {strings.wallet.toman}
-            {request.amountRial != null && (
-              <>
-                {" · "}
-                {formatGrouped(request.amountRial, language)} {strings.wallet.rialWord}
-              </>
-            )}
             {request.lockedRateTomanPerUsd != null && (
               <>
                 <br />

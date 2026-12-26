@@ -339,9 +339,6 @@ export function RialTopUpForm({
         </span>
         <span style={{ fontSize: 14, color: "var(--text-1)", fontWeight: 600 }}>
           {formatGrouped(submitted?.amountToman ?? amountToman, language)} {strings.wallet.toman}
-          {" · "}
-          {formatGrouped(submitted?.amountRial ?? tomanToRial(amountToman), language)}{" "}
-          {strings.wallet.rialWord}
         </span>
         {lockedRate != null && (
           <span style={{ fontSize: 13, color: "var(--text-2)" }}>
@@ -413,10 +410,8 @@ export function RialTopUpForm({
         />
         {amountValid && (
           <span style={{ fontSize: 13, color: "var(--text-2)", lineHeight: 1.6 }}>
-            = {formatGrouped(tomanToRial(amountToman), language)} {strings.wallet.rialWord}
             {Number.isFinite(liveQuoteUsd) && (
               <>
-                <br />
                 {strings.wallet.usdQuoteWord}: <Num>${liveQuoteUsd.toFixed(2)}</Num> ·{" "}
                 {strings.wallet.currentRateWord}:{" "}
                 <Num>1 USD = {formatGrouped(usdToTomanRate, "en")}</Num> {strings.wallet.toman}

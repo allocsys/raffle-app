@@ -11,7 +11,8 @@
 // All math is BigInt rational arithmetic on the decimal rate string exactly as
 // stored in Postgres numeric(12,2); no float ever touches a rial amount or rate.
 
-export const MIN_AMOUNT_RIAL = 100_000n; // Joe: minimum rial deposit 100,000 rials
+export const MIN_AMOUNT_RIAL = 100_000n; // minimum deposit: 100,000 rials = 10,000 toman
+export const MIN_WITHDRAWAL_RIAL = 10_000_000n; // minimum withdrawal: 1,000,000 toman
 export const MAX_AMOUNT_RIAL = 1_000_000_000_000n; // 10^12 rial
 /** numeric(12,2) capacity in cents: 9,999,999,999.99 USD. */
 export const MAX_USD_CENTS = 999_999_999_999n;
@@ -142,7 +143,7 @@ export type RialAmountParse =
  * Resolve { amountRial?, amountToman? }: at least one required, both must agree
  * exactly when both present, integer rial within [10,000, 10^12].
  */
-export function parseRialAmount(body: Record<string, unknown>): RialAmountParse {
+export function parseRialAmount(body: Record<string, unknown>, minRial: bigint = MIN_AMOUNT_RIAL): RialAmountParse {
   const hasRial = body.amountRial !== undefined && body.amountRial !== null;
   const hasToman = body.amountToman !== undefined && body.amountToman !== null;
   if (!hasRial && !hasToman) return { ok: false, error: "amount_rial_required" };
@@ -154,7 +155,7 @@ export function parseRialAmount(body: Record<string, unknown>): RialAmountParse 
     return { ok: false, error: "amount_rial_toman_mismatch" };
   }
   const amountRial = (fromRial ?? fromToman) as bigint;
-  if (amountRial < MIN_AMOUNT_RIAL || amountRial > MAX_AMOUNT_RIAL) {
+  if (amountRial < minRial || amountRial > MAX_AMOUNT_RIAL) {
     return { ok: false, error: "amount_rial_out_of_bounds" };
   }
   return { ok: true, amountRial };

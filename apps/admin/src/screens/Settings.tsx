@@ -174,13 +174,13 @@ export function Settings() {
             ) : (
               <>Not yet updated by an admin — showing the seeded default.</>
             )}{" "}
-            This is a manual rate — it is not fed live from any exchange. Rial top-ups and
+            This is a manual rate — it is not fed live from any exchange. Toman top-ups and
             withdrawals lock this rate at submission (convert-at-deposit): changing it only
             affects new requests, never ones already submitted.
             {Number(rateInput) > 0 && (
               <>
                 {" "}
-                At this rate 1 USD = {(Number(rateInput) * 10).toLocaleString("en-US")} rial.
+                At this rate 1 USD = {Number(rateInput).toLocaleString("en-US")} toman.
               </>
             )}
           </p>
