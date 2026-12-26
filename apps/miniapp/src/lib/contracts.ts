@@ -122,6 +122,12 @@ export interface TopUpPayload {
   createdAt?: string | number;
   isFirstChargeBonus?: boolean;
   bonusAmountUsd?: number;
+  // Rial top-up (convert-at-deposit): rate locked at submission.
+  currency?: string;
+  amountRial?: number;
+  amountToman?: number;
+  lockedRateTomanPerUsd?: number;
+  quotedAmountUsd?: number;
 }
 
 function normalizeTopUp(raw: any): TopUpPayload {
@@ -133,6 +139,21 @@ function normalizeTopUp(raw: any): TopUpPayload {
         ? num(raw.amountUsd ?? raw.quotedAmountUsd)
         : undefined,
     method: str(raw?.method),
+    currency: str(raw?.currency),
+    amountRial: raw?.amountRial != null ? num(raw.amountRial) : undefined,
+    amountToman:
+      raw?.amountToman != null
+        ? num(raw.amountToman)
+        : raw?.amountRial != null
+          ? num(raw.amountRial) / 10
+          : undefined,
+    lockedRateTomanPerUsd:
+      raw?.lockedRateTomanPerUsd != null
+        ? num(raw.lockedRateTomanPerUsd)
+        : raw?.lockedRate != null
+          ? num(raw.lockedRate)
+          : undefined,
+    quotedAmountUsd: raw?.quotedAmountUsd != null ? num(raw.quotedAmountUsd) : undefined,
     createdAt: raw?.createdAt ?? raw?.created_at,
     isFirstChargeBonus: Boolean(raw?.isFirstChargeBonus),
     bonusAmountUsd: raw?.bonusAmountUsd != null ? num(raw.bonusAmountUsd) : undefined,

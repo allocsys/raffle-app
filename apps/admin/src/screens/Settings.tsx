@@ -143,7 +143,7 @@ export function Settings() {
   return (
     <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 560 }}>
       <section>
-        <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: "0 0 8px" }}>Exchange rate</p>
+        <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: "0 0 8px" }}>Exchange rate (toman per USD)</p>
         <div
           style={{
             background: "var(--surface-1)",
@@ -174,7 +174,15 @@ export function Settings() {
             ) : (
               <>Not yet updated by an admin — showing the seeded default.</>
             )}{" "}
-            This is a manual rate — it is not fed live from any exchange.
+            This is a manual rate — it is not fed live from any exchange. Rial top-ups and
+            withdrawals lock this rate at submission (convert-at-deposit): changing it only
+            affects new requests, never ones already submitted.
+            {Number(rateInput) > 0 && (
+              <>
+                {" "}
+                At this rate 1 USD = {(Number(rateInput) * 10).toLocaleString("en-US")} rial.
+              </>
+            )}
           </p>
         </div>
       </section>

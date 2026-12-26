@@ -40,6 +40,22 @@ a 60s reconciler interval claims deadlines and retries pending outbox events
 - **Withdrawals**: requesting holds (debits) the amount immediately so it can't be
   spent or withdrawn twice. Admin pays out-of-band, then marks paid (finalizes; no
   further ledger movement) or rejects (hold refunded exactly once).
+- **Rial (IRR) top-ups/withdrawals** (migration `0011_rial_payments.sql`): single USD
+  ledger; the admin rate `platform_settings.usd_to_toman_rate` (toman per USD,
+  1 toman = 10 rial, read via `GET /api/settings/rate`) is **locked at
+  submission/request** and never re-read for that request.
+  - Top-up: `POST /api/wallet/topup {method:"irr", amountRial, receiptReference, note?}`
+    (`amountToman` alias x10; both must agree). Bounds 10,000..10^12 integer rial.
+    Quoted USD = `floor(amountRial/10/rate)` to the cent, credited exactly once on
+    admin approval. Admin may correct `amountRial` on approve; USD is recalculated
+    with the same locked rate. Duplicate receipt reference -> 409.
+  - Withdrawal: `POST /api/wallet/withdrawals {currency:"IRR", amountRial,
+    method:"irr", destination, note?, idempotencyKey?}`. USD hold =
+    `ceil(amountRial/10/rate)` to the cent, debited immediately under the user row
+    lock. Mark-paid pays the exact rial out-of-band; reject refunds the exact USD
+    hold exactly once. Idempotency-key replay never double-holds.
+  - USD flows are unchanged; `currency` defaults to `USD` when omitted (legacy
+    `{method:"irr", amountUsd}` is still a USD manual flow).
 - **KYC** is optional and manual; it never blocks buying. Submitted document data URLs
   are hashed (SHA-256) and only metadata/reference/hash are stored — raw document bytes
   are never written to Postgres.

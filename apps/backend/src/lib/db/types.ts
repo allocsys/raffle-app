@@ -1,4 +1,4 @@
-// Mirrors migrations 0001-0010. Hand-kept in sync (no codegen wired up yet).
+// Mirrors migrations 0001-0011. Hand-kept in sync (no codegen wired up yet).
 
 export interface UserRow {
   telegram_id: string; // bigint comes back as string from postgres.js by default
@@ -91,6 +91,10 @@ export interface WalletTopupRequestRow {
   receipt_url: string | null;
   quoted_rate: string | null;
   quoted_amount_usd: string | null;
+  /** Migration 0011: 'USD' default; 'IRR' rows carry amount_rial + locked rate. */
+  currency: string;
+  amount_rial: string | null; // bigint comes back as string
+  locked_rate_toman_per_usd: string | null;
   expires_at: Date | null;
   poll_attempts: number;
   reviewed_by: string | null;
@@ -105,6 +109,11 @@ export interface WithdrawalRequestRow {
   id: string;
   user_id: string;
   amount_usd: string;
+  /** Migration 0011: 'USD' default; 'IRR' rows carry amount_rial + locked rate + usd_held. */
+  currency: string;
+  amount_rial: string | null; // bigint comes back as string
+  locked_rate_toman_per_usd: string | null;
+  usd_held: string | null;
   method: string;
   destination: string;
   note: string | null;

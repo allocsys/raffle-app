@@ -2,6 +2,12 @@ import type postgres from "postgres";
 import type { DbClient } from "@/lib/db/client";
 import type { WalletTopupRequestRow, WalletTransactionType } from "@/lib/db/types";
 import { FIRST_CHARGE_BONUS_PCT } from "@/lib/payments/providers";
+import {
+  centsToUsdNumber,
+  centsToUsdString,
+  parseDecimalRate,
+  quoteRialTopup,
+} from "@/lib/payments/rial";
 import { roundUsd } from "@/lib/economics";
 import { enqueueNotification } from "@/lib/outbox";
 
@@ -22,6 +28,9 @@ export interface ApplyTopupConfirmationInput {
   providerChargeId?: string | null; // Telegram charge id (Stars); unique in DB
   reviewedBy?: string | null; // admin id for manual approvals
   reviewNote?: string | null;
+  /** Rial only: admin-corrected rial amount. USD is recomputed with the SAME
+   *  locked rate stored on the request, never the current settings rate. */
+  correctedAmountRial?: bigint | null;
 }
 
 /** Returns true if this call applied the credit, false if it was already resolved. */
@@ -29,12 +38,29 @@ export async function applyTopupConfirmation(
   sql: DbClient,
   input: ApplyTopupConfirmationInput,
 ): Promise<boolean> {
-  const amountUsd = roundUsd(input.amountUsd);
   return sql.begin(async (tx) => {
     const [req] = await tx<WalletTopupRequestRow[]>`
       select * from wallet_topup_requests where id = ${input.requestId} for update
     `;
     if (!req || req.status !== "pending") return false;
+
+    // Rial: the credited USD is derived here from amount_rial (or the admin
+    // correction) and the LOCKED rate on the row, floored to the cent. The
+    // caller's amountUsd is not trusted for IRR rows, so a rate change after
+    // submission can never change the credit.
+    let amountUsd = roundUsd(input.amountUsd);
+    let amountUsdText: string | null = null;
+    let effectiveAmountRial: bigint | null = null;
+    if (req.currency === "IRR") {
+      const rate = parseDecimalRate(req.locked_rate_toman_per_usd ?? "");
+      const storedRial = req.amount_rial ? BigInt(req.amount_rial) : null;
+      effectiveAmountRial = input.correctedAmountRial ?? storedRial;
+      if (!rate || effectiveAmountRial === null) return false;
+      const quote = quoteRialTopup(effectiveAmountRial, rate);
+      if (quote.usdCents <= 0n) return false;
+      amountUsd = centsToUsdNumber(quote.usdCents);
+      amountUsdText = centsToUsdString(quote.usdCents);
+    }
 
     // Lock the user row: two concurrent first top-ups can no longer both see "no prior
     // top-up" and both pay the first-charge bonus (audit P1).
@@ -49,8 +75,17 @@ export async function applyTopupConfirmation(
 
     await tx`
       insert into wallet_transactions (user_id, amount_usd, type, reference_id, metadata)
-      values (${req.user_id}, ${amountUsd}, ${topupTxType(req.method)}, ${req.id},
-              ${tx.json({ providerChargeId: input.providerChargeId ?? null, manualMethod: req.manual_method })})
+      values (${req.user_id}, ${amountUsdText ?? amountUsd}, ${topupTxType(req.method)}, ${req.id},
+              ${tx.json({
+                providerChargeId: input.providerChargeId ?? null,
+                manualMethod: req.manual_method,
+                currency: req.currency ?? "USD",
+                amountRial: effectiveAmountRial ? Number(effectiveAmountRial) : null,
+                lockedRateTomanPerUsd: req.locked_rate_toman_per_usd
+                  ? Number(req.locked_rate_toman_per_usd)
+                  : null,
+                quotedAmountUsd: req.currency === "IRR" ? amountUsd : null,
+              })})
       on conflict (user_id, type, reference_id) where reference_id is not null
         and type in ('topup_crypto','topup_stars','topup_irr','topup_manual','refund','payout',
                      'referral_bonus','first_charge_bonus','withdrawal_hold','withdrawal_refund')
@@ -75,7 +110,10 @@ export async function applyTopupConfirmation(
 
     await tx`
       update wallet_topup_requests
-      set status = 'confirmed', amount_usd = ${amountUsd},
+      set status = 'confirmed', amount_usd = ${amountUsdText ?? amountUsd},
+          amount_rial = coalesce(${effectiveAmountRial?.toString() ?? null}::bigint, amount_rial),
+          quoted_amount_usd = case when ${req.currency} = 'IRR'
+            then ${amountUsdText}::numeric else quoted_amount_usd end,
           provider_charge_id = coalesce(${input.providerChargeId ?? null}, provider_charge_id),
           reviewed_by = coalesce(${input.reviewedBy ?? null}, reviewed_by),
           reviewed_at = case when ${input.reviewedBy ?? null}::uuid is null then reviewed_at else now() end,
@@ -88,8 +126,19 @@ export async function applyTopupConfirmation(
       userId: req.user_id,
       type: "topup_confirmed",
       title: "Top-up confirmed",
-      body: `Your wallet was credited $${amountUsd.toFixed(2)}.`,
-      metadata: { topupRequestId: req.id },
+      body:
+        req.currency === "IRR" && effectiveAmountRial !== null
+          ? `Your ${effectiveAmountRial.toString()} rial top-up was confirmed and your wallet was credited $${amountUsd.toFixed(2)} at the locked rate.`
+          : `Your wallet was credited $${amountUsd.toFixed(2)}.`,
+      metadata: {
+        topupRequestId: req.id,
+        currency: req.currency ?? "USD",
+        amountRial: effectiveAmountRial ? Number(effectiveAmountRial) : null,
+        lockedRateTomanPerUsd: req.locked_rate_toman_per_usd
+          ? Number(req.locked_rate_toman_per_usd)
+          : null,
+        quotedAmountUsd: req.currency === "IRR" ? amountUsd : null,
+      },
     });
     return true;
   });

@@ -1,14 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatGrouped,
   isPendingStatus,
+  isRialEntry,
   normalizeWithdrawals,
+  parseAmountInput,
   pendingRequests,
+  quoteUsdForToman,
+  rialToToman,
   settledRequests,
+  tomanToRial,
   toWalletRequests,
   usdToToman,
+  validateRialWithdrawal,
   validateStarsAmount,
   validateWithdrawal,
 } from "./wallet";
+import { normalizeTopUps } from "./contracts";
 
 describe("pending request surfacing", () => {
   const requests = toWalletRequests(
@@ -100,5 +108,85 @@ describe("normalizeWithdrawals (moved from Wallet.tsx)", () => {
       status: "pending",
     });
     expect(normalizeWithdrawals(null)).toEqual([]);
+  });
+});
+
+describe("rial conversion (convert-at-deposit)", () => {
+  it("converts toman <-> rial at 10 rial per toman", () => {
+    expect(tomanToRial(580_000)).toBe(5_800_000);
+    expect(rialToToman(5_800_000)).toBe(580_000);
+  });
+  it("quotes USD at the locked/current rate, rounded to cents", () => {
+    expect(quoteUsdForToman(580_000, 580_000)).toBe(1);
+    expect(quoteUsdForToman(5_800_000, 580_000)).toBe(10);
+    expect(quoteUsdForToman(100_000, 333_333)).toBe(0.3);
+    expect(quoteUsdForToman(100, 0)).toBeNaN();
+  });
+  it("parses Persian digits and grouping separators", () => {
+    expect(parseAmountInput("۵٬۸۰۰٬۰۰۰")).toBe(5_800_000);
+    expect(parseAmountInput("5,800,000")).toBe(5_800_000);
+    expect(parseAmountInput("۱۲٫۵")).toBe(12.5);
+    expect(parseAmountInput("")).toBeNaN();
+  });
+  it("formats grouped Latin in EN and Persian digits in FA", () => {
+    expect(formatGrouped(5_800_000, "en")).toBe("5,800,000");
+    expect(formatGrouped(5_800_000, "fa")).toBe("۵٬۸۰۰٬۰۰۰");
+  });
+});
+
+describe("validateRialWithdrawal", () => {
+  const base = { balanceUsd: 20, usdToTomanRate: 580_000, destination: "IR00" };
+  it("accepts in-balance toman and derives rial + USD held", () => {
+    expect(validateRialWithdrawal({ ...base, amountTomanRaw: "۵٬۸۰۰٬۰۰۰" })).toEqual({
+      ok: true,
+      amountToman: 5_800_000,
+      amountRial: 58_000_000,
+      usdHeld: 10,
+    });
+  });
+  it("rejects USD held above balance", () => {
+    expect(validateRialWithdrawal({ ...base, amountTomanRaw: "11600001" })).toEqual({
+      ok: false,
+      error: "balance",
+    });
+    expect(
+      validateRialWithdrawal({ ...base, balanceUsd: 0, amountTomanRaw: "580000" }),
+    ).toEqual({ ok: false, error: "balance" });
+  });
+  it("rejects zero/empty amount and missing destination", () => {
+    expect(validateRialWithdrawal({ ...base, amountTomanRaw: "0" }).ok).toBe(false);
+    expect(validateRialWithdrawal({ ...base, amountTomanRaw: "580000", destination: " " })).toEqual({
+      ok: false,
+      error: "destination",
+    });
+  });
+});
+
+describe("rial normalizers", () => {
+  it("normalizes rial top-up response with locked rate", () => {
+    const [t] = normalizeTopUps({
+      id: 9, status: "pending", method: "irr", currency: "IRR",
+      amountRial: 58_000_000, amountToman: 5_800_000,
+      lockedRateTomanPerUsd: 580_000, quotedAmountUsd: 10,
+    });
+    expect(t).toMatchObject({
+      currency: "IRR", amountRial: 58_000_000, amountToman: 5_800_000,
+      lockedRateTomanPerUsd: 580_000, quotedAmountUsd: 10, amountUsd: 10,
+    });
+    expect(isRialEntry(t)).toBe(true);
+  });
+  it("normalizes rial withdrawal and surfaces it in requests", () => {
+    const withdrawals = normalizeWithdrawals({
+      withdrawals: [{
+        id: 3, status: "pending", method: "irr", currency: "IRR",
+        amountRial: 29_000_000, lockedRate: 580_000, usdHeld: 5,
+      }],
+    });
+    expect(withdrawals[0]).toMatchObject({
+      amountToman: 2_900_000, lockedRateTomanPerUsd: 580_000, usdHeld: 5, amountUsd: 5,
+    });
+    const [r] = toWalletRequests([], withdrawals);
+    expect(r).toMatchObject({ currency: "IRR", amountRial: 29_000_000, amountUsd: 5 });
+    expect(pendingRequests([r])).toHaveLength(1);
   });
 });
