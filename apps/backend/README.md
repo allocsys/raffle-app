@@ -21,7 +21,7 @@ a 60s reconciler interval claims deadlines and retries pending outbox events
    `TELEGRAM_WEBHOOK_SECRET` (long random, **required** — webhook fails
    closed without it), `MINIAPP_ORIGIN`, `ADMIN_ORIGIN`, `BOT_USERNAME`.
 4. Register the webhook WITH the secret:
-   `https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://raffle-backend.onrender.com/telegram/webhook&secret_token=<TELEGRAM_WEBHOOK_SECRET>`
+   `https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://raffle-backend-3h3i.onrender.com/telegram/webhook&secret_token=<TELEGRAM_WEBHOOK_SECRET>`
 5. Local dev: `DATABASE_URL=... BOT_TOKEN=... ADMIN_JWT_SECRET=... npm run dev`
 
 ## Money flows (manual by design)
