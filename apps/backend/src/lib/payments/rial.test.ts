@@ -113,7 +113,7 @@ describe("rate lock", () => {
 
 describe("rial amount parsing / bounds / alias", () => {
   it("accepts amountRial integer and digit string", () => {
-    expect(parseRialAmount({ amountRial: 10_000 })).toEqual({ ok: true, amountRial: 10_000n });
+    expect(parseRialAmount({ amountRial: 100_000 })).toEqual({ ok: true, amountRial: 100_000n });
     expect(parseRialAmount({ amountRial: "1000000000000" })).toEqual({
       ok: true,
       amountRial: 1_000_000_000_000n,
@@ -121,31 +121,31 @@ describe("rial amount parsing / bounds / alias", () => {
   });
 
   it("accepts amountToman alias x10, including one decimal place", () => {
-    expect(parseRialAmount({ amountToman: 1000 })).toEqual({ ok: true, amountRial: 10_000n });
-    expect(parseRialAmount({ amountToman: "1000.5" })).toEqual({
+    expect(parseRialAmount({ amountToman: 10000 })).toEqual({ ok: true, amountRial: 100_000n });
+    expect(parseRialAmount({ amountToman: "10000.5" })).toEqual({
       ok: true,
-      amountRial: 10_005n,
+      amountRial: 100_005n,
     });
   });
 
   it("both present must agree exactly", () => {
-    expect(parseRialAmount({ amountRial: 10_000, amountToman: 1000 }).ok).toBe(true);
-    expect(parseRialAmount({ amountRial: 10_000, amountToman: 1001 })).toEqual({
+    expect(parseRialAmount({ amountRial: 100_000, amountToman: 10000 }).ok).toBe(true);
+    expect(parseRialAmount({ amountRial: 100_000, amountToman: 10001 })).toEqual({
       ok: false,
       error: "amount_rial_toman_mismatch",
     });
   });
 
-  it("enforces bounds 10,000..10^12 and integer rial", () => {
-    expect(parseRialAmount({ amountRial: 9_999 }).ok).toBe(false);
+  it("enforces bounds 100,000..10^12 and integer rial", () => {
+    expect(parseRialAmount({ amountRial: 99_999 }).ok).toBe(false);
     expect(parseRialAmount({ amountRial: 1_000_000_000_001 }).ok).toBe(false);
-    expect(parseRialAmount({ amountRial: 10_000.5 })).toEqual({
+    expect(parseRialAmount({ amountRial: 100_000.5 })).toEqual({
       ok: false,
       error: "invalid_amount_rial",
     });
-    expect(parseRialAmount({ amountToman: 999.99 }).ok).toBe(false);
+    expect(parseRialAmount({ amountToman: 9999.99 }).ok).toBe(false);
     expect(parseRialAmount({})).toEqual({ ok: false, error: "amount_rial_required" });
-    expect(parseRialAmount({ amountRial: "10,000" }).ok).toBe(false);
+    expect(parseRialAmount({ amountRial: "100,000" }).ok).toBe(false);
   });
 });
 

@@ -71,6 +71,8 @@ const STARS_POLL_INTERVAL_MS = 4000;
 // Bounded polling: stop after ~2 minutes instead of spinning forever.
 const STARS_POLL_MAX_ATTEMPTS = 30;
 const STARS_PRESETS = [50, 100, 250, 500];
+const WITHDRAW_PRESETS_USD = [1, 5, 10, 25, 50];
+const WITHDRAW_PRESETS_TOMAN = [100_000, 500_000, 1_000_000, 5_000_000];
 
 type TxType =
   | "topup_crypto"
@@ -1117,6 +1119,16 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                   <label htmlFor="withdraw-amount-toman" style={fieldLabel}>
                     {strings.wallet.rialAmountTomanLabel}
                   </label>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {WITHDRAW_PRESETS_TOMAN.map((preset) => (
+                      <button key={preset} type="button" className="chip" style={{ minHeight: 44 }}
+                        data-active={Math.floor(parseAmountInput(withdrawTomanAmount)) === preset}
+                        disabled={preset > balanceUsd * usdToTomanRate}
+                        onClick={() => { haptic("select"); setWithdrawTomanAmount(String(preset)); setWithdrawError(null); }}>
+                        {formatGrouped(preset, language)} {strings.wallet.toman}
+                      </button>
+                    ))}
+                  </div>
                   <div style={{ display: "flex", gap: 8 }}>
                     <input
                       id="withdraw-amount-toman"
@@ -1169,11 +1181,21 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                 <label htmlFor="withdraw-amount" style={fieldLabel}>
                   {strings.wallet.withdrawalAmount}
                 </label>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {WITHDRAW_PRESETS_USD.map((preset) => (
+                    <button key={preset} type="button" className="chip" style={{ minHeight: 44 }}
+                      data-active={withdrawAmount === String(preset)}
+                      disabled={preset > balanceUsd}
+                      onClick={() => { haptic("select"); setWithdrawAmount(String(preset)); setWithdrawError(null); }}>
+                      <Num>${preset}</Num>
+                    </button>
+                  ))}
+                </div>
                 <div style={{ display: "flex", gap: 8 }}>
                   <input
                     id="withdraw-amount"
                     type="number"
-                    min="0"
+                    min="1"
                     step="0.01"
                     inputMode="decimal"
                     value={withdrawAmount}
