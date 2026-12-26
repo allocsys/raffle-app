@@ -10,28 +10,16 @@ import {
 } from "@/lib/draw/fairness";
 import { dispatchOutbox, enqueueNotification, enqueueOutbox } from "@/lib/outbox";
 
-// Queue consumer + cron reconciler.
+// In-process job processor + reconciler (Render: no external queue/cron).
 //  - execute_draw: commit-reveal draw / reroll / refund (idempotent).
 //  - poll_payment_confirmation: BOUNDED Stars expiry check (manual top-ups are never
 //    polled; admins resolve them). No infinite re-enqueue (audit P1).
 //  - send_notification: Telegram sendMessage delivery for notification records.
-// Cron (checkDeadlines): claims past-deadline items into the outbox, re-enqueues draws
+// Reconciler interval (checkDeadlines): claims past-deadline items into the outbox, re-enqueues draws
 // for sold_out/drawing items that somehow lack one, expires stale Stars requests, and
 // dispatches pending outbox events.
 
-export async function handleQueueBatch(batch: MessageBatch<DrawQueueMessage>, env: Env): Promise<void> {
-  for (const message of batch.messages) {
-    try {
-      await handleMessage(message.body, env);
-      message.ack();
-    } catch (err) {
-      console.error("queue message failed", message.body, err);
-      message.retry();
-    }
-  }
-}
-
-async function handleMessage(body: DrawQueueMessage, env: Env): Promise<void> {
+export async function processMessage(body: DrawQueueMessage, env: Env): Promise<void> {
   switch (body.type) {
     case "execute_draw":
       return executeDraw(body.itemId, env);
@@ -69,10 +57,9 @@ async function pollPaymentConfirmation(topupRequestId: string, env: Env): Promis
   `;
   // Delayed, bounded re-check (5 min apart, max MAX_POLL_ATTEMPTS). Confirmation itself
   // arrives via the successful_payment webhook; this only drives expiry.
-  await env.DRAW_QUEUE.send(
-    { type: "poll_payment_confirmation", topupRequestId },
-    { delaySeconds: 300 },
-  );
+  await sql.begin(async (tx) => {
+    await enqueueOutbox(tx, { type: "poll_payment_confirmation", topupRequestId }, 300);
+  });
 }
 
 async function sendNotification(notificationId: string, env: Env): Promise<void> {
@@ -103,7 +90,7 @@ async function sendNotification(notificationId: string, env: Env): Promise<void>
       set attempts = ${attempts}, status = ${attempts >= 5 ? "failed" : "pending"}
       where id = ${notificationId}
     `;
-    if (attempts < 5) throw err; // queue retry with backoff
+    if (attempts < 5) throw err; // outbox retry with backoff
   }
 }
 

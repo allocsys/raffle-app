@@ -7,7 +7,7 @@ wins the item. Referrals, bonuses, bilingual (English/Persian) UI.
 
 - `apps/miniapp` — Telegram Mini App frontend (React + Vite)
 - `apps/admin` — admin panel frontend (React + Vite)
-- `apps/backend` — Cloudflare Worker API + bot (see `apps/backend/README.md`)
+- `apps/backend` — Node API + bot on Render (see `apps/backend/README.md`, `render.yaml`)
 - `plan.md` — product plan and implementation status
 
 ## Money flows (manual, as of the 26 Dec 2026 audit fixes)
@@ -52,3 +52,17 @@ frontends when both change together.
 
 No license file yet — all rights reserved by the repository owner until one
 is added.
+
+## Deploy (Render, free tier for now)
+
+`render.yaml` is the whole topology: one Node web service (`raffle-backend`),
+Render Postgres (`raffle-db`), two static sites (`raffle-miniapp`,
+`raffle-admin`). No Hyperdrive/Neon/queues/wrangler. Free tier caveats:
+backend spins down when idle (cold start on wake; reconciler runs while
+awake + at boot) and free Postgres expires after 30 days — upgrade the
+database before real money. Set `BOT_TOKEN`, `ADMIN_JWT_SECRET`,
+`TELEGRAM_WEBHOOK_SECRET` when Render prompts on first Blueprint deploy,
+register the Telegram webhook to
+`https://raffle-backend.onrender.com/telegram/webhook` with the matching
+`secret_token`, and point BotFather's Mini App URL at
+`https://raffle-miniapp.onrender.com`.

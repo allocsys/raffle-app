@@ -1,16 +1,15 @@
 import postgres from "postgres";
 import type { Env } from "@/lib/env";
 
-// One `postgres.js` client per request, against the Hyperdrive connection string (plan.md Tech
-// Stack — Database: Hyperdrive pools + caches queries in front of managed Postgres; Postgres
-// chosen over D1 for full transactional guarantees around wallet balances and ticket purchases).
-// `max: 5` matches Workers' request-scoped lifetime — no point holding a large pool open per
-// isolate when Hyperdrive already pools at the edge.
+// One shared pool for the Node process (Render). Callers still call
+// createDbClient(env) per request; they all get the same pool.
+let pool: ReturnType<typeof postgres> | null = null;
+
 export function createDbClient(env: Env) {
-  return postgres(env.HYPERDRIVE.connectionString, {
-    max: 5,
-    fetch_types: false, // Hyperdrive caches query results; type introspection queries defeat that cache.
-  });
+  if (!pool) {
+    pool = postgres(env.DATABASE_URL, { max: 10 });
+  }
+  return pool;
 }
 
 export type DbClient = ReturnType<typeof createDbClient>;
