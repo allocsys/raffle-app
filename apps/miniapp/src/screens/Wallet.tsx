@@ -1,16 +1,33 @@
-// Screen 4 — Wallet: balance, top-up, withdrawals, transaction history.
+// Screen 4 — Wallet (redesigned 27 Dec 2026): balance hero with quick
+// actions, pending requests surfaced first, activity timeline as the body.
+// Top-up and withdrawal are focused bottom-sheet flows, not inline forms
+// stacked on one scroll (Joe's phone review of the previous layout).
 //
-// Top-up rails (26 Dec 2026 audit): USDT/BNB/IRR were presented as live but
-// backed by demo addresses / a mock gateway, so they are REMOVED. Remaining:
-// manual top-up with receipt review (TopUpDetail) and Telegram Stars with a
-// user-chosen amount. Withdrawals are manual too: POST/GET
+// Top-up rails (26 Dec 2026 audit): manual top-up with receipt review and
+// Telegram Stars. Withdrawals are manual too: POST/GET
 // /api/wallet/withdrawals, reviewed by an admin before payout.
 import { useState, useEffect, useRef, useCallback, type CSSProperties } from "react";
-import { IconArrowDownLeft, IconArrowUpRight, IconBell, IconChevronRight, IconExternalLink, IconAlertTriangle, IconTicket, IconWallet } from "@tabler/icons-react";
-import { EmptyState, ErrorState } from "@/components/ui";
-import { haptic } from "@/lib/telegram";
-import { useLanguage, Num } from "@/lib/i18n";
-import type { TopUpMethodId, TopUpCompleteResult } from "@/screens/TopUpDetail";
+import {
+  IconArrowDownLeft,
+  IconArrowUpRight,
+  IconBell,
+  IconChevronDown,
+  IconChevronRight,
+  IconClock,
+  IconExternalLink,
+  IconAlertTriangle,
+  IconCircleCheck,
+  IconPlus,
+  IconReceipt,
+  IconRefresh,
+  IconStar,
+  IconTicket,
+  IconWallet,
+} from "@tabler/icons-react";
+import { BottomSheet, EmptyState, ErrorState, SectionHeader } from "@/components/ui";
+import { haptic, openTelegramInvoice } from "@/lib/telegram";
+import { useLanguage, Num, type Strings } from "@/lib/i18n";
+import { ManualTopUpForm, type TopUpMethodId, type TopUpCompleteResult } from "@/screens/TopUpDetail";
 import { apiFetch } from "@/lib/api";
 import {
   normalizeNotifications,
@@ -20,23 +37,34 @@ import {
   type StarsQuote,
   type TopUpPayload,
 } from "@/lib/contracts";
-import { openTelegramInvoice } from "@/lib/telegram";
 import { usePlatformRate } from "@/lib/platformRate";
-import type { Strings } from "@/lib/i18n";
+import {
+  normalizeWithdrawals,
+  pendingRequests,
+  settledRequests,
+  toWalletRequests,
+  usdToToman,
+  validateStarsAmount,
+  validateWithdrawal,
+  type WalletRequest,
+  type Withdrawal,
+} from "@/lib/wallet";
+
+export { normalizeWithdrawals };
+export type { Withdrawal };
 
 interface WalletProps {
+  /** Legacy route hooks; flows now run in sheets inside Wallet. Kept so
+   *  App's wiring stays valid. */
   onTopUp?: () => void;
   onSelectMethod?: (methodId: TopUpMethodId) => void;
   onStarsComplete?: (result: TopUpCompleteResult) => void;
 }
 
-type StarsFlowStatus = "idle" | "creating" | "confirming" | "failed";
-
 const STARS_POLL_INTERVAL_MS = 4000;
 // Bounded polling: stop after ~2 minutes instead of spinning forever.
 const STARS_POLL_MAX_ATTEMPTS = 30;
-
-type MethodId = "manual" | "stars";
+const STARS_PRESETS = [50, 100, 250, 500];
 
 type TxType =
   | "topup_crypto"
@@ -86,35 +114,8 @@ function txLabel(type: TxType, txType: Strings["wallet"]["txType"]): string {
   }
 }
 
-export interface Withdrawal {
-  id: string;
-  amountUsd: number;
-  status: string;
-  method?: string;
-  destination?: string;
-  createdAt?: number | string;
-}
-
-export function normalizeWithdrawals(data: unknown): Withdrawal[] {
-  const list = Array.isArray(data)
-    ? data
-    : ((data as Record<string, unknown>)?.withdrawals ??
-       (data as Record<string, unknown>)?.items ??
-       []);
-  if (!Array.isArray(list)) return [];
-  return list.map((raw: any) => ({
-    id: String(raw.id),
-    amountUsd: Number(raw.amountUsd ?? raw.amount ?? 0),
-    status: String(raw.status ?? "pending"),
-    method: raw.method,
-    destination: raw.destination,
-    createdAt: raw.createdAt,
-  }));
-}
-
-// Pure digits + "/" punctuation, same as the countdown clock -- safe inside one <Num> isolate
-// (see i18n.tsx's Num/Ltr anti-pattern notes: never mix a translated word with numbers in one
-// isolate). No relative "Today"/"Yesterday" wording is used here for that reason.
+// Pure digits + "/" punctuation — safe inside one <Num> isolate (see
+// i18n.tsx's Num/Ltr notes: never mix a translated word with numbers).
 function formatDate(ms: number): string {
   const d = new Date(ms);
   const yyyy = d.getFullYear();
@@ -123,20 +124,21 @@ function formatDate(ms: number): string {
   return `${yyyy}/${mm}/${dd}`;
 }
 
-export function Wallet({ onTopUp, onSelectMethod, onStarsComplete }: WalletProps) {
-  const { strings } = useLanguage();
+type SheetKind = "topup" | "withdraw" | null;
+type TopUpStep = "choose" | "manual" | "stars-amount" | "stars-quote" | "stars-confirming" | "stars-failed";
+type WithdrawStep = "form" | "confirm" | "done";
+
+export function Wallet({ onStarsComplete }: WalletProps) {
+  const { strings, dir } = useLanguage();
   const usdToTomanRate = usePlatformRate();
   const [balanceUsd, setBalanceUsd] = useState(0);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-
-  const [starsStatus, setStarsStatus] = useState<StarsFlowStatus>("idle");
-  const [starsAmount, setStarsAmount] = useState("100");
-  const starsPollAttempts = useRef(0);
   const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
   const [topUps, setTopUps] = useState<TopUpPayload[]>([]);
   const [notifications, setNotifications] = useState<NotificationPayload[]>([]);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [readNotificationIds, setReadNotificationIds] = useState<Set<string>>(() => {
     try {
       return new Set(JSON.parse(localStorage.getItem("read-notifications") ?? "[]") as string[]);
@@ -144,14 +146,24 @@ export function Wallet({ onTopUp, onSelectMethod, onStarsComplete }: WalletProps
       return new Set();
     }
   });
+
+  const [sheet, setSheet] = useState<SheetKind>(null);
+  const [topUpStep, setTopUpStep] = useState<TopUpStep>("choose");
+  const [starsAmount, setStarsAmount] = useState("100");
   const [starsQuote, setStarsQuote] = useState<StarsQuote | null>(null);
+  const [starsCreating, setStarsCreating] = useState(false);
+  const [starsError, setStarsError] = useState<string | null>(null);
+  const starsPollAttempts = useRef(0);
+  const starsPollHandle = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const [withdrawStep, setWithdrawStep] = useState<WithdrawStep>("form");
   const [withdrawAmount, setWithdrawAmount] = useState("");
   const [withdrawMethod, setWithdrawMethod] = useState<"bank_transfer" | "crypto" | "other">("bank_transfer");
   const [withdrawDestination, setWithdrawDestination] = useState("");
-  const [withdrawState, setWithdrawState] = useState<"idle" | "submitting" | "submitted" | "error">("idle");
-  const starsPollHandle = useRef<ReturnType<typeof setInterval> | null>(null);
-  const mountedRef = useRef(true);
+  const [withdrawError, setWithdrawError] = useState<string | null>(null);
+  const [withdrawSubmitting, setWithdrawSubmitting] = useState(false);
 
+  const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -206,22 +218,23 @@ export function Wallet({ onTopUp, onSelectMethod, onStarsComplete }: WalletProps
     }
   }, []);
 
+  const refreshAll = useCallback(() => {
+    void loadWallet(false);
+    void loadWithdrawals();
+    void loadTopUpsAndNotifications();
+  }, [loadWallet, loadWithdrawals, loadTopUpsAndNotifications]);
+
   useEffect(() => {
     void loadWallet(true);
     void loadWithdrawals();
     void loadTopUpsAndNotifications();
     const interval = setInterval(() => {
-      if (document.visibilityState === "visible") {
-        void loadWallet(false);
-        void loadWithdrawals();
-        void loadTopUpsAndNotifications();
-      }
+      if (document.visibilityState === "visible") refreshAll();
     }, 60_000);
     return () => clearInterval(interval);
-  }, [loadWallet, loadWithdrawals, loadTopUpsAndNotifications]);
+  }, [loadWallet, loadWithdrawals, loadTopUpsAndNotifications, refreshAll]);
 
-  const balanceToman = Math.round(balanceUsd * usdToTomanRate);
-
+  // ---- Stars flow: amount -> quote (invoice created, USD shown) -> pay ----
   function stopStarsPolling() {
     if (starsPollHandle.current) {
       clearInterval(starsPollHandle.current);
@@ -233,7 +246,7 @@ export function Wallet({ onTopUp, onSelectMethod, onStarsComplete }: WalletProps
     starsPollAttempts.current += 1;
     if (starsPollAttempts.current > STARS_POLL_MAX_ATTEMPTS) {
       stopStarsPolling();
-      setStarsStatus("failed");
+      if (mountedRef.current) setTopUpStep("stars-failed");
       return;
     }
     try {
@@ -248,109 +261,143 @@ export function Wallet({ onTopUp, onSelectMethod, onStarsComplete }: WalletProps
       if (status === "pending" || status === "processing") return;
       stopStarsPolling();
       if (status === "confirmed" || status === "approved" || status === "completed") {
-        setStarsStatus("idle");
-        void loadWallet(false);
-        void loadTopUpsAndNotifications();
+        haptic("success");
+        setSheet(null);
+        refreshAll();
         onStarsComplete?.({
           amountUsd: data.amountUsd ?? starsQuote?.quotedAmountUsd ?? null,
           isFirstChargeBonus: Boolean(data.isFirstChargeBonus),
           bonusAmountUsd: data.bonusAmountUsd,
         });
       } else {
-        setStarsStatus("failed");
+        setTopUpStep("stars-failed");
       }
     } catch {
       if (!mountedRef.current) return;
       stopStarsPolling();
-      setStarsStatus("failed");
+      setTopUpStep("stars-failed");
     }
   }
 
-  async function handleStarsTopUp() {
-    const amountStars = Math.floor(Number(starsAmount));
-    if (!Number.isFinite(amountStars) || amountStars < 1 || amountStars > 100_000) {
-      setStarsStatus("failed");
+  async function createStarsQuote() {
+    const validated = validateStarsAmount(starsAmount);
+    if (!validated.ok) {
+      setStarsError(strings.wallet.invalidStars);
       return;
     }
-    stopStarsPolling();
-    starsPollAttempts.current = 0;
-    setStarsStatus("creating");
+    setStarsError(null);
+    setStarsCreating(true);
     try {
       const res = await apiFetch("/api/wallet/topup", {
         method: "POST",
-        body: { method: "stars", amountStars },
+        body: { method: "stars", amountStars: validated.amountStars },
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = normalizeStarsQuote(await res.json().catch(() => null));
       if (!data.invoiceUrl) throw new Error("missing invoiceUrl");
       if (!mountedRef.current) return;
       setStarsQuote(data);
-
-      const opened = openTelegramInvoice(data.invoiceUrl, (status) => {
-        if (!mountedRef.current) return;
-        if (status === "paid") {
-          setStarsStatus("confirming");
-          stopStarsPolling();
-          starsPollHandle.current = setInterval(() => checkStarsStatus(data.id), STARS_POLL_INTERVAL_MS);
-        } else if (status === "cancelled") {
-          setStarsStatus("idle");
-        } else {
-          // 'failed' -- Telegram couldn't process the payment. 'pending' shouldn't reach this
-          // callback per Telegram's docs (it only fires once the sheet is dismissed with a
-          // terminal status), but treat it the same as failed defensively rather than silently
-          // leaving the UI stuck on "creating".
-          setStarsStatus("failed");
-        }
-      });
-
-      if (!opened) {
-        // Outside Telegram's WebView (e.g. local dev in a plain browser) -- fall back to a plain
-        // external link with no confirmation tracking, matching this file's header comment.
-        window.open(data.invoiceUrl, "_blank", "noopener,noreferrer");
-        setStarsStatus("idle");
-      }
+      setTopUpStep("stars-quote");
     } catch {
-      if (!mountedRef.current) return;
-      setStarsStatus("failed");
+      if (mountedRef.current) setStarsError(strings.wallet.starsFailed);
+    } finally {
+      if (mountedRef.current) setStarsCreating(false);
     }
   }
 
-  async function handleWithdrawal() {
-    const amountUsd = Number(withdrawAmount);
-    if (
-      !Number.isFinite(amountUsd) ||
-      amountUsd <= 0 ||
-      amountUsd > balanceUsd ||
-      !withdrawDestination.trim()
-    ) {
-      setWithdrawState("error");
+  function payStarsQuote() {
+    if (!starsQuote) return;
+    const quote = starsQuote;
+    const opened = openTelegramInvoice(quote.invoiceUrl, (status) => {
+      if (!mountedRef.current) return;
+      if (status === "paid") {
+        setTopUpStep("stars-confirming");
+        stopStarsPolling();
+        starsPollAttempts.current = 0;
+        starsPollHandle.current = setInterval(
+          () => checkStarsStatus(quote.id),
+          STARS_POLL_INTERVAL_MS,
+        );
+      } else if (status === "cancelled") {
+        setTopUpStep("stars-amount");
+      } else {
+        setTopUpStep("stars-failed");
+      }
+    });
+    if (!opened) {
+      // Outside Telegram's WebView (e.g. local dev) — plain external link,
+      // no confirmation tracking.
+      window.open(quote.invoiceUrl, "_blank", "noopener,noreferrer");
+      setSheet(null);
+    }
+  }
+
+  // ---- Withdraw flow: form -> confirm -> done ----
+  function reviewWithdrawal() {
+    const validated = validateWithdrawal({
+      amountRaw: withdrawAmount,
+      balanceUsd,
+      destination: withdrawDestination,
+    });
+    if (!validated.ok) {
+      setWithdrawError(
+        validated.error === "amount"
+          ? strings.wallet.amountRequired
+          : validated.error === "balance"
+            ? strings.wallet.amountExceedsBalance
+            : strings.wallet.destinationRequired,
+      );
       return;
     }
-    setWithdrawState("submitting");
+    setWithdrawError(null);
+    haptic("tap");
+    setWithdrawStep("confirm");
+  }
+
+  async function submitWithdrawal() {
+    const validated = validateWithdrawal({
+      amountRaw: withdrawAmount,
+      balanceUsd,
+      destination: withdrawDestination,
+    });
+    if (!validated.ok) {
+      setWithdrawStep("form");
+      return;
+    }
+    setWithdrawSubmitting(true);
+    setWithdrawError(null);
     try {
       const res = await apiFetch("/api/wallet/withdrawals", {
         method: "POST",
-        body: { amountUsd, method: withdrawMethod, destination: withdrawDestination.trim() },
+        body: {
+          amountUsd: validated.amountUsd,
+          method: withdrawMethod,
+          destination: withdrawDestination.trim(),
+        },
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setWithdrawState("submitted");
+      haptic("success");
+      setWithdrawStep("done");
       setWithdrawAmount("");
       setWithdrawDestination("");
-      void loadWallet(false);
-      void loadWithdrawals();
+      refreshAll();
     } catch {
-      setWithdrawState("error");
+      setWithdrawError(strings.wallet.withdrawalFailed);
+      setWithdrawStep("form");
+    } finally {
+      if (mountedRef.current) setWithdrawSubmitting(false);
     }
   }
 
-  function withdrawalStatusLabel(status: string): string {
-    switch (status) {
+  function statusLabel(status: string): string {
+    switch (status.trim().toLowerCase()) {
       case "approved":
         return strings.wallet.statusApproved;
       case "rejected":
         return strings.wallet.statusRejected;
       case "paid":
       case "completed":
+      case "confirmed":
         return strings.wallet.statusPaid;
       case "cancelled":
         return strings.wallet.statusCancelled;
@@ -359,346 +406,274 @@ export function Wallet({ onTopUp, onSelectMethod, onStarsComplete }: WalletProps
     }
   }
 
-  const methods: Array<{ id: MethodId; title: string; description: string; external?: boolean }> = [
-    { id: "manual", title: strings.wallet.manualTopUp, description: strings.wallet.manualTopUpDesc },
-    { id: "stars", title: "Telegram Stars", description: strings.wallet.starsDesc, external: true },
-  ];
+  function methodLabel(method?: string): string {
+    switch (method) {
+      case "bank_transfer":
+        return strings.wallet.methodBank;
+      case "crypto":
+        return strings.wallet.methodCrypto;
+      case "stars":
+        return "Telegram Stars";
+      case "other":
+        return strings.wallet.methodOther;
+      default:
+        return strings.wallet.manualTopUp;
+    }
+  }
+
+  const requests = toWalletRequests(topUps, withdrawals);
+  const pending = pendingRequests(requests);
+  const settled = settledRequests(requests).slice(0, 10);
+  const unreadCount = notifications.filter((n) => !n.read && !readNotificationIds.has(n.id)).length;
+  const withdrawDisabled = loading || error || balanceUsd <= 0;
+  const chevron = dir === "rtl" ? { transform: "scaleX(-1)" } : undefined;
+
+  function openTopUp() {
+    haptic("tap");
+    setTopUpStep("choose");
+    setStarsError(null);
+    setSheet("topup");
+  }
+  function openWithdraw() {
+    haptic("tap");
+    setWithdrawStep("form");
+    setWithdrawError(null);
+    setSheet("withdraw");
+  }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      {/* Balance hero + quick actions */}
       <div
         style={{
           background: "var(--gradient-hero)",
           border: "1px solid var(--hairline)",
           borderRadius: "var(--radius-card)",
-          padding: "24px 16px",
+          padding: "22px 18px 18px",
           boxShadow: "var(--shadow-card)",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: 4,
         }}
       >
-        <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: 0 }}>{strings.wallet.balance}</p>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <p style={{ fontSize: 12, color: "var(--text-2)", margin: 0, fontWeight: 600 }}>
+            {strings.wallet.balance}
+          </p>
+          <button
+            onClick={() => {
+              haptic("tap");
+              refreshAll();
+            }}
+            aria-label={strings.wallet.refreshWord}
+            style={iconBtnStyle}
+          >
+            <IconRefresh size={18} />
+          </button>
+        </div>
         {loading ? (
-          <div className="skeleton" style={{ width: 160, height: 36, margin: "8px 0" }} role="status" aria-label={strings.wallet.loading} />
+          <div
+            className="skeleton"
+            style={{ width: 170, height: 40, margin: "10px 0" }}
+            role="status"
+            aria-label={strings.wallet.loading}
+          />
         ) : error ? (
-          <ErrorState message={strings.wallet.loadError} onRetry={() => void loadWallet(true)} />
+          <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "12px 0" }}>
+            <IconAlertTriangle size={20} color="var(--coral-text)" />
+            <p style={{ fontSize: 13, color: "var(--text-1)", margin: 0, flex: 1 }}>
+              {strings.wallet.loadError}
+            </p>
+            <button className="btn-ghost" onClick={() => void loadWallet(true)}>
+              {strings.common.retry}
+            </button>
+          </div>
         ) : (
           <>
-            <p style={{ fontFamily: "var(--font-heading)", fontSize: 36, fontWeight: 800, margin: 0, color: "var(--text-1)" }}>
+            <p
+              style={{
+                fontFamily: "var(--font-heading)",
+                fontSize: 40,
+                fontWeight: 800,
+                margin: "2px 0 0",
+                color: "var(--text-1)",
+                lineHeight: 1.1,
+              }}
+            >
               <Num>${balanceUsd.toFixed(2)}</Num>
             </p>
-            <p style={{ fontSize: 13, color: "var(--text-muted)", margin: 0 }}>
-              ≈ <Num>{balanceToman.toLocaleString()}</Num> {strings.wallet.toman}
+            <p style={{ fontSize: 13, color: "var(--text-2)", margin: "4px 0 0" }}>
+              ≈ <Num>{usdToToman(balanceUsd, usdToTomanRate).toLocaleString()}</Num>{" "}
+              {strings.wallet.toman}
             </p>
           </>
         )}
-        <button className="btn-gold" onClick={() => { haptic("tap"); onTopUp?.(); }} style={{ marginTop: 12, padding: "0 28px", fontSize: 15 }}>
-          {strings.wallet.topUp}
-        </button>
-      </div>
-
-      <section>
-        <SectionLabel>{strings.wallet.topUpMethod}</SectionLabel>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
-          {methods.map((method) => {
-            const isStars = method.id === "stars";
-            const starsBusy = isStars && (starsStatus === "creating" || starsStatus === "confirming");
-            return (
-              <div
-                key={method.id}
-                style={{
-                  border: "1px solid var(--border)",
-                  borderRadius: "var(--radius-sm)",
-                  overflow: "hidden",
-                }}
-              >
-                <button
-                  onClick={() => {
-                    if (isStars) {
-                      if (!starsBusy) handleStarsTopUp();
-                      return;
-                    }
-                    onSelectMethod?.(method.id as TopUpMethodId);
-                  }}
-                  disabled={starsBusy}
-                  style={{
-                    width: "100%",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    background: "var(--surface-2)",
-                    border: "none",
-                    padding: "12px 14px",
-                    textAlign: "start",
-                    opacity: starsBusy ? 0.6 : 1,
-                  }}
-                >
-                  <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                    <span style={{ fontSize: 14, fontWeight: 500 }}>{method.title}</span>
-                    <span style={{ fontSize: 12, color: "var(--text-muted)" }}>{method.description}</span>
-                  </span>
-                  {method.external ? (
-                    <IconExternalLink size={18} stroke={1.75} color="var(--text-muted)" />
-                  ) : (
-                    <IconChevronRight size={18} stroke={1.75} color="var(--text-muted)" />
-                  )}
-                </button>
-                {isStars && (
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 8,
-                      padding: "10px 14px",
-                      borderTop: "1px solid var(--border)",
-                      fontSize: 12,
-                      color: "var(--text-muted)",
-                    }}
-                  >
-                    <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      {strings.wallet.starsAmountLabel}
-                      <input
-                        type="number"
-                        min="1"
-                        max="100000"
-                        step="1"
-                        value={starsAmount}
-                        onChange={(e) => setStarsAmount(e.target.value)}
-                        style={{
-                          width: 90,
-                          background: "var(--surface-1)",
-                          border: "1px solid var(--border)",
-                          borderRadius: "var(--radius-sm)",
-                          padding: "6px 8px",
-                          fontSize: 13,
-                          color: "var(--text-primary)",
-                        }}
-                      />
-                    </label>
-                  </div>
-                )}
-                {isStars && starsQuote?.quotedAmountUsd != null && (
-                  <div style={{ padding: "8px 14px", borderTop: "1px solid var(--border)", fontSize: 12, color: "var(--text-muted)" }}>
-                    {strings.wallet.starsQuote}: <Num>${starsQuote.quotedAmountUsd.toFixed(2)}</Num>
-                    {starsQuote.quotedRate != null && <> · <Num>{starsQuote.quotedRate}</Num></>}
-                  </div>
-                )}
-                {isStars && starsStatus !== "idle" && (
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 8,
-                      padding: "10px 14px",
-                      borderTop: "1px solid var(--border)",
-                      fontSize: 12,
-                      color: starsStatus === "failed" ? "var(--text-primary)" : "var(--text-muted)",
-                    }}
-                  >
-                    {starsStatus === "failed" ? (
-                      <>
-                        <IconAlertTriangle size={16} stroke={1.75} color="var(--text-primary)" />
-                        <span style={{ flex: 1 }}>{strings.wallet.starsFailed}</span>
-                        <button
-                          onClick={handleStarsTopUp}
-                          style={{
-                            background: "none",
-                            border: "1px solid var(--border)",
-                            borderRadius: "var(--radius-sm)",
-                            padding: "4px 10px",
-                            fontSize: 12,
-                            color: "var(--text-primary)",
-                          }}
-                        >
-                          {strings.wallet.starsRetry}
-                        </button>
-                      </>
-                    ) : (
-                      <span>
-                        {starsStatus === "creating" ? strings.wallet.starsPreparing : strings.wallet.starsConfirming}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      <section>
-        <SectionLabel>{strings.wallet.withdrawTitle}</SectionLabel>
-        <div
-          style={{
-            marginTop: 8,
-            border: "1px solid var(--border)",
-            borderRadius: "var(--radius-sm)",
-            padding: 14,
-            display: "flex",
-            flexDirection: "column",
-            gap: 10,
-            background: "var(--surface-2)",
-          }}
-        >
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "var(--text-muted)" }}>
-            {strings.wallet.withdrawalAmount}
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              value={withdrawAmount}
-              onChange={(e) => setWithdrawAmount(e.target.value)}
-              style={walletInputStyle}
-            />
-          </label>
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "var(--text-muted)" }}>
-            {strings.wallet.payoutMethod}
-            <select
-              value={withdrawMethod}
-              onChange={(e) => setWithdrawMethod(e.target.value as typeof withdrawMethod)}
-              style={walletInputStyle}
-            >
-              <option value="bank_transfer">{strings.wallet.methodBank}</option>
-              <option value="crypto">{strings.wallet.methodCrypto}</option>
-              <option value="other">{strings.wallet.methodOther}</option>
-            </select>
-          </label>
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "var(--text-muted)" }}>
-            {strings.wallet.destination}
-            <input
-              type="text"
-              value={withdrawDestination}
-              onChange={(e) => setWithdrawDestination(e.target.value)}
-              placeholder={strings.wallet.destinationHint}
-              maxLength={300}
-              style={walletInputStyle}
-            />
-          </label>
-          {withdrawState === "submitted" && (
-            <p style={{ fontSize: 13, color: "var(--text-success)", margin: 0 }}>{strings.wallet.withdrawalSubmitted}</p>
-          )}
-          {withdrawState === "error" && (
-            <p style={{ fontSize: 13, color: "var(--text-primary)", margin: 0 }}>
-              {Number(withdrawAmount) > balanceUsd || !withdrawDestination.trim()
-                ? strings.wallet.invalidWithdrawal
-                : strings.wallet.withdrawalFailed}
-            </p>
-          )}
+        <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
           <button
-            onClick={handleWithdrawal}
-            disabled={withdrawState === "submitting" || loading || error}
+            className="btn-gold"
+            onClick={openTopUp}
+            style={{ flex: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 15 }}
+          >
+            <IconPlus size={18} /> {strings.wallet.topUp}
+          </button>
+          <button
+            className="btn-ghost"
+            onClick={openWithdraw}
+            disabled={withdrawDisabled}
+            aria-describedby={balanceUsd <= 0 && !loading && !error ? "withdraw-zero-reason" : undefined}
             style={{
-              background: "var(--accent)",
-              color: "#3d2c05",
-              border: "none",
-              borderRadius: "var(--radius-sm)",
-              padding: "10px 16px",
-              fontSize: 14,
-              fontWeight: 500,
-              opacity: withdrawState === "submitting" ? 0.6 : 1,
+              flex: 1,
+              minHeight: 48,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+              fontSize: 15,
+              opacity: withdrawDisabled ? 0.55 : 1,
             }}
           >
-            {strings.wallet.requestWithdrawal}
+            <IconArrowUpRight size={18} /> {strings.wallet.withdrawTitle}
           </button>
-          <div>
-            <p style={{ fontSize: 12, color: "var(--text-muted)", margin: "4px 0" }}>{strings.wallet.withdrawalsTitle}</p>
-            {withdrawals.length === 0 ? (
-              <p style={{ fontSize: 13, color: "var(--text-muted)", margin: 0 }}>{strings.wallet.noWithdrawals}</p>
-            ) : (
-              withdrawals.map((w) => (
-                <div
-                  key={w.id}
-                  style={{ display: "flex", justifyContent: "space-between", fontSize: 13, padding: "6px 0" }}
-                >
-                  <span>
-                    <Num>${w.amountUsd.toFixed(2)}</Num>
-                  </span>
-                  <span style={{ color: "var(--text-muted)" }}>{withdrawalStatusLabel(w.status)}</span>
-                </div>
-              ))
-            )}
-          </div>
         </div>
-      </section>
+        {balanceUsd <= 0 && !loading && !error && (
+          <p id="withdraw-zero-reason" style={{ fontSize: 12, color: "var(--text-2)", margin: "10px 0 0", textAlign: "center" }}>
+            {strings.wallet.withdrawZeroReason}
+          </p>
+        )}
+      </div>
 
-      {topUps.length > 0 && (
-        <section>
-          <SectionLabel>{strings.wallet.topUpsTitle}</SectionLabel>
-          <div style={{ marginTop: 8, border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", padding: "6px 14px" }}>
-            {topUps.slice(0, 10).map((t) => (
-              <div key={t.id || `${t.method}-${t.createdAt}`} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, padding: "6px 0" }}>
-                <span>{t.method ?? "manual"}{t.amountUsd != null && <> · <Num>${t.amountUsd.toFixed(2)}</Num></>}</span>
-                <span style={{ color: "var(--text-muted)" }}>{withdrawalStatusLabel(t.status === "confirmed" ? "approved" : t.status)}</span>
-              </div>
+      {/* Pending first */}
+      {pending.length > 0 && (
+        <section aria-label={strings.wallet.pendingTitle}>
+          <SectionHeader>{strings.wallet.pendingTitle}</SectionHeader>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+            {pending.map((r) => (
+              <RequestRow key={`${r.kind}-${r.id}`} request={r} strings={strings} statusLabel={statusLabel} methodLabel={methodLabel} />
             ))}
           </div>
         </section>
       )}
 
+      {/* Notifications entry */}
       {notifications.length > 0 && (
         <section>
-          <SectionLabel>
-            {strings.wallet.notificationsTitle}
-            {notifications.some((n) => !n.read && !readNotificationIds.has(n.id)) &&
-              ` · ${notifications.filter((n) => !n.read && !readNotificationIds.has(n.id)).length} ${strings.wallet.unreadWord}`}
-          </SectionLabel>
-          <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
-            {notifications.slice(0, 10).map((n) => {
-              const unread = !n.read && !readNotificationIds.has(n.id);
-              return (
-                <button
-                  key={n.id}
-                  onClick={() => {
-                    haptic("tap");
-                    setReadNotificationIds((prev) => {
-                      const next = new Set(prev).add(n.id);
-                      try {
-                        localStorage.setItem("read-notifications", JSON.stringify([...next].slice(-100)));
-                      } catch {
-                        // Non-fatal.
-                      }
-                      return next;
-                    });
-                  }}
-                  aria-label={`${n.title}${unread ? ` (${strings.wallet.unreadWord})` : ""}`}
+          <button
+            onClick={() => {
+              haptic("tap");
+              setNotificationsOpen((v) => !v);
+            }}
+            aria-expanded={notificationsOpen}
+            style={{
+              width: "100%",
+              minHeight: 52,
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              background: "var(--card)",
+              border: "1px solid var(--hairline)",
+              borderRadius: "var(--radius-card)",
+              padding: "10px 14px",
+              color: "var(--text-1)",
+              cursor: "pointer",
+              textAlign: "start",
+            }}
+          >
+            <span style={{ position: "relative", color: "var(--gold-text)", display: "flex" }}>
+              <IconBell size={20} />
+              {unreadCount > 0 && (
+                <span
                   style={{
+                    position: "absolute",
+                    top: -4,
+                    insetInlineEnd: -6,
+                    minWidth: 16,
+                    height: 16,
+                    padding: "0 4px",
+                    borderRadius: 100,
+                    background: "var(--coral)",
+                    color: "#2b0d04",
+                    fontSize: 10,
+                    fontWeight: 800,
                     display: "flex",
-                    gap: 10,
-                    textAlign: "start",
-                    border: "1px solid var(--hairline)",
-                    borderRadius: "var(--radius-card)",
-                    padding: "12px 14px",
-                    fontSize: 13,
-                    background: unread ? "var(--gradient-hero)" : "var(--card)",
-                    color: "var(--text-1)",
-                    cursor: "pointer",
-                    minHeight: 48,
+                    alignItems: "center",
+                    justifyContent: "center",
                   }}
                 >
-                  <span style={{ position: "relative", color: "var(--gold)", flexShrink: 0, marginTop: 1 }}>
-                    <IconBell size={18} />
-                    {unread && (
-                      <span style={{ position: "absolute", top: -2, insetInlineEnd: -2, width: 8, height: 8, borderRadius: "50%", background: "var(--coral)" }} />
-                    )}
-                  </span>
-                  <span>
-                    <span style={{ fontWeight: unread ? 700 : 500, display: "block" }}>{n.title}</span>
-                    {n.body && <span style={{ color: "var(--text-2)", marginTop: 2, display: "block" }}>{n.body}</span>}
-                    {unread && <span style={{ color: "var(--gold)", fontSize: 11, fontWeight: 600 }}>{strings.wallet.markRead}</span>}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                  <Num>{unreadCount}</Num>
+                </span>
+              )}
+            </span>
+            <span style={{ flex: 1, fontSize: 14, fontWeight: 600 }}>
+              {strings.wallet.notificationsTitle}
+            </span>
+            <IconChevronDown
+              size={18}
+              color="var(--text-2)"
+              style={{ transform: notificationsOpen ? "rotate(180deg)" : undefined, transition: "transform 0.15s ease" }}
+            />
+          </button>
+          {notificationsOpen && (
+            <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
+              {notifications.slice(0, 10).map((n) => {
+                const unread = !n.read && !readNotificationIds.has(n.id);
+                return (
+                  <button
+                    key={n.id}
+                    onClick={() => {
+                      haptic("tap");
+                      setReadNotificationIds((prev) => {
+                        const next = new Set(prev).add(n.id);
+                        try {
+                          localStorage.setItem("read-notifications", JSON.stringify([...next].slice(-100)));
+                        } catch {
+                          // Non-fatal.
+                        }
+                        return next;
+                      });
+                    }}
+                    aria-label={`${n.title}${unread ? ` (${strings.wallet.unreadWord})` : ""}`}
+                    style={{
+                      display: "flex",
+                      gap: 10,
+                      textAlign: "start",
+                      border: "1px solid var(--hairline)",
+                      borderRadius: "var(--radius-card)",
+                      padding: "12px 14px",
+                      fontSize: 13,
+                      background: unread ? "var(--gradient-hero)" : "var(--card)",
+                      color: "var(--text-1)",
+                      cursor: "pointer",
+                      minHeight: 48,
+                    }}
+                  >
+                    <span style={{ color: "var(--gold-text)", flexShrink: 0, marginTop: 1 }}>
+                      <IconBell size={18} />
+                    </span>
+                    <span>
+                      <span style={{ fontWeight: unread ? 700 : 500, display: "block" }}>{n.title}</span>
+                      {n.body && (
+                        <span style={{ color: "var(--text-2)", marginTop: 2, display: "block" }}>{n.body}</span>
+                      )}
+                      {unread && (
+                        <span style={{ color: "var(--gold-text)", fontSize: 11, fontWeight: 600 }}>
+                          {strings.wallet.markRead}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 
+      {/* Activity timeline */}
       <section>
-        <SectionLabel>{strings.wallet.activityTitle}</SectionLabel>
+        <SectionHeader>{strings.wallet.activityTitle}</SectionHeader>
         {loading ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 10 }} role="status" aria-label={strings.wallet.loading}>
+          <div
+            style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 10 }}
+            role="status"
+            aria-label={strings.wallet.loading}
+          >
             {[0, 1, 2].map((i) => (
               <div key={i} className="skeleton" style={{ height: 52 }} />
             ))}
@@ -709,19 +684,41 @@ export function Wallet({ onTopUp, onSelectMethod, onStarsComplete }: WalletProps
           </div>
         ) : transactions.length === 0 ? (
           <div style={{ marginTop: 10 }}>
-            <EmptyState icon={<IconWallet size={30} stroke={1.5} />} headline={strings.wallet.noTransactions} />
+            <EmptyState
+              icon={<IconWallet size={30} stroke={1.5} />}
+              headline={strings.wallet.noTransactions}
+              body={strings.wallet.activityEmptyBody}
+              actionLabel={strings.wallet.topUp}
+              onAction={openTopUp}
+            />
           </div>
         ) : (
           <ol style={{ listStyle: "none", margin: "12px 0 0", padding: 0, position: "relative" }}>
-            <span aria-hidden="true" style={{ position: "absolute", insetInlineStart: 19, top: 8, bottom: 8, width: 2, background: "var(--hairline)", borderRadius: 2 }} />
+            <span
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                insetInlineStart: 19,
+                top: 8,
+                bottom: 8,
+                width: 2,
+                background: "var(--hairline)",
+                borderRadius: 2,
+              }}
+            />
             {[...transactions]
               .sort((a, b) => b.createdAt - a.createdAt)
               .map((tx) => {
                 const credit = tx.amountUsd >= 0;
                 const titleText = tx.itemTitle || txLabel(tx.type, strings.wallet.txType);
-                const Icon = tx.type === "ticket_purchase" ? IconTicket : credit ? IconArrowDownLeft : IconArrowUpRight;
+                const Icon =
+                  tx.type === "ticket_purchase" ? IconTicket : credit ? IconArrowDownLeft : IconArrowUpRight;
                 return (
-                  <li key={tx.id} className="screen-enter" style={{ display: "flex", gap: 12, alignItems: "center", padding: "9px 0", position: "relative" }}>
+                  <li
+                    key={tx.id}
+                    className="screen-enter"
+                    style={{ display: "flex", gap: 12, alignItems: "center", padding: "9px 0", position: "relative" }}
+                  >
                     <span
                       style={{
                         width: 40,
@@ -733,26 +730,36 @@ export function Wallet({ onTopUp, onSelectMethod, onStarsComplete }: WalletProps
                         justifyContent: "center",
                         background: credit ? "rgba(47,191,143,0.14)" : "var(--card)",
                         border: "1px solid var(--hairline)",
-                        color: credit ? "var(--teal)" : "var(--gold)",
+                        color: credit ? "var(--teal-text)" : "var(--gold-text)",
                         zIndex: 1,
                       }}
                     >
                       <Icon size={18} />
                     </span>
                     <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-                      <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-1)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      <span
+                        style={{
+                          fontSize: 14,
+                          fontWeight: 600,
+                          color: "var(--text-1)",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
                         {titleText}
                       </span>
                       <span style={{ fontSize: 12, color: "var(--text-2)" }}>
                         {tx.quantity !== undefined && (
                           <>
-                            <Num>{tx.quantity}</Num> {tx.quantity > 1 ? strings.wallet.ticketsWord : strings.wallet.ticketWord} ·{" "}
+                            <Num>{tx.quantity}</Num>{" "}
+                            {tx.quantity > 1 ? strings.wallet.ticketsWord : strings.wallet.ticketWord} ·{" "}
                           </>
                         )}
                         <Num>{formatDate(tx.createdAt)}</Num>
                       </span>
                     </span>
-                    <span style={{ fontSize: 14, fontWeight: 700, color: credit ? "var(--teal)" : "var(--text-1)" }}>
+                    <span style={{ fontSize: 14, fontWeight: 700, color: credit ? "var(--teal-text)" : "var(--text-1)" }}>
                       <Num>
                         {credit ? "+" : "−"}${Math.abs(tx.amountUsd).toFixed(2)}
                       </Num>
@@ -763,21 +770,605 @@ export function Wallet({ onTopUp, onSelectMethod, onStarsComplete }: WalletProps
           </ol>
         )}
       </section>
+
+      {/* Settled request history */}
+      {settled.length > 0 && (
+        <section aria-label={strings.wallet.requestsTitle}>
+          <SectionHeader>{strings.wallet.requestsTitle}</SectionHeader>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+            {settled.map((r) => (
+              <RequestRow key={`${r.kind}-${r.id}`} request={r} strings={strings} statusLabel={statusLabel} methodLabel={methodLabel} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Top-up sheet */}
+      {sheet === "topup" && (
+        <BottomSheet
+          title={strings.wallet.topUp}
+          closeLabel={strings.wallet.closeWord}
+          onClose={() => setSheet(null)}
+        >
+          {topUpStep === "choose" && (
+            <>
+              <p style={{ fontSize: 14, color: "var(--text-2)", margin: 0 }}>
+                {strings.wallet.chooseTopUpMethod}
+              </p>
+              <MethodCard
+                icon={<IconReceipt size={22} />}
+                title={strings.wallet.manualTopUp}
+                description={strings.wallet.manualTopUpDesc}
+                chevronStyle={chevron}
+                onClick={() => {
+                  haptic("tap");
+                  setTopUpStep("manual");
+                }}
+              />
+              <MethodCard
+                icon={<IconStar size={22} />}
+                title="Telegram Stars"
+                description={strings.wallet.starsDesc}
+                external
+                chevronStyle={chevron}
+                onClick={() => {
+                  haptic("tap");
+                  setStarsError(null);
+                  setTopUpStep("stars-amount");
+                }}
+              />
+            </>
+          )}
+
+          {topUpStep === "manual" && (
+            <>
+              <BackButton label={strings.wallet.backWord} dir={dir} onClick={() => setTopUpStep("choose")} />
+              <ManualTopUpForm
+                onSubmitted={refreshAll}
+                onDone={() => setSheet(null)}
+                doneLabel={strings.wallet.doneWord}
+              />
+            </>
+          )}
+
+          {topUpStep === "stars-amount" && (
+            <>
+              <BackButton label={strings.wallet.backWord} dir={dir} onClick={() => setTopUpStep("choose")} />
+              <div style={fieldWrap}>
+                <label htmlFor="stars-amount" style={fieldLabel}>
+                  {strings.wallet.starsAmountLabel}
+                </label>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {STARS_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      className="chip"
+                      data-active={starsAmount === String(preset)}
+                      style={{ minHeight: 44 }}
+                      onClick={() => {
+                        haptic("select");
+                        setStarsAmount(String(preset));
+                      }}
+                    >
+                      <Num>{preset}</Num> ★
+                    </button>
+                  ))}
+                </div>
+                <input
+                  id="stars-amount"
+                  type="number"
+                  min="1"
+                  max="100000"
+                  step="1"
+                  inputMode="numeric"
+                  value={starsAmount}
+                  onChange={(e) => setStarsAmount(e.target.value)}
+                  style={inputStyle}
+                />
+                <span style={{ fontSize: 12, color: "var(--text-2)" }}>{strings.wallet.starsAmountHint}</span>
+              </div>
+              {starsError && <InlineError message={starsError} />}
+              <button
+                className="btn-gold"
+                onClick={createStarsQuote}
+                disabled={starsCreating}
+                style={{ width: "100%", fontSize: 15 }}
+              >
+                {starsCreating ? strings.wallet.starsPreparing : strings.wallet.continueWord}
+              </button>
+            </>
+          )}
+
+          {topUpStep === "stars-quote" && starsQuote && (
+            <>
+              <div
+                style={{
+                  background: "var(--surface-1)",
+                  border: "1px solid var(--hairline)",
+                  borderRadius: "var(--radius-card)",
+                  padding: 18,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: 4,
+                  textAlign: "center",
+                }}
+              >
+                <IconStar size={28} color="var(--gold-text)" />
+                <p style={{ fontFamily: "var(--font-heading)", fontSize: 26, fontWeight: 800, margin: 0, color: "var(--text-1)" }}>
+                  <Num>{validateStarsAmount(starsAmount).ok ? (validateStarsAmount(starsAmount) as { amountStars: number }).amountStars : starsAmount}</Num> ★
+                </p>
+                {starsQuote.quotedAmountUsd != null && (
+                  <p style={{ fontSize: 14, color: "var(--text-2)", margin: 0 }}>
+                    {strings.wallet.starsQuote}:{" "}
+                    <Num>${starsQuote.quotedAmountUsd.toFixed(2)}</Num>
+                    {starsQuote.quotedRate != null && (
+                      <>
+                        {" "}· <Num>{starsQuote.quotedRate}</Num>
+                      </>
+                    )}
+                  </p>
+                )}
+              </div>
+              <button className="btn-gold" onClick={payStarsQuote} style={{ width: "100%", fontSize: 15 }}>
+                {strings.wallet.starsPay}
+              </button>
+              <button
+                className="btn-ghost"
+                onClick={() => setTopUpStep("stars-amount")}
+                style={{ width: "100%" }}
+              >
+                {strings.wallet.editWord}
+              </button>
+            </>
+          )}
+
+          {topUpStep === "stars-confirming" && (
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, padding: "18px 0", textAlign: "center" }}>
+              <div className="skeleton" style={{ width: 56, height: 56, borderRadius: "50%" }} role="status" aria-label={strings.wallet.starsConfirming} />
+              <p style={{ fontSize: 14, color: "var(--text-1)", margin: 0 }}>{strings.wallet.starsConfirming}</p>
+            </div>
+          )}
+
+          {topUpStep === "stars-failed" && (
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, padding: "12px 0", textAlign: "center" }}>
+              <IconAlertTriangle size={32} color="var(--coral-text)" />
+              <p style={{ fontSize: 14, color: "var(--text-1)", margin: 0 }}>{strings.wallet.starsFailed}</p>
+              <button className="btn-gold" onClick={() => setTopUpStep("stars-amount")} style={{ padding: "0 28px" }}>
+                {strings.wallet.starsRetry}
+              </button>
+            </div>
+          )}
+        </BottomSheet>
+      )}
+
+      {/* Withdraw sheet */}
+      {sheet === "withdraw" && (
+        <BottomSheet
+          title={strings.wallet.withdrawTitle}
+          closeLabel={strings.wallet.closeWord}
+          onClose={() => setSheet(null)}
+        >
+          {withdrawStep === "form" && (
+            <>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  background: "var(--surface-1)",
+                  border: "1px solid var(--hairline)",
+                  borderRadius: "var(--radius-sm)",
+                  padding: "12px 14px",
+                  fontSize: 13,
+                  color: "var(--text-2)",
+                }}
+              >
+                <span>{strings.wallet.availableWord}</span>
+                <span style={{ fontWeight: 700, color: "var(--text-1)" }}>
+                  <Num>${balanceUsd.toFixed(2)}</Num> ·{" "}
+                  <Num>{usdToToman(balanceUsd, usdToTomanRate).toLocaleString()}</Num> {strings.wallet.toman}
+                </span>
+              </div>
+              <div style={fieldWrap}>
+                <label htmlFor="withdraw-amount" style={fieldLabel}>
+                  {strings.wallet.withdrawalAmount}
+                </label>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input
+                    id="withdraw-amount"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={withdrawAmount}
+                    onChange={(e) => setWithdrawAmount(e.target.value)}
+                    style={{ ...inputStyle, flex: 1 }}
+                  />
+                  <button
+                    type="button"
+                    className="chip"
+                    style={{ minHeight: 48 }}
+                    onClick={() => {
+                      haptic("select");
+                      setWithdrawAmount(balanceUsd.toFixed(2));
+                    }}
+                  >
+                    {strings.wallet.maxWord}
+                  </button>
+                </div>
+                {Number(withdrawAmount) > 0 && Number.isFinite(Number(withdrawAmount)) && (
+                  <span style={{ fontSize: 12, color: "var(--text-2)" }}>
+                    ≈ <Num>{usdToToman(Number(withdrawAmount), usdToTomanRate).toLocaleString()}</Num>{" "}
+                    {strings.wallet.toman}
+                  </span>
+                )}
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <span style={fieldLabel}>{strings.wallet.payoutMethod}</span>
+                <div style={{ display: "flex", gap: 8 }} role="group" aria-label={strings.wallet.payoutMethod}>
+                  {(
+                    [
+                      ["bank_transfer", strings.wallet.methodBank],
+                      ["crypto", strings.wallet.methodCrypto],
+                      ["other", strings.wallet.methodOther],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={withdrawMethod === id}
+                      onClick={() => {
+                        haptic("select");
+                        setWithdrawMethod(id);
+                      }}
+                      style={{
+                        flex: 1,
+                        minHeight: 48,
+                        padding: "8px 4px",
+                        borderRadius: "var(--radius-sm)",
+                        border: `1px solid ${withdrawMethod === id ? "var(--gold)" : "var(--hairline)"}`,
+                        background: withdrawMethod === id ? "var(--bg-accent)" : "var(--surface-1)",
+                        color: withdrawMethod === id ? "var(--gold-text)" : "var(--text-2)",
+                        fontSize: 13,
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <label style={fieldWrap}>
+                <span style={fieldLabel}>{strings.wallet.destination}</span>
+                <input
+                  type="text"
+                  value={withdrawDestination}
+                  onChange={(e) => setWithdrawDestination(e.target.value)}
+                  placeholder={strings.wallet.destinationHint}
+                  maxLength={300}
+                  style={inputStyle}
+                />
+              </label>
+              {withdrawError && <InlineError message={withdrawError} />}
+              <button className="btn-gold" onClick={reviewWithdrawal} style={{ width: "100%", fontSize: 15 }}>
+                {strings.wallet.continueWord}
+              </button>
+            </>
+          )}
+
+          {withdrawStep === "confirm" && (
+            <>
+              <p style={{ fontSize: 14, fontWeight: 700, color: "var(--text-1)", margin: 0 }}>
+                {strings.wallet.withdrawConfirmTitle}
+              </p>
+              <dl
+                style={{
+                  margin: 0,
+                  background: "var(--surface-1)",
+                  border: "1px solid var(--hairline)",
+                  borderRadius: "var(--radius-card)",
+                  padding: "6px 16px",
+                  display: "flex",
+                  flexDirection: "column",
+                }}
+              >
+                <SummaryRow label={strings.wallet.withdrawalAmount}>
+                  <Num>${Number(withdrawAmount).toFixed(2)}</Num> ·{" "}
+                  <Num>{usdToToman(Number(withdrawAmount), usdToTomanRate).toLocaleString()}</Num>{" "}
+                  {strings.wallet.toman}
+                </SummaryRow>
+                <SummaryRow label={strings.wallet.payoutMethod}>
+                  {withdrawMethod === "bank_transfer"
+                    ? strings.wallet.methodBank
+                    : withdrawMethod === "crypto"
+                      ? strings.wallet.methodCrypto
+                      : strings.wallet.methodOther}
+                </SummaryRow>
+                <SummaryRow label={strings.wallet.destination} last>
+                  <span style={{ wordBreak: "break-all" }}>{withdrawDestination.trim()}</span>
+                </SummaryRow>
+              </dl>
+              <p style={{ fontSize: 12, color: "var(--text-2)", margin: 0, lineHeight: 1.5 }}>
+                {strings.wallet.withdrawReviewNote}
+              </p>
+              {withdrawError && <InlineError message={withdrawError} />}
+              <button
+                className="btn-gold"
+                onClick={submitWithdrawal}
+                disabled={withdrawSubmitting}
+                style={{ width: "100%", fontSize: 15 }}
+              >
+                {withdrawSubmitting ? strings.topup.submitting : strings.wallet.confirmWord}
+              </button>
+              <button
+                className="btn-ghost"
+                onClick={() => setWithdrawStep("form")}
+                disabled={withdrawSubmitting}
+                style={{ width: "100%" }}
+              >
+                {strings.wallet.editWord}
+              </button>
+            </>
+          )}
+
+          {withdrawStep === "done" && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                textAlign: "center",
+                gap: 10,
+                background: "var(--surface-1)",
+                border: "1px solid var(--hairline)",
+                borderRadius: "var(--radius-card)",
+                padding: 24,
+              }}
+            >
+              <IconCircleCheck size={36} stroke={1.5} color="var(--teal-text)" />
+              <span style={{ fontSize: 15, fontWeight: 700, color: "var(--text-1)" }}>
+                {strings.wallet.withdrawalSubmitted}
+              </span>
+              <button className="btn-gold" onClick={() => setSheet(null)} style={{ padding: "0 28px", marginTop: 6 }}>
+                {strings.wallet.doneWord}
+              </button>
+            </div>
+          )}
+        </BottomSheet>
+      )}
     </div>
   );
 }
 
-function SectionLabel({ children }: { children: React.ReactNode }) {
-  const style: CSSProperties = { fontSize: 13, color: "var(--text-secondary)", margin: 0 };
-  return <p style={style}>{children}</p>;
+function RequestRow({
+  request,
+  strings,
+  statusLabel,
+  methodLabel,
+}: {
+  request: WalletRequest;
+  strings: Strings;
+  statusLabel: (status: string) => string;
+  methodLabel: (method?: string) => string;
+}) {
+  const status = request.status.trim().toLowerCase();
+  const pill =
+    status === "rejected" || status === "cancelled"
+      ? { bg: "rgba(255,107,74,0.14)", color: "var(--coral-text)" }
+      : status === "paid" || status === "completed" || status === "confirmed" || status === "approved"
+        ? { bg: "rgba(47,191,143,0.14)", color: "var(--teal-text)" }
+        : { bg: "var(--bg-accent)", color: "var(--gold-text)" };
+  const Icon = request.kind === "topup" ? IconArrowDownLeft : IconArrowUpRight;
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        background: "var(--card)",
+        border: "1px solid var(--hairline)",
+        borderRadius: "var(--radius-card)",
+        padding: "12px 14px",
+        minHeight: 56,
+      }}
+    >
+      <span
+        style={{
+          width: 36,
+          height: 36,
+          borderRadius: "50%",
+          flexShrink: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "var(--surface-1)",
+          border: "1px solid var(--hairline)",
+          color: "var(--gold-text)",
+        }}
+      >
+        {status === "pending" || status === "processing" ? <IconClock size={17} /> : <Icon size={17} />}
+      </span>
+      <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+        <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-1)" }}>
+          {request.kind === "topup" ? strings.wallet.topUpRequestLabel : strings.wallet.txType.withdrawal}
+          {" · "}
+          {methodLabel(request.method)}
+        </span>
+        {request.createdAtMs != null && (
+          <span style={{ fontSize: 12, color: "var(--text-2)" }}>
+            <Num>{formatDate(request.createdAtMs)}</Num>
+          </span>
+        )}
+      </span>
+      <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
+        {request.amountUsd != null && (
+          <span style={{ fontSize: 14, fontWeight: 700, color: "var(--text-1)" }}>
+            <Num>
+              {request.kind === "topup" ? "+" : "−"}${request.amountUsd.toFixed(2)}
+            </Num>
+          </span>
+        )}
+        <span
+          style={{
+            fontSize: 11,
+            fontWeight: 700,
+            padding: "3px 9px",
+            borderRadius: 100,
+            background: pill.bg,
+            color: pill.color,
+          }}
+        >
+          {statusLabel(request.status)}
+        </span>
+      </span>
+    </div>
+  );
 }
 
+function MethodCard({
+  icon,
+  title,
+  description,
+  external,
+  chevronStyle,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  description: string;
+  external?: boolean;
+  chevronStyle?: CSSProperties;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      style={{
+        width: "100%",
+        minHeight: 68,
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        background: "var(--surface-1)",
+        border: "1px solid var(--hairline)",
+        borderRadius: "var(--radius-card)",
+        padding: "14px 16px",
+        textAlign: "start",
+        color: "var(--text-1)",
+        cursor: "pointer",
+      }}
+    >
+      <span
+        style={{
+          width: 44,
+          height: 44,
+          borderRadius: "50%",
+          flexShrink: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "var(--bg-accent)",
+          color: "var(--gold-text)",
+        }}
+      >
+        {icon}
+      </span>
+      <span style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2 }}>
+        <span style={{ fontSize: 15, fontWeight: 700 }}>{title}</span>
+        <span style={{ fontSize: 12, color: "var(--text-2)", lineHeight: 1.4 }}>{description}</span>
+      </span>
+      {external ? (
+        <IconExternalLink size={18} color="var(--text-2)" />
+      ) : (
+        <IconChevronRight size={18} color="var(--text-2)" style={chevronStyle} />
+      )}
+    </button>
+  );
+}
 
-const walletInputStyle: CSSProperties = {
+function BackButton({ label, dir, onClick }: { label: string; dir: string; onClick: () => void }) {
+  return (
+    <button
+      onClick={() => {
+        haptic("tap");
+        onClick();
+      }}
+      style={{
+        background: "none",
+        border: "none",
+        color: "var(--text-2)",
+        fontSize: 13,
+        fontWeight: 600,
+        cursor: "pointer",
+        padding: 0,
+        textAlign: "start",
+        width: "fit-content",
+        minHeight: 44,
+      }}
+    >
+      {dir === "rtl" ? "→" : "←"} {label}
+    </button>
+  );
+}
+
+function InlineError({ message }: { message: string }) {
+  return (
+    <div role="alert" style={{ display: "flex", gap: 8, alignItems: "center", color: "var(--coral-text)", fontSize: 13 }}>
+      <IconAlertTriangle size={16} stroke={1.75} />
+      <span>{message}</span>
+    </div>
+  );
+}
+
+function SummaryRow({
+  label,
+  children,
+  last,
+}: {
+  label: string;
+  children: React.ReactNode;
+  last?: boolean;
+}) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        gap: 16,
+        padding: "10px 0",
+        borderBottom: last ? "none" : "1px solid var(--hairline)",
+        fontSize: 13,
+      }}
+    >
+      <dt style={{ color: "var(--text-2)", flexShrink: 0 }}>{label}</dt>
+      <dd style={{ margin: 0, fontWeight: 600, color: "var(--text-1)", textAlign: "end" }}>{children}</dd>
+    </div>
+  );
+}
+
+const iconBtnStyle: CSSProperties = {
+  width: 44,
+  height: 44,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  background: "transparent",
+  border: "none",
+  borderRadius: "50%",
+  color: "var(--text-2)",
+  cursor: "pointer",
+};
+const fieldWrap: CSSProperties = { display: "flex", flexDirection: "column", gap: 6 };
+const fieldLabel: CSSProperties = { fontSize: 12, color: "var(--text-2)" };
+const inputStyle: CSSProperties = {
   background: "var(--surface-1)",
-  border: "1px solid var(--border)",
+  border: "1px solid var(--hairline)",
   borderRadius: "var(--radius-sm)",
-  padding: "10px 12px",
-  fontSize: 14,
-  color: "var(--text-primary)",
+  padding: "12px 14px",
+  minHeight: 48,
+  fontSize: 15,
+  color: "var(--text-1)",
 };

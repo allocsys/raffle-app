@@ -135,6 +135,11 @@ a { color: var(--gold); }
   --shadow-card: 0 10px 30px rgba(0, 0, 0, 0.35);
   --gradient-hero: linear-gradient(135deg, #2a2148 0%, #1e1b2e 55%, #33270f 130%);
   --gradient-gold: linear-gradient(135deg, var(--gold-2), var(--gold) 55%, #e09a1f);
+  /* Text-safe variants of brand colors (raw gold/teal/coral fail AA as
+     small text on light surfaces; these pass in both schemes). */
+  --gold-text: #f5b935;
+  --teal-text: #2fbf8f;
+  --coral-text: #ff8a70;
 }
 /* Telegram light theme: keep gold/violet identity, swap surfaces/text. */
 :root[data-color-scheme="light"] {
@@ -152,6 +157,10 @@ a { color: var(--gold); }
   --text-muted: var(--text-3);
   --gradient-hero: linear-gradient(135deg, #fff7e0, #ffffff 60%, #f3efff);
   --shadow-card: 0 10px 26px rgba(60, 45, 0, 0.12);
+  --gold-text: #8a5a00;
+  --teal-text: #0e7a55;
+  --coral-text: #b93312;
+  --text-success: #0e7a55;
 }
 body {
   background:
@@ -207,4 +216,23 @@ body {
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* ---- Wallet redesign: bottom sheets ---- */
+@keyframes sheet-slide-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+.sheet-overlay {
+  position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center;
+  background: rgba(6, 4, 16, 0.62); backdrop-filter: blur(3px);
+}
+.sheet {
+  width: min(480px, 100%); max-height: 92dvh; overflow-y: auto;
+  background: var(--card); color: var(--text-1);
+  border: 1px solid var(--hairline); border-bottom: none;
+  border-radius: 24px 24px 0 0; padding: 10px 20px calc(20px + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; gap: 16px;
+  animation: sheet-slide-up 0.24s ease both; box-shadow: var(--shadow-card);
+}
+.sheet-handle {
+  width: 40px; height: 4px; border-radius: 100px; background: var(--hairline);
+  margin: 0 auto; flex-shrink: 0;
 }
