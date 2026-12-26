@@ -1,23 +1,11 @@
 # Keeps package-lock.json in sync with package.json, automatically, without ever touching a
-# dependency *version range* itself (that's a separate concern -- Dependabot, or a human bumping
-# a version). This exists because a prior session added devDependencies (vitest, jsdom,
-# @testing-library/*) to all three apps' package.json files without being able to regenerate the
-# matching lockfiles (no network access in that sandbox) -- deploy.yml is currently running
-# `npm install` instead of the faster/more-deterministic `npm ci` as a workaround. This workflow
-# is how that gets cleaned up, and how it's prevented from happening again.
+# dependency *version range* itself (that's a separate concern -- Dependabot, or a human
+# bumping a version). CI and Render both run `npm ci`, which fails when a lockfile drifts
+# from its package.json, so this workflow opens a PR with the regenerated lockfile.
 #
-# Two ways it runs:
-#  - Automatically on push to main, only for whichever app(s)' package.json actually changed
-#    (path-filtered, same pattern as deploy.yml). If `npm install --package-lock-only` produces a
-#    byte-identical lockfile (nothing to actually re-resolve), no PR is opened -- the
-#    create-pull-request action only pushes/opens when there's a real diff.
-#  - Manually via workflow_dispatch, which always regenerates all three apps' lockfiles
-#    regardless of what changed -- use this for a one-off catch-up pass, e.g. clearing today's
-#    existing lockfile/package.json drift.
+# Runs on push to main when an app's package.json changes, or manually via
+# workflow_dispatch (regenerates all three apps).
 #
-# After this workflow's PR is reviewed and merged, deploy.yml's four `npm install` steps should be
-# reverted back to `npm ci` (see the TODO comments there) -- npm ci is only safe to rely on once
-# the lockfiles are actually in sync, which merging this PR establishes.
 name: Sync Lockfiles
 
 on:
@@ -97,9 +85,7 @@ jobs:
             dependency versions to satisfy what `package.json` already declares -- it never changes
             a version range in `package.json` itself.
 
-            Please review the diff before merging. If this is the first time this PR has run,
-            merging it is also the trigger to revert `deploy.yml`'s temporary `npm install` steps
-            back to `npm ci` (see the TODO comments there).
+            Please review the diff before merging.
           branch: chore/sync-lockfiles
           delete-branch: true
           add-paths: |
