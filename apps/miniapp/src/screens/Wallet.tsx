@@ -591,7 +591,7 @@ export function Wallet({ onTopUp, onSelectMethod, onStarsComplete }: WalletProps
             disabled={withdrawState === "submitting" || loading || error}
             style={{
               background: "var(--accent)",
-              color: "#fff",
+              color: "#3d2c05",
               border: "none",
               borderRadius: "var(--radius-sm)",
               padding: "10px 16px",

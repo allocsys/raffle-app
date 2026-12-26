@@ -137,7 +137,7 @@ function AppInner() {
           <p style={{ fontSize: 14, color: "var(--danger)", margin: "0 0 14px" }}>{loadError}</p>
           <button
             onClick={() => token && loadListings(token)}
-            style={{ background: "var(--accent)", color: "#fff", border: "none", borderRadius: "var(--radius-sm)", padding: "10px 18px", fontSize: 13, fontWeight: 700, minHeight: 44, cursor: "pointer" }}
+            style={{ background: "var(--accent)", color: "var(--on-accent)", border: "none", borderRadius: "var(--radius-sm)", padding: "10px 18px", fontSize: 13, fontWeight: 700, minHeight: 44, cursor: "pointer" }}
           >
             Retry
           </button>

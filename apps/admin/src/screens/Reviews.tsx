@@ -247,7 +247,7 @@ export function Reviews() {
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                   <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>{selectedHere.length} selected</span>
                   <button
-                    style={{ ...smallButtonStyle, background: "var(--accent)", color: "#fff", border: "none" }}
+                    style={{ ...smallButtonStyle, background: "var(--accent)", color: "var(--on-accent)", border: "none" }}
                     onClick={() => setPending({ type: "bulk", kind, items: selectedHere, action: "approve" })}
                   >
                     Approve selected
@@ -332,7 +332,7 @@ export function Reviews() {
                           <button
                             disabled={busy}
                             onClick={() => setPending({ type: "single", kind, item, action: "approve" })}
-                            style={{ ...smallButtonStyle, background: "var(--accent)", color: "#fff", border: "none" }}
+                            style={{ ...smallButtonStyle, background: "var(--accent)", color: "var(--on-accent)", border: "none" }}
                           >
                             Approve
                           </button>

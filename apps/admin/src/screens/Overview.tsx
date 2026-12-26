@@ -152,7 +152,7 @@ export function Overview({ listings, onEditListing, onTogglePause, onDeleteListi
             onClick={onNewListing}
             style={{
               background: "var(--accent)",
-              color: "#fff",
+              color: "var(--on-accent)",
               border: "none",
               borderRadius: "var(--radius-sm)",
               padding: "6px 12px",
