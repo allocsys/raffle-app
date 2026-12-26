@@ -75,7 +75,7 @@ jobs:
 
   miniapp:
     needs: [changes, backend]
-    if: always() && needs.changes.outputs.miniapp == 'true' && (needs.backend.result == 'success' || needs.backend.result == 'skipped')
+    if: always() && needs.changes.outputs.miniapp == 'true' && (needs.backend.result == 'success' || (needs.backend.result == 'skipped' && needs.changes.outputs.backend != 'true'))
     runs-on: ubuntu-latest
     concurrency:
       group: deploy-miniapp-${{ github.ref }}
@@ -101,7 +101,7 @@ jobs:
 
   admin:
     needs: [changes, backend]
-    if: always() && needs.changes.outputs.admin == 'true' && (needs.backend.result == 'success' || needs.backend.result == 'skipped')
+    if: always() && needs.changes.outputs.admin == 'true' && (needs.backend.result == 'success' || (needs.backend.result == 'skipped' && needs.changes.outputs.backend != 'true'))
     runs-on: ubuntu-latest
     concurrency:
       group: deploy-admin-${{ github.ref }}
