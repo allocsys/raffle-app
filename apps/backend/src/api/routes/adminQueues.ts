@@ -7,6 +7,12 @@ import { boundedString, isUuid, parseJsonBody } from "@/lib/http";
 import { roundUsd } from "@/lib/economics";
 import { applyTopupConfirmation } from "@/lib/payments/confirmation";
 import { canTransitionTopup, canTransitionWithdrawal, MAX_TOPUP_USD } from "@/lib/payments/validation";
+import {
+  MAX_USD_CENTS,
+  parseDecimalRate,
+  parseRialAmount,
+  quoteRialTopup,
+} from "@/lib/payments/rial";
 import { writeAdminAudit } from "@/lib/audit";
 import { dispatchOutbox, enqueueNotification } from "@/lib/outbox";
 
@@ -54,10 +60,17 @@ topupsQueueRoute.get("/", requireAdminAuth(), async (c) => {
       method: r.method,
       manualMethod: r.manual_method,
       status: r.status,
+      currency: r.currency ?? "USD",
+      amountRial: r.amount_rial ? Number(r.amount_rial) : null,
+      amountToman: r.amount_rial ? Number(r.amount_rial) / 10 : null,
+      lockedRateTomanPerUsd: r.locked_rate_toman_per_usd
+        ? Number(r.locked_rate_toman_per_usd)
+        : null,
       amountUsd: r.amount_usd ? Number(r.amount_usd) : null,
       requestedAmount: r.requested_amount ? Number(r.requested_amount) : null,
       quotedAmountUsd: r.quoted_amount_usd ? Number(r.quoted_amount_usd) : null,
       reference: r.reference_note,
+      receiptReference: r.reference_note,
       receiptUrl: r.receipt_url,
       reviewNote: r.review_note,
       createdAt: new Date(r.created_at).getTime(),
@@ -67,6 +80,9 @@ topupsQueueRoute.get("/", requireAdminAuth(), async (c) => {
 
 // POST /admin/queues/topups/:id/approve { amountUsd?, note? } — amount defaults to the
 // user-claimed amount; admin may correct it to what actually arrived. Exactly-once credit.
+// Rial rows: { amountRial?|amountToman?, note? } — admin may correct the rial amount;
+// USD is recalculated with the SAME locked rate (floor cent), never the current rate.
+// An amountUsd correction on a rial row is rejected (400) so the rate can't go fluid.
 topupsQueueRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
@@ -84,6 +100,66 @@ topupsQueueRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
   if (req.method === "stars") {
     return c.json({ error: "stars_topups_confirm_via_telegram" }, 409);
   }
+  const hasRialCorrection =
+    (body.amountRial !== undefined && body.amountRial !== null) ||
+    (body.amountToman !== undefined && body.amountToman !== null);
+  if (req.currency === "IRR") {
+    if (body.amountUsd !== undefined && body.amountUsd !== null) {
+      return c.json({ error: "rial_amount_correction_required" }, 400);
+    }
+    let correctedAmountRial: bigint | null = null;
+    if (hasRialCorrection) {
+      const parsed = parseRialAmount(body);
+      if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+      correctedAmountRial = parsed.amountRial;
+    }
+    const rate = parseDecimalRate(req.locked_rate_toman_per_usd ?? "");
+    const effectiveRial =
+      correctedAmountRial ?? (req.amount_rial ? BigInt(req.amount_rial) : null);
+    if (!rate || effectiveRial === null) {
+      return c.json({ error: "invalid_rial_request" }, 409);
+    }
+    const quote = quoteRialTopup(effectiveRial, rate);
+    if (quote.usdCents <= 0n) return c.json({ error: "quoted_amount_too_small" }, 400);
+    if (quote.usdCents > MAX_USD_CENTS) return c.json({ error: "invalid_amount" }, 400);
+    const applied = await applyTopupConfirmation(sql, {
+      requestId: id,
+      amountUsd: quote.usd,
+      reviewedBy: c.var.admin.sub,
+      reviewNote: note,
+      correctedAmountRial,
+    });
+    if (!applied) return c.json({ error: "not_pending" }, 409);
+    await sql.begin(async (tx) => {
+      await writeAdminAudit(tx, {
+        adminId: c.var.admin.sub,
+        action: "topup.approve",
+        entityType: "wallet_topup_request",
+        entityId: id,
+        metadata: {
+          amountUsd: quote.usd,
+          currency: "IRR",
+          amountRial: Number(effectiveRial),
+          lockedRateTomanPerUsd: quote.lockedRateTomanPerUsd,
+          quotedAmountUsd: quote.usd,
+          corrected: correctedAmountRial !== null,
+          userId: req.user_id,
+        },
+      });
+    });
+    await dispatchOutbox(sql, c.env).catch((err) => console.error("outbox dispatch", err));
+    return c.json({
+      ok: true,
+      status: "confirmed",
+      amountUsd: quote.usd,
+      currency: "IRR",
+      amountRial: Number(effectiveRial),
+      amountToman: quote.amountToman,
+      lockedRateTomanPerUsd: quote.lockedRateTomanPerUsd,
+      quotedAmountUsd: quote.usd,
+    });
+  }
+  if (hasRialCorrection) return c.json({ error: "invalid_amount_correction" }, 400);
   const amountUsd =
     body.amountUsd === undefined ? Number(req.requested_amount ?? 0) : Number(body.amountUsd);
   if (!Number.isFinite(amountUsd) || amountUsd <= 0 || amountUsd > MAX_TOPUP_USD) {
@@ -106,7 +182,7 @@ topupsQueueRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
     });
   });
   await dispatchOutbox(sql, c.env).catch((err) => console.error("outbox dispatch", err));
-  return c.json({ ok: true, status: "confirmed", amountUsd: roundUsd(amountUsd) });
+  return c.json({ ok: true, status: "confirmed", amountUsd: roundUsd(amountUsd), currency: "USD" });
 });
 
 topupsQueueRoute.post("/:id/reject", requireAdminAuth(), async (c) => {
@@ -167,6 +243,13 @@ withdrawalsQueueRoute.get("/", requireAdminAuth(), async (c) => {
       username: r.username,
       firstName: r.first_name,
       amountUsd: Number(r.amount_usd),
+      currency: r.currency ?? "USD",
+      amountRial: r.amount_rial ? Number(r.amount_rial) : null,
+      amountToman: r.amount_rial ? Number(r.amount_rial) / 10 : null,
+      lockedRateTomanPerUsd: r.locked_rate_toman_per_usd
+        ? Number(r.locked_rate_toman_per_usd)
+        : null,
+      usdHeld: r.usd_held ? Number(r.usd_held) : Number(r.amount_usd),
       method: r.method,
       destination: r.destination,
       note: r.note,
@@ -212,12 +295,21 @@ async function transitionWithdrawal(
       set status = ${to}, reviewed_by = ${c.var.admin.sub}, reviewed_at = now(), review_note = ${note}
       where id = ${id}
     `;
+    const rialMeta = {
+      currency: req.currency ?? "USD",
+      amountRial: req.amount_rial ? Number(req.amount_rial) : null,
+      lockedRateTomanPerUsd: req.locked_rate_toman_per_usd
+        ? Number(req.locked_rate_toman_per_usd)
+        : null,
+      usdHeld: req.usd_held ? Number(req.usd_held) : Number(req.amount_usd),
+    };
     if (to === "rejected") {
-      // Exactly-one refund of the hold (ledger unique index on type+reference).
+      // Exactly-one refund of the exact USD hold (ledger unique index on
+      // type+reference). For rial rows amount_usd IS the locked-rate hold.
       await tx`
         insert into wallet_transactions (user_id, amount_usd, type, reference_id, metadata)
-        values (${req.user_id}, ${Number(req.amount_usd)}, 'withdrawal_refund', ${req.id},
-                ${tx.json({ withdrawalId: req.id })})
+        values (${req.user_id}, ${req.amount_usd}, 'withdrawal_refund', ${req.id},
+                ${tx.json({ withdrawalId: req.id, ...rialMeta })})
         on conflict (user_id, type, reference_id) where reference_id is not null
           and type in ('topup_crypto','topup_stars','topup_irr','topup_manual','refund','payout',
                        'referral_bonus','first_charge_bonus','withdrawal_hold','withdrawal_refund')
@@ -229,23 +321,39 @@ async function transitionWithdrawal(
       action: to === "paid" ? "withdrawal.paid" : "withdrawal.reject",
       entityType: "withdrawal_request",
       entityId: id,
-      metadata: { amountUsd: Number(req.amount_usd), userId: req.user_id },
+      metadata: { amountUsd: Number(req.amount_usd), ...rialMeta, userId: req.user_id },
     });
     await enqueueNotification(tx, {
       userId: req.user_id,
       type: to === "paid" ? "withdrawal_paid" : "withdrawal_rejected",
       title: to === "paid" ? "Withdrawal paid" : "Withdrawal rejected",
       body:
-        to === "paid"
-          ? `Your $${Number(req.amount_usd).toFixed(2)} withdrawal has been paid.`
-          : `Your withdrawal was rejected and $${Number(req.amount_usd).toFixed(2)} was returned to your wallet.${note ? ` ${note}` : ""}`,
-      metadata: { withdrawalId: id },
+        req.currency === "IRR"
+          ? to === "paid"
+            ? `Your ${req.amount_rial} rial withdrawal has been paid.`
+            : `Your rial withdrawal was rejected and $${Number(req.amount_usd).toFixed(2)} was returned to your wallet.${note ? ` ${note}` : ""}`
+          : to === "paid"
+            ? `Your $${Number(req.amount_usd).toFixed(2)} withdrawal has been paid.`
+            : `Your withdrawal was rejected and $${Number(req.amount_usd).toFixed(2)} was returned to your wallet.${note ? ` ${note}` : ""}`,
+      metadata: { withdrawalId: id, ...rialMeta },
     });
-    return { ok: true as const };
+    return { ok: true as const, req };
   });
   if ("error" in result) return c.json({ error: result.error }, result.status);
   await dispatchOutbox(sql, c.env).catch((err) => console.error("outbox dispatch", err));
-  return c.json({ ok: true, status: to });
+  const r = result.req;
+  return c.json({
+    ok: true,
+    status: to,
+    currency: r.currency ?? "USD",
+    amountRial: r.amount_rial ? Number(r.amount_rial) : null,
+    amountToman: r.amount_rial ? Number(r.amount_rial) / 10 : null,
+    lockedRateTomanPerUsd: r.locked_rate_toman_per_usd
+      ? Number(r.locked_rate_toman_per_usd)
+      : null,
+    usdHeld: r.usd_held ? Number(r.usd_held) : Number(r.amount_usd),
+    amountUsd: Number(r.amount_usd),
+  });
 }
 
 // ---------- KYC queue ----------
@@ -358,7 +466,19 @@ adminStatsRoute.get("/", requireAdminAuth(), async (c) => {
       (select count(*) from withdrawal_requests where status = 'pending') as pending_withdrawals,
       (select coalesce(sum(amount_usd), 0) from withdrawal_requests where status = 'pending') as pending_withdrawals_usd,
       (select count(*) from kyc_submissions where status = 'pending') as pending_kyc,
-      (select count(*) from referrals) as total_referrals
+      (select count(*) from referrals) as total_referrals,
+      (select coalesce(sum(amount_rial), 0) from wallet_topup_requests
+        where currency = 'IRR' and status = 'confirmed') as total_topups_rial,
+      (select coalesce(sum(quoted_amount_usd), 0) from wallet_topup_requests
+        where currency = 'IRR' and status = 'confirmed') as total_topups_rial_usd,
+      (select coalesce(sum(amount_rial), 0) from wallet_topup_requests
+        where currency = 'IRR' and status = 'pending') as pending_topups_rial,
+      (select coalesce(sum(amount_rial), 0) from withdrawal_requests
+        where currency = 'IRR' and status = 'paid') as total_withdrawals_paid_rial,
+      (select coalesce(sum(usd_held), 0) from withdrawal_requests
+        where currency = 'IRR' and status = 'paid') as total_withdrawals_paid_rial_usd_held,
+      (select coalesce(sum(amount_rial), 0) from withdrawal_requests
+        where currency = 'IRR' and status = 'pending') as pending_withdrawals_rial
     -- cache-bust: now()
   `;
   const num = (k: string) => Number(row?.[k] ?? 0);
@@ -378,6 +498,12 @@ adminStatsRoute.get("/", requireAdminAuth(), async (c) => {
       pendingWithdrawalsUsd: num("pending_withdrawals_usd"),
       pendingKyc: num("pending_kyc"),
       totalReferrals: num("total_referrals"),
+      totalTopupsRial: num("total_topups_rial"),
+      totalTopupsRialUsd: num("total_topups_rial_usd"),
+      pendingTopupsRial: num("pending_topups_rial"),
+      totalWithdrawalsPaidRial: num("total_withdrawals_paid_rial"),
+      totalWithdrawalsPaidRialUsdHeld: num("total_withdrawals_paid_rial_usd_held"),
+      pendingWithdrawalsRial: num("pending_withdrawals_rial"),
     },
   });
 });
@@ -451,7 +577,13 @@ adminStatsRoute.get("/timeseries", requireAdminAuth(), async (c) => {
           and (wr.reviewed_at at time zone 'utc')::date = b.day) as withdrawals_paid_usd,
       (select count(*) from draws d
         where d.completed_at is not null
-          and (d.completed_at at time zone 'utc')::date = b.day) as draws_completed
+          and (d.completed_at at time zone 'utc')::date = b.day) as draws_completed,
+      (select coalesce(sum(amount_rial), 0) from wallet_topup_requests t
+        where t.currency = 'IRR' and t.status = 'confirmed' and t.confirmed_at is not null
+          and (t.confirmed_at at time zone 'utc')::date = b.day) as topups_rial,
+      (select coalesce(sum(amount_rial), 0) from withdrawal_requests wr
+        where wr.currency = 'IRR' and wr.status = 'paid' and wr.reviewed_at is not null
+          and (wr.reviewed_at at time zone 'utc')::date = b.day) as withdrawals_paid_rial
     from buckets b
     order by b.day asc
     -- cache-bust: now()
@@ -470,6 +602,8 @@ adminStatsRoute.get("/timeseries", requireAdminAuth(), async (c) => {
       refundsUsd: num(r, "refunds_usd"),
       withdrawalsPaidUsd: num(r, "withdrawals_paid_usd"),
       drawsCompleted: num(r, "draws_completed"),
+      topupsRial: num(r, "topups_rial"),
+      withdrawalsPaidRial: num(r, "withdrawals_paid_rial"),
     })),
   });
 });

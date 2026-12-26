@@ -2,6 +2,7 @@
 // Kept DB-free so the money-path rules are unit-testable without Postgres.
 import { roundUsd } from "@/lib/economics";
 import { boundedString, isHttpsUrl } from "@/lib/http";
+import { parseRialAmount } from "@/lib/payments/rial";
 
 // Beta contract methods + accepted aliases, normalized to canonical values.
 export const MANUAL_TOPUP_METHOD_ALIASES: Record<string, string> = {
@@ -131,6 +132,75 @@ export function validateWithdrawal(
     return { ok: false, error: "invalid_note" };
   }
   return { ok: true, value: { amountUsd: roundUsd(rawAmount), method, destination, note } };
+}
+
+export interface RialTopupInput {
+  amountRial: bigint;
+  reference: string;
+  receiptUrl: string | null;
+  note: string | null;
+}
+
+/**
+ * Rial top-up: { method: "irr", amountRial, receiptReference, note? } with
+ * amountToman alias (x10; both present must agree). Rate is locked by the route
+ * at submission; this validator only checks shape/bounds.
+ */
+export function validateRialTopup(
+  body: Record<string, unknown>,
+): { ok: true; value: RialTopupInput } | { ok: false; error: string } {
+  const currency = typeof body.currency === "string" ? body.currency.toUpperCase() : null;
+  if (currency !== null && currency !== "IRR") return { ok: false, error: "invalid_currency" };
+  const method = typeof body.method === "string" ? body.method : null;
+  const manualMethod = typeof body.manualMethod === "string" ? body.manualMethod : null;
+  if (method !== "irr" && manualMethod !== "irr") {
+    return { ok: false, error: "invalid_method" };
+  }
+  const amount = parseRialAmount(body);
+  if (!amount.ok) return amount;
+  const reference = boundedString(body.receiptReference ?? body.reference ?? body.referenceNote, 200);
+  if (!reference) return { ok: false, error: "reference_required" };
+  let receiptUrl: string | null = null;
+  if (body.receiptUrl !== undefined && body.receiptUrl !== null && body.receiptUrl !== "") {
+    if (typeof body.receiptUrl !== "string" || !isHttpsUrl(body.receiptUrl)) {
+      return { ok: false, error: "invalid_receipt_url" };
+    }
+    receiptUrl = body.receiptUrl;
+  }
+  const note = body.note === undefined || body.note === null ? null : boundedString(body.note, 500);
+  if (body.note !== undefined && body.note !== null && body.note !== "" && !note) {
+    return { ok: false, error: "invalid_note" };
+  }
+  return { ok: true, value: { amountRial: amount.amountRial, reference, receiptUrl, note } };
+}
+
+export interface RialWithdrawalInput {
+  amountRial: bigint;
+  destination: string;
+  note: string | null;
+}
+
+/**
+ * Rial withdrawal: { currency: "IRR", amountRial, method: "irr", destination,
+ * note?, idempotencyKey? } with amountToman alias. Rate locked by the route at
+ * request time; USD hold is ceiled to the cent there.
+ */
+export function validateRialWithdrawal(
+  body: Record<string, unknown>,
+): { ok: true; value: RialWithdrawalInput } | { ok: false; error: string } {
+  const currency = typeof body.currency === "string" ? body.currency.toUpperCase() : null;
+  if (currency !== null && currency !== "IRR") return { ok: false, error: "invalid_currency" };
+  const method = typeof body.method === "string" ? body.method : "irr";
+  if (method !== "irr") return { ok: false, error: "invalid_method" };
+  const amount = parseRialAmount(body);
+  if (!amount.ok) return amount;
+  const destination = boundedString(body.destination, 500);
+  if (!destination) return { ok: false, error: "destination_required" };
+  const note = body.note === undefined || body.note === null ? null : boundedString(body.note, 500);
+  if (body.note !== undefined && body.note !== null && body.note !== "" && !note) {
+    return { ok: false, error: "invalid_note" };
+  }
+  return { ok: true, value: { amountRial: amount.amountRial, destination, note } };
 }
 
 /** Withdrawal state machine: pending -> paid | rejected. Terminal states never move. */

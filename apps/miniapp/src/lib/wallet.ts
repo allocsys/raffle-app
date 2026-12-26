@@ -10,6 +10,13 @@ export interface Withdrawal {
   method?: string;
   destination?: string;
   createdAt?: number | string;
+  // Rial (convert-at-deposit): currency "IRR", amounts in rial/toman, rate
+  // locked at submission (toman per USD), USD held from the single balance.
+  currency?: string;
+  amountRial?: number;
+  amountToman?: number;
+  lockedRateTomanPerUsd?: number;
+  usdHeld?: number;
 }
 
 export function normalizeWithdrawals(data: unknown): Withdrawal[] {
@@ -21,11 +28,26 @@ export function normalizeWithdrawals(data: unknown): Withdrawal[] {
   if (!Array.isArray(list)) return [];
   return list.map((raw: any) => ({
     id: String(raw.id),
-    amountUsd: Number(raw.amountUsd ?? raw.amount ?? 0),
+    amountUsd: Number(raw.amountUsd ?? raw.usdHeld ?? raw.amount ?? 0),
     status: String(raw.status ?? "pending"),
     method: raw.method,
     destination: raw.destination,
     createdAt: raw.createdAt,
+    currency: typeof raw.currency === "string" ? raw.currency : undefined,
+    amountRial: raw.amountRial != null ? Number(raw.amountRial) : undefined,
+    amountToman:
+      raw.amountToman != null
+        ? Number(raw.amountToman)
+        : raw.amountRial != null
+          ? rialToToman(Number(raw.amountRial))
+          : undefined,
+    lockedRateTomanPerUsd:
+      raw.lockedRateTomanPerUsd != null
+        ? Number(raw.lockedRateTomanPerUsd)
+        : raw.lockedRate != null
+          ? Number(raw.lockedRate)
+          : undefined,
+    usdHeld: raw.usdHeld != null ? Number(raw.usdHeld) : undefined,
   }));
 }
 
@@ -47,6 +69,10 @@ export interface WalletRequest {
   status: string;
   method?: string;
   createdAtMs: number | null;
+  currency?: string;
+  amountRial?: number;
+  amountToman?: number;
+  lockedRateTomanPerUsd?: number;
 }
 
 function toMs(value: string | number | undefined): number | null {
@@ -67,6 +93,10 @@ export function toWalletRequests(
       status: t.status,
       method: t.method,
       createdAtMs: toMs(t.createdAt),
+      currency: t.currency,
+      amountRial: t.amountRial,
+      amountToman: t.amountToman,
+      lockedRateTomanPerUsd: t.lockedRateTomanPerUsd,
     })),
     ...withdrawals.map((w) => ({
       kind: "withdrawal" as const,
@@ -75,6 +105,10 @@ export function toWalletRequests(
       status: w.status,
       method: w.method,
       createdAtMs: toMs(w.createdAt),
+      currency: w.currency,
+      amountRial: w.amountRial,
+      amountToman: w.amountToman,
+      lockedRateTomanPerUsd: w.lockedRateTomanPerUsd,
     })),
   ];
   // Newest first; undated requests keep their relative order at the end.
@@ -101,7 +135,7 @@ export function validateWithdrawal(input: {
   balanceUsd: number;
   destination: string;
 }): { ok: true; amountUsd: number } | { ok: false; error: WithdrawalValidationError } {
-  const amountUsd = Number(input.amountRaw);
+  const amountUsd = parseAmountInput(input.amountRaw);
   if (!Number.isFinite(amountUsd) || amountUsd <= 0) return { ok: false, error: "amount" };
   if (amountUsd > input.balanceUsd) return { ok: false, error: "balance" };
   if (!input.destination.trim()) return { ok: false, error: "destination" };
@@ -125,4 +159,75 @@ export function validateStarsAmount(
  *  usePlatformRate) — never a locally invented rate. */
 export function usdToToman(amountUsd: number, usdToTomanRate: number): number {
   return Math.round(amountUsd * usdToTomanRate);
+}
+
+// ---- Rial (IRR), convert-at-deposit ---------------------------------------
+// Joe's rule: the rate converts at the time of deposit and is fixed then,
+// never fluid. One USD balance; rial top-ups credit USD at the rate locked
+// at submission, rial withdrawals hold USD at their locked rate. The UI
+// quotes at the current platform rate and labels it locked-on-submit; the
+// backend response carries the authoritative lockedRateTomanPerUsd.
+
+export const RIAL_PER_TOMAN = 10;
+
+export function tomanToRial(amountToman: number): number {
+  return Math.round(amountToman * RIAL_PER_TOMAN);
+}
+
+export function rialToToman(amountRial: number): number {
+  return amountRial / RIAL_PER_TOMAN;
+}
+
+/** USD value of a toman amount at a toman-per-USD rate, rounded to cents.
+ *  Used for live quotes and balance-aware validation; the credited/held USD
+ *  on a submitted request is the backend's locked quote. */
+export function quoteUsdForToman(amountToman: number, usdToTomanRate: number): number {
+  if (!Number.isFinite(amountToman) || !Number.isFinite(usdToTomanRate) || usdToTomanRate <= 0) {
+    return NaN;
+  }
+  return Math.round((amountToman / usdToTomanRate) * 100) / 100;
+}
+
+/** Parse a user-typed amount: Persian/Arabic digits, grouping separators
+ *  ("," / "٬") and spaces are accepted, decimal point "." or "٫". */
+export function parseAmountInput(raw: string): number {
+  const normalized = raw
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .replace(/[,٬\s_]/g, "")
+    .replace(/٫/g, ".");
+  if (!normalized) return NaN;
+  return Number(normalized);
+}
+
+/** Grouped amount: Persian digits + grouping under fa, Latin under en. */
+export function formatGrouped(value: number, language: "en" | "fa"): string {
+  return new Intl.NumberFormat(language === "fa" ? "fa-IR" : "en-US", {
+    maximumFractionDigits: 0,
+  }).format(value);
+}
+
+export function isRialEntry(entry: { currency?: string; method?: string }): boolean {
+  return entry.currency?.toUpperCase() === "IRR" || entry.method === "irr";
+}
+
+export function validateRialWithdrawal(input: {
+  amountTomanRaw: string;
+  balanceUsd: number;
+  usdToTomanRate: number;
+  destination: string;
+}):
+  | { ok: true; amountToman: number; amountRial: number; usdHeld: number }
+  | { ok: false; error: WithdrawalValidationError } {
+  const amountToman = Math.floor(parseAmountInput(input.amountTomanRaw));
+  if (!Number.isFinite(amountToman) || amountToman <= 0) return { ok: false, error: "amount" };
+  const usdHeld = quoteUsdForToman(amountToman, input.usdToTomanRate);
+  if (!Number.isFinite(usdHeld) || usdHeld <= 0) return { ok: false, error: "amount" };
+  // Compare unrounded: cent-rounding must not let an over-balance toman
+  // amount through (e.g. balance $20 at 580k -> 11,600,001 toman).
+  if (amountToman > input.balanceUsd * input.usdToTomanRate + 1e-9) {
+    return { ok: false, error: "balance" };
+  }
+  if (!input.destination.trim()) return { ok: false, error: "destination" };
+  return { ok: true, amountToman, amountRial: tomanToRial(amountToman), usdHeld };
 }

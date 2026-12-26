@@ -10,7 +10,9 @@ import { IconRefresh, IconSearch } from "@tabler/icons-react";
 import { useAuth } from "@/lib/auth";
 import {
   fetchReviewQueue,
+  isRialReviewItem,
   reviewAction,
+  rialUsdAtLockedRate,
   type ReviewItem,
   type ReviewKind,
 } from "@/lib/reviewsApi";
@@ -69,7 +71,12 @@ export function Reviews() {
     (item: ReviewItem) => {
       const q = search.trim().toLowerCase();
       if (!q) return true;
-      return [item.userLabel, item.method, item.receiptReference, item.destination, item.status, item.id]
+      return [
+        item.userLabel, item.method, item.currency, item.receiptReference, item.destination,
+        item.status, item.id,
+        item.amountRial != null ? String(item.amountRial) : undefined,
+        item.amountToman != null ? String(item.amountToman) : undefined,
+      ]
         .filter(Boolean)
         .some((field) => String(field).toLowerCase().includes(q));
     },
@@ -104,12 +111,29 @@ export function Reviews() {
     for (const item of items) {
       try {
         // Bulk top-up approval credits each request's own stated amount
-        // unless the admin entered an override for a single item.
-        const amount =
-          pending.action === "approve" && pending.kind === "topups"
-            ? (values.amountUsd ?? item.amountUsd)
-            : undefined;
-        await reviewAction(token, pending.kind, item.id, pending.action, values.note, amount);
+        // unless the admin entered an override for a single item. For a
+        // rial top-up the override edits the rial amount; the USD credit
+        // is recalculated at the rate locked on submission.
+        let amount: number | undefined;
+        let amountRial: number | undefined;
+        if (pending.action === "approve" && pending.kind === "topups") {
+          if (isRialReviewItem(item)) {
+            amountRial =
+              pending.type === "single" && values.amountUsd != null
+                ? values.amountUsd
+                : item.amountRial;
+            amount =
+              amountRial != null
+                ? rialUsdAtLockedRate(amountRial, item.lockedRateTomanPerUsd)
+                : item.amountUsd;
+            if (amount != null && !Number.isFinite(amount)) amount = item.amountUsd;
+          } else {
+            amount = values.amountUsd ?? item.amountUsd;
+          }
+        }
+        await reviewAction(
+          token, pending.kind, item.id, pending.action, values.note, amount, amountRial,
+        );
         succeeded += 1;
       } catch (err) {
         failures.push(err instanceof Error ? err.message : "Action failed.");
@@ -153,10 +177,22 @@ export function Reviews() {
             : "The user will be marked as verified.",
       confirmLabel: "Approve",
       amountLabel:
-        pending.kind === "topups" && pending.type === "single" ? "Credited amount (USD)" : undefined,
+        pending.kind === "topups" && pending.type === "single"
+          ? isRialReviewItem(pending.item)
+            ? `Credited amount (rial) — USD recalculated at locked rate${
+                pending.item.lockedRateTomanPerUsd != null
+                  ? ` 1 USD = ${pending.item.lockedRateTomanPerUsd.toLocaleString("en-US")} toman`
+                  : ""
+              }`
+            : "Credited amount (USD)"
+          : undefined,
       amountInitial:
-        pending.type === "single" && pending.item.amountUsd != null
-          ? String(pending.item.amountUsd)
+        pending.type === "single"
+          ? isRialReviewItem(pending.item) && pending.item.amountRial != null
+            ? String(pending.item.amountRial)
+            : pending.item.amountUsd != null
+              ? String(pending.item.amountUsd)
+              : undefined
           : undefined,
       inputLabel: "Note (optional)",
     };
@@ -297,7 +333,11 @@ export function Reviews() {
                     <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
                       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                         <span style={{ fontSize: 14, fontWeight: 600 }}>
-                          {item.amountUsd !== undefined ? `$${item.amountUsd.toFixed(2)}` : "Verification"}
+                          {isRialReviewItem(item) && item.amountToman != null
+                            ? `${item.amountToman.toLocaleString("en-US")} toman (${(item.amountRial ?? item.amountToman * 10).toLocaleString("en-US")} rial)${item.amountUsd !== undefined ? ` · $${item.amountUsd.toFixed(2)}` : ""}`
+                            : item.amountUsd !== undefined
+                              ? `$${item.amountUsd.toFixed(2)}`
+                              : "Verification"}
                           {item.userLabel ? ` · ${item.userLabel}` : ""}
                         </span>
                         <span
@@ -319,6 +359,14 @@ export function Reviews() {
                       </div>
                       <div style={{ fontSize: 12, color: "var(--text-muted)", display: "flex", flexDirection: "column", gap: 2, wordBreak: "break-word" }}>
                         {item.method && <span>Method: {item.method}</span>}
+                        {isRialReviewItem(item) && item.lockedRateTomanPerUsd != null && (
+                          <span>
+                            Locked rate: 1 USD ={" "}
+                            {item.lockedRateTomanPerUsd.toLocaleString("en-US")} toman
+                            {item.amountUsd !== undefined &&
+                              ` · USD ${kind === "topups" ? "credit" : "held"}: $${item.amountUsd.toFixed(2)}`}
+                          </span>
+                        )}
                         {item.receiptReference && <span>Receipt: {item.receiptReference}</span>}
                         {item.destination && <span>Destination: {item.destination}</span>}
                         {item.dateOfBirth && <span>Date of birth: {item.dateOfBirth}</span>}

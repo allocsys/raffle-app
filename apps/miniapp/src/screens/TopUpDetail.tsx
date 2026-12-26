@@ -14,6 +14,13 @@
 //   { amountUsd, method: "bank_transfer"|"crypto"|"other", receiptReference, note? }
 //   -> { id|requestId, status: "pending" }
 //
+// Rial rail (convert-at-deposit): POST /api/wallet/topup
+//   { method: "irr", amountRial, receiptReference, note? }
+//   -> adds { currency: "IRR", amountRial, amountToman,
+//             lockedRateTomanPerUsd, quotedAmountUsd }
+// The rate locks at submission; credited USD is the locked quote and the
+// balance stays USD. The form quotes live at GET /api/settings/rate.
+//
 // The form is shared: TopUpDetail (full screen, legacy route) and the Wallet
 // top-up bottom sheet both render ManualTopUpForm.
 
@@ -22,6 +29,9 @@ import { IconCircleCheck, IconAlertTriangle } from "@tabler/icons-react";
 import { useLanguage, Num } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
 import { haptic } from "@/lib/telegram";
+import { usePlatformRate } from "@/lib/platformRate";
+import { normalizeTopUps, type TopUpPayload } from "@/lib/contracts";
+import { formatGrouped, parseAmountInput, quoteUsdForToman, tomanToRial } from "@/lib/wallet";
 
 export type TopUpMethodId = "manual";
 
@@ -198,6 +208,220 @@ export function ManualTopUpForm({
             </button>
           ))}
         </div>
+      </div>
+
+      <label style={fieldWrap}>
+        <span style={fieldLabel}>{strings.topup.receiptReference}</span>
+        <input
+          type="text"
+          value={receiptReference}
+          onChange={(e) => setReceiptReference(e.target.value)}
+          placeholder={strings.topup.receiptHint}
+          maxLength={200}
+          style={inputStyle}
+        />
+      </label>
+
+      <label style={fieldWrap}>
+        <span style={fieldLabel}>{strings.topup.noteLabel}</span>
+        <textarea
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          rows={2}
+          maxLength={500}
+          style={{ ...inputStyle, resize: "vertical", fontFamily: "inherit" }}
+        />
+      </label>
+
+      {error && (
+        <div role="alert" style={{ display: "flex", gap: 8, alignItems: "center", color: "var(--coral-text)", fontSize: 13 }}>
+          <IconAlertTriangle size={16} stroke={1.75} />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <button
+        onClick={handleSubmit}
+        disabled={state === "submitting"}
+        className="btn-gold"
+        style={{ width: "100%", fontSize: 15 }}
+      >
+        {state === "submitting" ? strings.topup.submitting : strings.topup.submitManual}
+      </button>
+    </div>
+  );
+}
+
+
+const RIAL_PRESETS_TOMAN = [1_000_000, 5_000_000, 10_000_000, 25_000_000];
+
+/** Rial top-up form: amount entered in toman, submitted in rial, credited in
+ *  USD at the rate locked on submission. */
+export function RialTopUpForm({
+  onSubmitted,
+  onDone,
+  doneLabel,
+}: {
+  onSubmitted?: () => void;
+  onDone?: () => void;
+  doneLabel?: string;
+}) {
+  const { strings, language } = useLanguage();
+  const usdToTomanRate = usePlatformRate();
+  const [amountTomanRaw, setAmountTomanRaw] = useState("");
+  const [receiptReference, setReceiptReference] = useState("");
+  const [note, setNote] = useState("");
+  const [state, setState] = useState<SubmitState>("form");
+  const [error, setError] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState<TopUpPayload | null>(null);
+  const [quotedUsdAtSubmit, setQuotedUsdAtSubmit] = useState<number | null>(null);
+
+  const amountToman = Math.floor(parseAmountInput(amountTomanRaw));
+  const amountValid = Number.isFinite(amountToman) && amountToman > 0;
+  const liveQuoteUsd = amountValid ? quoteUsdForToman(amountToman, usdToTomanRate) : NaN;
+
+  async function handleSubmit() {
+    if (!amountValid) {
+      setError(strings.wallet.invalidRialAmount);
+      return;
+    }
+    if (!receiptReference.trim()) {
+      setError(strings.topup.receiptRequired);
+      return;
+    }
+    setError(null);
+    setState("submitting");
+    setQuotedUsdAtSubmit(Number.isFinite(liveQuoteUsd) ? liveQuoteUsd : null);
+    try {
+      const res = await apiFetch("/api/wallet/topup", {
+        method: "POST",
+        body: {
+          method: "irr",
+          amountRial: tomanToRial(amountToman),
+          receiptReference: receiptReference.trim(),
+          ...(note.trim() ? { note: note.trim() } : {}),
+        },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = normalizeTopUps(await res.json().catch(() => null))[0] ?? null;
+      haptic("success");
+      setSubmitted(data);
+      setState("submitted");
+      onSubmitted?.();
+    } catch {
+      setState("error");
+      setError(strings.topup.submitFailed);
+    }
+  }
+
+  if (state === "submitted") {
+    const lockedRate = submitted?.lockedRateTomanPerUsd;
+    const creditedUsd = submitted?.quotedAmountUsd ?? submitted?.amountUsd;
+    return (
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          textAlign: "center",
+          gap: 10,
+          background: "var(--surface-1)",
+          border: "1px solid var(--hairline)",
+          borderRadius: "var(--radius-card)",
+          padding: 24,
+        }}
+      >
+        <IconCircleCheck size={36} stroke={1.5} color="var(--teal-text)" />
+        <span style={{ fontSize: 16, fontWeight: 700, color: "var(--text-1)" }}>
+          {strings.topup.submittedTitle}
+        </span>
+        <span style={{ fontSize: 14, color: "var(--text-1)", fontWeight: 600 }}>
+          {formatGrouped(submitted?.amountToman ?? amountToman, language)} {strings.wallet.toman}
+          {" · "}
+          {formatGrouped(submitted?.amountRial ?? tomanToRial(amountToman), language)}{" "}
+          {strings.wallet.rialWord}
+        </span>
+        {lockedRate != null && (
+          <span style={{ fontSize: 13, color: "var(--text-2)" }}>
+            {strings.wallet.lockedRateWord}: <Num>1 USD = {formatGrouped(lockedRate, "en")}</Num>{" "}
+            {strings.wallet.toman}
+          </span>
+        )}
+        {creditedUsd != null ? (
+          <span style={{ fontSize: 13, color: "var(--text-2)" }}>
+            {strings.wallet.creditedUsdWord}: <Num>${creditedUsd.toFixed(2)}</Num>
+          </span>
+        ) : quotedUsdAtSubmit != null ? (
+          <span style={{ fontSize: 13, color: "var(--text-2)" }}>
+            {strings.wallet.usdQuoteWord}: <Num>${quotedUsdAtSubmit.toFixed(2)}</Num>
+            <span style={{ display: "block", fontSize: 12, marginTop: 2 }}>
+              {strings.wallet.quoteEstimateNote}
+            </span>
+          </span>
+        ) : null}
+        <span style={{ fontSize: 13, color: "var(--text-2)", lineHeight: 1.5 }}>
+          {strings.topup.submittedBody}
+        </span>
+        {onDone && (
+          <button onClick={onDone} className="btn-gold" style={{ padding: "0 28px", marginTop: 6 }}>
+            {doneLabel ?? strings.topup.back}
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <p style={{ fontSize: 13, color: "var(--text-2)", margin: 0, lineHeight: 1.5 }}>
+        {strings.topup.manualIntro}
+      </p>
+      <p style={{ fontSize: 13, color: "var(--text-1)", margin: 0, lineHeight: 1.5, fontWeight: 600 }}>
+        {strings.wallet.rateLockedNote}
+      </p>
+
+      <div style={fieldWrap}>
+        <label htmlFor="rial-topup-amount" style={fieldLabel}>
+          {strings.wallet.rialAmountTomanLabel}
+        </label>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {RIAL_PRESETS_TOMAN.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              className="chip"
+              data-active={amountValid && amountToman === preset}
+              style={{ minHeight: 44 }}
+              onClick={() => {
+                haptic("select");
+                setAmountTomanRaw(String(preset));
+              }}
+            >
+              {formatGrouped(preset, language)} {strings.wallet.toman}
+            </button>
+          ))}
+        </div>
+        <input
+          id="rial-topup-amount"
+          type="text"
+          inputMode="numeric"
+          value={amountTomanRaw}
+          onChange={(e) => setAmountTomanRaw(e.target.value)}
+          style={inputStyle}
+        />
+        {amountValid && (
+          <span style={{ fontSize: 13, color: "var(--text-2)", lineHeight: 1.6 }}>
+            = {formatGrouped(tomanToRial(amountToman), language)} {strings.wallet.rialWord}
+            {Number.isFinite(liveQuoteUsd) && (
+              <>
+                <br />
+                {strings.wallet.usdQuoteWord}: <Num>${liveQuoteUsd.toFixed(2)}</Num> ·{" "}
+                {strings.wallet.currentRateWord}:{" "}
+                <Num>1 USD = {formatGrouped(usdToTomanRate, "en")}</Num> {strings.wallet.toman}
+              </>
+            )}
+          </span>
+        )}
       </div>
 
       <label style={fieldWrap}>

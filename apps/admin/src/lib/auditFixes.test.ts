@@ -5,7 +5,7 @@ import {
   rerollThresholdPct,
   validateListingInput,
 } from "./listings";
-import { normalizeReviewItems, normalizeStats } from "./reviewsApi";
+import { isRialReviewItem, normalizeReviewItems, normalizeStats, rialUsdAtLockedRate } from "./reviewsApi";
 import { isTokenExpired } from "./auth";
 
 describe("listing economics", () => {
@@ -98,5 +98,31 @@ describe("isTokenExpired", () => {
     expect(isTokenExpired(tokenWithExp(Math.floor(now / 1000) - 60), now)).toBe(true);
     expect(isTokenExpired(tokenWithExp(Math.floor(now / 1000) + 3600), now)).toBe(false);
     expect(isTokenExpired("not-a-jwt", now)).toBe(false);
+  });
+});
+
+describe("rial review items", () => {
+  it("normalizes rial top-up/withdrawal queue entries", () => {
+    const [topup] = normalizeReviewItems(
+      { topups: [{ id: 1, status: "pending", method: "irr", currency: "IRR",
+        amountRial: 58_000_000, lockedRateTomanPerUsd: 580_000, quotedAmountUsd: 10 }] },
+      "topups",
+    );
+    expect(topup).toMatchObject({
+      currency: "IRR", amountRial: 58_000_000, amountToman: 5_800_000,
+      lockedRateTomanPerUsd: 580_000, amountUsd: 10,
+    });
+    expect(isRialReviewItem(topup)).toBe(true);
+    const [wd] = normalizeReviewItems(
+      [{ id: 2, status: "pending", method: "irr", amountRial: 29_000_000,
+         lockedRate: 580_000, usdHeld: 5 }],
+      "withdrawals",
+    );
+    expect(wd).toMatchObject({ amountToman: 2_900_000, amountUsd: 5 });
+  });
+  it("recalculates USD at the locked rate for corrections", () => {
+    expect(rialUsdAtLockedRate(58_000_000, 580_000)).toBe(10);
+    expect(rialUsdAtLockedRate(29_000_000, 580_000)).toBe(5);
+    expect(rialUsdAtLockedRate(1000, undefined)).toBeNaN();
   });
 });

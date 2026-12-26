@@ -180,9 +180,18 @@ export function toActivityResponse(t: ActivityRow) {
       quantity = Math.round(Math.abs(Number(t.amount_usd)) / Number(t.item_ticket_price));
     }
   }
+  const meta = (t.metadata ?? {}) as Record<string, unknown>;
+  const metaNumber = (key: string) =>
+    typeof meta[key] === "number" && Number.isFinite(meta[key]) ? (meta[key] as number) : null;
   return {
     id: t.id,
     amountUsd: Number(t.amount_usd),
+    currency: typeof meta.currency === "string" ? meta.currency : "USD",
+    amountRial: metaNumber("amountRial"),
+    amountToman: metaNumber("amountRial") === null ? null : (metaNumber("amountRial") as number) / 10,
+    lockedRateTomanPerUsd: metaNumber("lockedRateTomanPerUsd"),
+    quotedAmountUsd: metaNumber("quotedAmountUsd"),
+    usdHeld: metaNumber("usdHeld"),
     type: t.type,
     createdAt: new Date(t.created_at).getTime(),
     itemId: t.type === "ticket_purchase" || t.type === "refund" || t.type === "payout"

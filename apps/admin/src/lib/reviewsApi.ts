@@ -6,6 +6,12 @@
 //   GET  /api/admin/{topups,withdrawals,kyc}?status=pending
 //   POST /api/admin/{topups,withdrawals,kyc}/:id/approve|reject
 // Action bodies: { amountUsd?, note? } for approve, { reason? } for reject.
+// Rial entries (convert-at-deposit) additionally expose currency "IRR",
+// amountRial, amountToman, lockedRateTomanPerUsd (toman per USD, locked at
+// submission) and the USD credit/hold (quotedAmountUsd / usdHeld /
+// amountUsd). Approving a rial top-up with a corrected amount sends
+// { amountRial, amountUsd } -- amountUsd recalculated at the locked rate --
+// so the backend can store the correction in both currencies.
 //
 // Responses are normalized defensively (bare array or wrapped list, camelCase
 // or snake_case fields) so minor backend naming differences do not break the
@@ -40,6 +46,10 @@ export interface ReviewItem {
   id: string;
   status: string;
   amountUsd?: number;
+  currency?: string;
+  amountRial?: number;
+  amountToman?: number;
+  lockedRateTomanPerUsd?: number;
   method?: string;
   receiptReference?: string;
   destination?: string;
@@ -101,9 +111,27 @@ export function normalizeReviewItems(data: unknown, kind: ReviewKind): ReviewIte
     id: String(raw.id),
     status: String(raw.status ?? "pending"),
     amountUsd:
-      raw.amountUsd !== undefined || raw.amount_usd !== undefined || raw.amount !== undefined
-        ? num(raw.amountUsd ?? raw.amount_usd ?? raw.amount)
+      raw.amountUsd !== undefined ||
+      raw.amount_usd !== undefined ||
+      raw.quotedAmountUsd !== undefined ||
+      raw.usdHeld !== undefined ||
+      raw.amount !== undefined
+        ? num(raw.amountUsd ?? raw.amount_usd ?? raw.quotedAmountUsd ?? raw.usdHeld ?? raw.amount)
         : undefined,
+    currency: typeof raw.currency === "string" ? raw.currency : undefined,
+    amountRial: raw.amountRial != null ? num(raw.amountRial) : undefined,
+    amountToman:
+      raw.amountToman != null
+        ? num(raw.amountToman)
+        : raw.amountRial != null
+          ? num(raw.amountRial) / 10
+          : undefined,
+    lockedRateTomanPerUsd:
+      raw.lockedRateTomanPerUsd != null
+        ? num(raw.lockedRateTomanPerUsd)
+        : raw.lockedRate != null
+          ? num(raw.lockedRate)
+          : undefined,
     method: raw.method,
     receiptReference: raw.receiptReference ?? raw.receipt_reference ?? raw.receiptRef,
     destination: raw.destination,
@@ -146,6 +174,17 @@ export async function fetchReviewQueue(token: string, kind: ReviewKind): Promise
   return items.sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending"));
 }
 
+export function isRialReviewItem(item: ReviewItem): boolean {
+  return item.currency?.toUpperCase() === "IRR" || item.method === "irr";
+}
+
+/** USD value of a rial amount at the item's locked rate (toman per USD),
+ *  rounded to cents. NaN when no locked rate is present. */
+export function rialUsdAtLockedRate(amountRial: number, lockedRateTomanPerUsd?: number): number {
+  if (!lockedRateTomanPerUsd || lockedRateTomanPerUsd <= 0) return NaN;
+  return Math.round((amountRial / 10 / lockedRateTomanPerUsd) * 100) / 100;
+}
+
 export async function reviewAction(
   token: string,
   kind: ReviewKind,
@@ -153,6 +192,7 @@ export async function reviewAction(
   action: "approve" | "reject",
   note?: string,
   amountUsd?: number,
+  amountRial?: number,
 ): Promise<void> {
   const res = await apiFetch(`/api/admin/${kind}/${id}/${action}`, {
     method: "POST",
@@ -161,7 +201,14 @@ export async function reviewAction(
       action === "reject"
         ? { reason: note || undefined }
         : {
-            ...(amountUsd != null && Number.isFinite(amountUsd) ? { amountUsd } : {}),
+            // Rial approve: send amountRial only -- backend recalculates USD
+            // at the locked rate and rejects a USD correction (rate must
+            // never become fluid).
+            ...(amountRial != null && Number.isFinite(amountRial)
+              ? { amountRial }
+              : amountUsd != null && Number.isFinite(amountUsd)
+                ? { amountUsd }
+                : {}),
             note: note || undefined,
           },
   });

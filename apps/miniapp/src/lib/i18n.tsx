@@ -201,6 +201,22 @@ export interface Strings {
     amountRequired: string;
     activityEmptyBody: string;
     topUpRequestLabel: string;
+    rialTopUp: string;
+    rialTopUpDesc: string;
+    usdManualTopUp: string;
+    rialAmountTomanLabel: string;
+    rialWord: string;
+    rateLockedNote: string;
+    currentRateWord: string;
+    usdQuoteWord: string;
+    creditedUsdWord: string;
+    lockedRateWord: string;
+    quoteEstimateNote: string;
+    rialDestinationHint: string;
+    usdHeldWord: string;
+    rialPayoutWord: string;
+    withdrawCurrencyLabel: string;
+    invalidRialAmount: string;
   };
   settings: {
     verification: string;
@@ -536,6 +552,22 @@ const en: Strings = {
     amountRequired: "Enter an amount greater than 0.",
     activityEmptyBody: "Top-ups, ticket purchases and payouts will show up here.",
     topUpRequestLabel: "Top-up",
+    rialTopUp: "Rial top-up",
+    rialTopUpDesc: "Pay in rial/toman, credited in USD at the locked rate",
+    usdManualTopUp: "USD manual top-up",
+    rialAmountTomanLabel: "Amount (toman)",
+    rialWord: "rial",
+    rateLockedNote: "The exchange rate is locked when you submit and never changes afterwards. Your balance stays in USD.",
+    currentRateWord: "Current rate",
+    usdQuoteWord: "You receive about",
+    creditedUsdWord: "USD credited",
+    lockedRateWord: "Locked rate",
+    quoteEstimateNote: "Estimated at the current rate — the exact USD is fixed by the locked rate on submission.",
+    rialDestinationHint: "Card number / IBAN (Sheba) for the rial payout",
+    usdHeldWord: "USD held",
+    rialPayoutWord: "Rial payout",
+    withdrawCurrencyLabel: "Payout currency",
+    invalidRialAmount: "Enter an amount in toman greater than 0.",
     starsQuote: "Quoted",
   },
   settings: {
@@ -877,6 +909,22 @@ const fa: Strings = {
     amountRequired: "مبلغی بیشتر از صفر وارد کنید.",
     activityEmptyBody: "شارژها، خرید بلیت‌ها و پرداخت‌ها اینجا نمایش داده می‌شوند.",
     topUpRequestLabel: "شارژ",
+    rialTopUp: "شارژ ریالی",
+    rialTopUpDesc: "پرداخت با ریال/تومان، شارژ دلاری با نرخ قفل‌شده",
+    usdManualTopUp: "شارژ دستی دلاری",
+    rialAmountTomanLabel: "مبلغ (تومان)",
+    rialWord: "ریال",
+    rateLockedNote: "نرخ ارز هنگام ارسال درخواست قفل می‌شود و بعد از آن هرگز تغییر نمی‌کند. موجودی شما دلاری می‌ماند.",
+    currentRateWord: "نرخ فعلی",
+    usdQuoteWord: "حدوداً دریافت می‌کنید",
+    creditedUsdWord: "دلار شارژشده",
+    lockedRateWord: "نرخ قفل‌شده",
+    quoteEstimateNote: "برآورد با نرخ فعلی است — مبلغ دقیق دلاری با نرخ قفل‌شده هنگام ارسال ثابت می‌شود.",
+    rialDestinationHint: "شماره کارت / شبا برای پرداخت ریالی",
+    usdHeldWord: "دلار نگه‌داشته‌شده",
+    rialPayoutWord: "پرداخت ریالی",
+    withdrawCurrencyLabel: "ارز پرداخت",
+    invalidRialAmount: "مبلغی به تومان و بیشتر از صفر وارد کنید.",
     starsQuote: "نرخ اعلام‌شده",
   },
   settings: {

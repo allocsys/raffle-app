@@ -27,8 +27,8 @@ import {
 import { BottomSheet, EmptyState, ErrorState, SectionHeader } from "@/components/ui";
 import { haptic, openTelegramInvoice } from "@/lib/telegram";
 import { useLanguage, Num, type Strings } from "@/lib/i18n";
-import { ManualTopUpForm, type TopUpMethodId, type TopUpCompleteResult } from "@/screens/TopUpDetail";
-import { apiFetch } from "@/lib/api";
+import { ManualTopUpForm, RialTopUpForm, type TopUpMethodId, type TopUpCompleteResult } from "@/screens/TopUpDetail";
+import { apiFetch, newIdempotencyKey } from "@/lib/api";
 import {
   normalizeNotifications,
   normalizeStarsQuote,
@@ -39,11 +39,17 @@ import {
 } from "@/lib/contracts";
 import { usePlatformRate } from "@/lib/platformRate";
 import {
+  formatGrouped,
+  isRialEntry,
   normalizeWithdrawals,
+  parseAmountInput,
   pendingRequests,
+  quoteUsdForToman,
   settledRequests,
+  tomanToRial,
   toWalletRequests,
   usdToToman,
+  validateRialWithdrawal,
   validateStarsAmount,
   validateWithdrawal,
   type WalletRequest,
@@ -85,6 +91,13 @@ interface Transaction {
   createdAt: number;
   itemTitle?: string;
   quantity?: number;
+  // Rial entries (convert-at-deposit): original rial/toman amount and the
+  // rate locked at submission; amountUsd is the credited/held USD.
+  currency?: string;
+  amountRial?: number;
+  amountToman?: number;
+  lockedRateTomanPerUsd?: number;
+  lockedRate?: number;
 }
 
 function txLabel(type: TxType, txType: Strings["wallet"]["txType"]): string {
@@ -125,11 +138,11 @@ function formatDate(ms: number): string {
 }
 
 type SheetKind = "topup" | "withdraw" | null;
-type TopUpStep = "choose" | "manual" | "stars-amount" | "stars-quote" | "stars-confirming" | "stars-failed";
+type TopUpStep = "choose" | "manual" | "rial" | "stars-amount" | "stars-quote" | "stars-confirming" | "stars-failed";
 type WithdrawStep = "form" | "confirm" | "done";
 
 export function Wallet({ onStarsComplete }: WalletProps) {
-  const { strings, dir } = useLanguage();
+  const { strings, dir, language } = useLanguage();
   const usdToTomanRate = usePlatformRate();
   const [balanceUsd, setBalanceUsd] = useState(0);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -162,6 +175,12 @@ export function Wallet({ onStarsComplete }: WalletProps) {
   const [withdrawDestination, setWithdrawDestination] = useState("");
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
   const [withdrawSubmitting, setWithdrawSubmitting] = useState(false);
+  const [withdrawCurrency, setWithdrawCurrency] = useState<"USD" | "IRR">("USD");
+  const [withdrawTomanAmount, setWithdrawTomanAmount] = useState("");
+  const [withdrawResult, setWithdrawResult] = useState<Withdrawal | null>(null);
+  // One idempotency key per rial-withdrawal attempt, reused on retry of the
+  // same attempt (same pattern as ticket purchase in ItemDetail).
+  const withdrawIdempotencyRef = useRef<string | null>(null);
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -332,56 +351,94 @@ export function Wallet({ onStarsComplete }: WalletProps) {
     }
   }
 
-  // ---- Withdraw flow: form -> confirm -> done ----
+  // ---- Withdraw flow: form -> confirm -> done (USD or rial payout) ----
+  // Rial: amount entered in toman, USD held at the rate locked on submission
+  // (convert-at-deposit rule); balance stays USD.
+  function withdrawValidationError(error: "amount" | "balance" | "destination"): string {
+    return error === "amount"
+      ? withdrawCurrency === "IRR"
+        ? strings.wallet.invalidRialAmount
+        : strings.wallet.amountRequired
+      : error === "balance"
+        ? strings.wallet.amountExceedsBalance
+        : strings.wallet.destinationRequired;
+  }
+
   function reviewWithdrawal() {
-    const validated = validateWithdrawal({
-      amountRaw: withdrawAmount,
-      balanceUsd,
-      destination: withdrawDestination,
-    });
+    const validated =
+      withdrawCurrency === "IRR"
+        ? validateRialWithdrawal({
+            amountTomanRaw: withdrawTomanAmount,
+            balanceUsd,
+            usdToTomanRate,
+            destination: withdrawDestination,
+          })
+        : validateWithdrawal({
+            amountRaw: withdrawAmount,
+            balanceUsd,
+            destination: withdrawDestination,
+          });
     if (!validated.ok) {
-      setWithdrawError(
-        validated.error === "amount"
-          ? strings.wallet.amountRequired
-          : validated.error === "balance"
-            ? strings.wallet.amountExceedsBalance
-            : strings.wallet.destinationRequired,
-      );
+      setWithdrawError(withdrawValidationError(validated.error));
       return;
     }
     setWithdrawError(null);
+    withdrawIdempotencyRef.current = newIdempotencyKey();
     haptic("tap");
     setWithdrawStep("confirm");
   }
 
   async function submitWithdrawal() {
-    const validated = validateWithdrawal({
-      amountRaw: withdrawAmount,
-      balanceUsd,
-      destination: withdrawDestination,
-    });
-    if (!validated.ok) {
+    const isRial = withdrawCurrency === "IRR";
+    const rial = isRial
+      ? validateRialWithdrawal({
+          amountTomanRaw: withdrawTomanAmount,
+          balanceUsd,
+          usdToTomanRate,
+          destination: withdrawDestination,
+        })
+      : null;
+    const usd = isRial
+      ? null
+      : validateWithdrawal({
+          amountRaw: withdrawAmount,
+          balanceUsd,
+          destination: withdrawDestination,
+        });
+    if ((rial && !rial.ok) || (usd && !usd.ok)) {
       setWithdrawStep("form");
       return;
     }
     setWithdrawSubmitting(true);
     setWithdrawError(null);
     try {
-      const res = await apiFetch("/api/wallet/withdrawals", {
-        method: "POST",
-        body: {
-          amountUsd: validated.amountUsd,
-          method: withdrawMethod,
-          destination: withdrawDestination.trim(),
-        },
-      });
+      const body =
+        rial && rial.ok
+          ? {
+              currency: "IRR",
+              amountRial: rial.amountRial,
+              method: "irr",
+              destination: withdrawDestination.trim(),
+              idempotencyKey: withdrawIdempotencyRef.current ?? newIdempotencyKey(),
+            }
+          : {
+              amountUsd: usd && usd.ok ? usd.amountUsd : 0,
+              method: withdrawMethod,
+              destination: withdrawDestination.trim(),
+            };
+      const res = await apiFetch("/api/wallet/withdrawals", { method: "POST", body });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json().catch(() => null);
+      setWithdrawResult(normalizeWithdrawals(data)[0] ?? null);
+      withdrawIdempotencyRef.current = null;
       haptic("success");
       setWithdrawStep("done");
       setWithdrawAmount("");
+      setWithdrawTomanAmount("");
       setWithdrawDestination("");
       refreshAll();
     } catch {
+      // Keep the idempotency key: retrying this attempt reuses it.
       setWithdrawError(strings.wallet.withdrawalFailed);
       setWithdrawStep("form");
     } finally {
@@ -414,6 +471,8 @@ export function Wallet({ onStarsComplete }: WalletProps) {
         return strings.wallet.methodCrypto;
       case "stars":
         return "Telegram Stars";
+      case "irr":
+        return strings.wallet.rialTopUp;
       case "other":
         return strings.wallet.methodOther;
       default:
@@ -438,6 +497,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
     haptic("tap");
     setWithdrawStep("form");
     setWithdrawError(null);
+    setWithdrawResult(null);
     setSheet("withdraw");
   }
 
@@ -500,7 +560,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
               <Num>${balanceUsd.toFixed(2)}</Num>
             </p>
             <p style={{ fontSize: 13, color: "var(--text-2)", margin: "4px 0 0" }}>
-              ≈ <Num>{usdToToman(balanceUsd, usdToTomanRate).toLocaleString()}</Num>{" "}
+              ≈ {formatGrouped(usdToToman(balanceUsd, usdToTomanRate), language)}{" "}
               {strings.wallet.toman}
             </p>
           </>
@@ -757,6 +817,30 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                           </>
                         )}
                         <Num>{formatDate(tx.createdAt)}</Num>
+                        {isRialEntry(tx) && (tx.amountToman != null || tx.amountRial != null) && (
+                          <>
+                            {" · "}
+                            {formatGrouped(tx.amountToman ?? (tx.amountRial ?? 0) / 10, language)}{" "}
+                            {strings.wallet.toman}
+                            {tx.amountRial != null && (
+                              <>
+                                {" ("}
+                                {formatGrouped(tx.amountRial, language)} {strings.wallet.rialWord}
+                                {")"}
+                              </>
+                            )}
+                            {(tx.lockedRateTomanPerUsd ?? tx.lockedRate) != null && (
+                              <>
+                                {" · "}
+                                {strings.wallet.lockedRateWord}{" "}
+                                <Num>
+                                  1 USD ={" "}
+                                  {formatGrouped(tx.lockedRateTomanPerUsd ?? tx.lockedRate ?? 0, "en")}
+                                </Num>
+                              </>
+                            )}
+                          </>
+                        )}
                       </span>
                     </span>
                     <span style={{ fontSize: 14, fontWeight: 700, color: credit ? "var(--teal-text)" : "var(--text-1)" }}>
@@ -797,12 +881,22 @@ export function Wallet({ onStarsComplete }: WalletProps) {
               </p>
               <MethodCard
                 icon={<IconReceipt size={22} />}
-                title={strings.wallet.manualTopUp}
+                title={strings.wallet.usdManualTopUp}
                 description={strings.wallet.manualTopUpDesc}
                 chevronStyle={chevron}
                 onClick={() => {
                   haptic("tap");
                   setTopUpStep("manual");
+                }}
+              />
+              <MethodCard
+                icon={<IconWallet size={22} />}
+                title={strings.wallet.rialTopUp}
+                description={strings.wallet.rialTopUpDesc}
+                chevronStyle={chevron}
+                onClick={() => {
+                  haptic("tap");
+                  setTopUpStep("rial");
                 }}
               />
               <MethodCard
@@ -824,6 +918,17 @@ export function Wallet({ onStarsComplete }: WalletProps) {
             <>
               <BackButton label={strings.wallet.backWord} dir={dir} onClick={() => setTopUpStep("choose")} />
               <ManualTopUpForm
+                onSubmitted={refreshAll}
+                onDone={() => setSheet(null)}
+                doneLabel={strings.wallet.doneWord}
+              />
+            </>
+          )}
+
+          {topUpStep === "rial" && (
+            <>
+              <BackButton label={strings.wallet.backWord} dir={dir} onClick={() => setTopUpStep("choose")} />
+              <RialTopUpForm
                 onSubmitted={refreshAll}
                 onDone={() => setSheet(null)}
                 doneLabel={strings.wallet.doneWord}
@@ -968,9 +1073,98 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                 <span>{strings.wallet.availableWord}</span>
                 <span style={{ fontWeight: 700, color: "var(--text-1)" }}>
                   <Num>${balanceUsd.toFixed(2)}</Num> ·{" "}
-                  <Num>{usdToToman(balanceUsd, usdToTomanRate).toLocaleString()}</Num> {strings.wallet.toman}
+                  {formatGrouped(usdToToman(balanceUsd, usdToTomanRate), language)} {strings.wallet.toman}
                 </span>
               </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <span style={fieldLabel}>{strings.wallet.withdrawCurrencyLabel}</span>
+                <div style={{ display: "flex", gap: 8 }} role="group" aria-label={strings.wallet.withdrawCurrencyLabel}>
+                  {(
+                    [
+                      ["USD", "USD"],
+                      ["IRR", strings.wallet.rialTopUp],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={withdrawCurrency === id}
+                      onClick={() => {
+                        haptic("select");
+                        setWithdrawCurrency(id);
+                        setWithdrawError(null);
+                      }}
+                      style={{
+                        flex: 1,
+                        minHeight: 48,
+                        padding: "8px 4px",
+                        borderRadius: "var(--radius-sm)",
+                        border: `1px solid ${withdrawCurrency === id ? "var(--gold)" : "var(--hairline)"}`,
+                        background: withdrawCurrency === id ? "var(--bg-accent)" : "var(--surface-1)",
+                        color: withdrawCurrency === id ? "var(--gold-text)" : "var(--text-2)",
+                        fontSize: 13,
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {withdrawCurrency === "IRR" ? (
+                <div style={fieldWrap}>
+                  <label htmlFor="withdraw-amount-toman" style={fieldLabel}>
+                    {strings.wallet.rialAmountTomanLabel}
+                  </label>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <input
+                      id="withdraw-amount-toman"
+                      type="text"
+                      inputMode="numeric"
+                      value={withdrawTomanAmount}
+                      onChange={(e) => setWithdrawTomanAmount(e.target.value)}
+                      style={{ ...inputStyle, flex: 1 }}
+                    />
+                    <button
+                      type="button"
+                      className="chip"
+                      style={{ minHeight: 48 }}
+                      onClick={() => {
+                        haptic("select");
+                        setWithdrawTomanAmount(String(Math.floor(balanceUsd * usdToTomanRate)));
+                      }}
+                    >
+                      {strings.wallet.maxWord}
+                    </button>
+                  </div>
+                  {Math.floor(parseAmountInput(withdrawTomanAmount)) > 0 && (
+                    <span style={{ fontSize: 13, color: "var(--text-2)", lineHeight: 1.6 }}>
+                      {strings.wallet.rialPayoutWord}:{" "}
+                      {formatGrouped(
+                        tomanToRial(Math.floor(parseAmountInput(withdrawTomanAmount))),
+                        language,
+                      )}{" "}
+                      {strings.wallet.rialWord}
+                      <br />
+                      {strings.wallet.usdHeldWord}:{" "}
+                      <Num>
+                        $
+                        {quoteUsdForToman(
+                          Math.floor(parseAmountInput(withdrawTomanAmount)),
+                          usdToTomanRate,
+                        ).toFixed(2)}
+                      </Num>{" "}
+                      · {strings.wallet.currentRateWord}:{" "}
+                      <Num>1 USD = {formatGrouped(usdToTomanRate, "en")}</Num>{" "}
+                      {strings.wallet.toman}
+                    </span>
+                  )}
+                  <span style={{ fontSize: 12, color: "var(--text-2)", lineHeight: 1.5 }}>
+                    {strings.wallet.rateLockedNote}
+                  </span>
+                </div>
+              ) : (
               <div style={fieldWrap}>
                 <label htmlFor="withdraw-amount" style={fieldLabel}>
                   {strings.wallet.withdrawalAmount}
@@ -1000,11 +1194,13 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                 </div>
                 {Number(withdrawAmount) > 0 && Number.isFinite(Number(withdrawAmount)) && (
                   <span style={{ fontSize: 12, color: "var(--text-2)" }}>
-                    ≈ <Num>{usdToToman(Number(withdrawAmount), usdToTomanRate).toLocaleString()}</Num>{" "}
+                    ≈ {formatGrouped(usdToToman(parseAmountInput(withdrawAmount) || 0, usdToTomanRate), language)}{" "}
                     {strings.wallet.toman}
                   </span>
                 )}
               </div>
+              )}
+              {withdrawCurrency === "USD" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <span style={fieldLabel}>{strings.wallet.payoutMethod}</span>
                 <div style={{ display: "flex", gap: 8 }} role="group" aria-label={strings.wallet.payoutMethod}>
@@ -1041,13 +1237,18 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                   ))}
                 </div>
               </div>
+              )}
               <label style={fieldWrap}>
                 <span style={fieldLabel}>{strings.wallet.destination}</span>
                 <input
                   type="text"
                   value={withdrawDestination}
                   onChange={(e) => setWithdrawDestination(e.target.value)}
-                  placeholder={strings.wallet.destinationHint}
+                  placeholder={
+                    withdrawCurrency === "IRR"
+                      ? strings.wallet.rialDestinationHint
+                      : strings.wallet.destinationHint
+                  }
                   maxLength={300}
                   style={inputStyle}
                 />
@@ -1075,18 +1276,49 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                   flexDirection: "column",
                 }}
               >
-                <SummaryRow label={strings.wallet.withdrawalAmount}>
-                  <Num>${Number(withdrawAmount).toFixed(2)}</Num> ·{" "}
-                  <Num>{usdToToman(Number(withdrawAmount), usdToTomanRate).toLocaleString()}</Num>{" "}
-                  {strings.wallet.toman}
-                </SummaryRow>
-                <SummaryRow label={strings.wallet.payoutMethod}>
-                  {withdrawMethod === "bank_transfer"
-                    ? strings.wallet.methodBank
-                    : withdrawMethod === "crypto"
-                      ? strings.wallet.methodCrypto
-                      : strings.wallet.methodOther}
-                </SummaryRow>
+                {withdrawCurrency === "IRR" ? (
+                  <>
+                    <SummaryRow label={strings.wallet.rialAmountTomanLabel}>
+                      {formatGrouped(Math.floor(parseAmountInput(withdrawTomanAmount) || 0), language)}{" "}
+                      {strings.wallet.toman}
+                    </SummaryRow>
+                    <SummaryRow label={strings.wallet.rialPayoutWord}>
+                      {formatGrouped(
+                        tomanToRial(Math.floor(parseAmountInput(withdrawTomanAmount) || 0)),
+                        language,
+                      )}{" "}
+                      {strings.wallet.rialWord}
+                    </SummaryRow>
+                    <SummaryRow label={strings.wallet.lockedRateWord}>
+                      <Num>1 USD = {formatGrouped(usdToTomanRate, "en")}</Num>{" "}
+                      {strings.wallet.toman}
+                    </SummaryRow>
+                    <SummaryRow label={strings.wallet.usdHeldWord}>
+                      <Num>
+                        $
+                        {quoteUsdForToman(
+                          Math.floor(parseAmountInput(withdrawTomanAmount) || 0),
+                          usdToTomanRate,
+                        ).toFixed(2)}
+                      </Num>
+                    </SummaryRow>
+                  </>
+                ) : (
+                  <>
+                    <SummaryRow label={strings.wallet.withdrawalAmount}>
+                      <Num>${(parseAmountInput(withdrawAmount) || 0).toFixed(2)}</Num> ·{" "}
+                      {formatGrouped(usdToToman(parseAmountInput(withdrawAmount) || 0, usdToTomanRate), language)}{" "}
+                      {strings.wallet.toman}
+                    </SummaryRow>
+                    <SummaryRow label={strings.wallet.payoutMethod}>
+                      {withdrawMethod === "bank_transfer"
+                        ? strings.wallet.methodBank
+                        : withdrawMethod === "crypto"
+                          ? strings.wallet.methodCrypto
+                          : strings.wallet.methodOther}
+                    </SummaryRow>
+                  </>
+                )}
                 <SummaryRow label={strings.wallet.destination} last>
                   <span style={{ wordBreak: "break-all" }}>{withdrawDestination.trim()}</span>
                 </SummaryRow>
@@ -1132,6 +1364,36 @@ export function Wallet({ onStarsComplete }: WalletProps) {
               <span style={{ fontSize: 15, fontWeight: 700, color: "var(--text-1)" }}>
                 {strings.wallet.withdrawalSubmitted}
               </span>
+              {withdrawResult && isRialEntry(withdrawResult) && (
+                <span style={{ fontSize: 13, color: "var(--text-2)", lineHeight: 1.6 }}>
+                  {withdrawResult.amountToman != null && (
+                    <>
+                      {formatGrouped(withdrawResult.amountToman, language)} {strings.wallet.toman}
+                      {withdrawResult.amountRial != null &&
+                        ` · ${formatGrouped(withdrawResult.amountRial, language)} ${strings.wallet.rialWord}`}
+                      <br />
+                    </>
+                  )}
+                  {withdrawResult.lockedRateTomanPerUsd != null && (
+                    <>
+                      {strings.wallet.lockedRateWord}:{" "}
+                      <Num>
+                        1 USD = {formatGrouped(withdrawResult.lockedRateTomanPerUsd, "en")}
+                      </Num>{" "}
+                      {strings.wallet.toman}
+                      <br />
+                    </>
+                  )}
+                  {(withdrawResult.usdHeld ?? withdrawResult.amountUsd) != null && (
+                    <>
+                      {strings.wallet.usdHeldWord}:{" "}
+                      <Num>
+                        ${(withdrawResult.usdHeld ?? withdrawResult.amountUsd).toFixed(2)}
+                      </Num>
+                    </>
+                  )}
+                </span>
+              )}
               <button className="btn-gold" onClick={() => setSheet(null)} style={{ padding: "0 28px", marginTop: 6 }}>
                 {strings.wallet.doneWord}
               </button>
@@ -1154,7 +1416,9 @@ function RequestRow({
   statusLabel: (status: string) => string;
   methodLabel: (method?: string) => string;
 }) {
+  const { language } = useLanguage();
   const status = request.status.trim().toLowerCase();
+  const rial = isRialEntry(request);
   const pill =
     status === "rejected" || status === "cancelled"
       ? { bg: "rgba(255,107,74,0.14)", color: "var(--coral-text)" }
@@ -1197,6 +1461,26 @@ function RequestRow({
           {" · "}
           {methodLabel(request.method)}
         </span>
+        {rial && (request.amountToman != null || request.amountRial != null) && (
+          <span style={{ fontSize: 12, color: "var(--text-2)", lineHeight: 1.5 }}>
+            {formatGrouped(request.amountToman ?? (request.amountRial ?? 0) / 10, language)}{" "}
+            {strings.wallet.toman}
+            {request.amountRial != null && (
+              <>
+                {" · "}
+                {formatGrouped(request.amountRial, language)} {strings.wallet.rialWord}
+              </>
+            )}
+            {request.lockedRateTomanPerUsd != null && (
+              <>
+                <br />
+                {strings.wallet.lockedRateWord}{" "}
+                <Num>1 USD = {formatGrouped(request.lockedRateTomanPerUsd, "en")}</Num>{" "}
+                {strings.wallet.toman}
+              </>
+            )}
+          </span>
+        )}
         {request.createdAtMs != null && (
           <span style={{ fontSize: 12, color: "var(--text-2)" }}>
             <Num>{formatDate(request.createdAtMs)}</Num>
