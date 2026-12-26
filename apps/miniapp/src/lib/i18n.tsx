@@ -24,7 +24,7 @@ export interface Strings {
     ended: string;
     retry: string;
   };
-  tabs: { feed: string; watchlist: string; wallet: string; profile: string };
+  tabs: { feed: string; watchlist: string; tickets: string; wallet: string; profile: string };
   feed: {
     brand: string;
     liveNow: string;
@@ -39,6 +39,17 @@ export interface Strings {
     loading: string;
     loadError: string;
     empty: string;
+    searchPlaceholder: string;
+    sortEnding: string;
+    sortPriceAsc: string;
+    sortPriceDesc: string;
+    sortPopular: string;
+    sortOdds: string;
+    allCategories: string;
+    noResults: string;
+    clearFilters: string;
+    refresh: string;
+    resultsWord: string;
   };
   itemCard: {
     perTicket: string;
@@ -46,6 +57,8 @@ export interface Strings {
     sold: string;
     addToWatchlist: string;
     removeFromWatchlist: string;
+    ticketsLeftWord: string;
+    almostFull: string;
   };
   watchlist: {
     title: string;
@@ -78,6 +91,10 @@ export interface Strings {
     rerollThreshold: string;
     viewResult: string;
     buying: string;
+    yourChance: string;
+    chanceNote: string;
+    balanceWord: string;
+    maxWord: string;
     buyErrors: {
       insufficientBalance: string;
       itemNotOpen: string;
@@ -158,6 +175,9 @@ export interface Strings {
     topUpsTitle: string;
     notificationsTitle: string;
     starsQuote: string;
+    activityTitle: string;
+    unreadWord: string;
+    markRead: string;
   };
   settings: {
     verification: string;
@@ -286,6 +306,24 @@ export interface Strings {
     brand: string;
     sharePng: string;
     downloadPng: string;
+    styleWord: string;
+  };
+  myTickets: {
+    title: string;
+    subtitle: string;
+    emptyHeadline: string;
+    emptyBody: string;
+    browseFeed: string;
+    loading: string;
+    loadError: string;
+    unavailable: string;
+    ticketNumbers: string;
+    drawIn: string;
+    statusOpen: string;
+    statusWon: string;
+    statusLost: string;
+    statusRefunded: string;
+    statusPending: string;
   };
 }
 
@@ -299,7 +337,7 @@ const en: Strings = {
     ended: "Ended",
     retry: "Retry",
   },
-  tabs: { feed: "Feed", watchlist: "Watchlist", wallet: "Wallet", profile: "Profile" },
+  tabs: { feed: "Feed", watchlist: "Watchlist", tickets: "My tickets", wallet: "Wallet", profile: "Profile" },
   feed: {
     brand: "Raffle",
     liveNow: "Live now",
@@ -314,6 +352,17 @@ const en: Strings = {
     loading: "Loading items...",
     loadError: "Couldn't load items. Try again shortly.",
     empty: "No live raffles right now. Check back soon.",
+    searchPlaceholder: "Search raffles…",
+    sortEnding: "Ending soon",
+    sortPriceAsc: "Price ↑",
+    sortPriceDesc: "Price ↓",
+    sortPopular: "Almost full",
+    sortOdds: "Best odds",
+    allCategories: "All",
+    noResults: "No raffles match your search.",
+    clearFilters: "Clear filters",
+    refresh: "Refresh",
+    resultsWord: "raffles",
   },
   itemCard: {
     perTicket: "/ticket",
@@ -321,6 +370,8 @@ const en: Strings = {
     sold: "sold",
     addToWatchlist: "Add to watchlist",
     removeFromWatchlist: "Remove from watchlist",
+    ticketsLeftWord: "left",
+    almostFull: "Almost full",
   },
   watchlist: {
     title: "Watchlist",
@@ -353,6 +404,10 @@ const en: Strings = {
     rerollThreshold: "Reroll threshold",
     viewResult: "View result",
     buying: "Buying...",
+    yourChance: "Your chance with this many tickets",
+    chanceNote: "Based on tickets sold so far plus yours. Final odds depend on total tickets sold at draw time.",
+    balanceWord: "Balance",
+    maxWord: "Max",
     buyErrors: {
       insufficientBalance: "Not enough balance. Top up your wallet first.",
       itemNotOpen: "This item is no longer open for purchase.",
@@ -432,6 +487,9 @@ const en: Strings = {
     statusCancelled: "Cancelled",
     topUpsTitle: "Top-up requests",
     notificationsTitle: "Notifications",
+    activityTitle: "Activity",
+    unreadWord: "new",
+    markRead: "Mark read",
     starsQuote: "Quoted",
   },
   settings: {
@@ -561,6 +619,24 @@ const en: Strings = {
     brand: "Raffle",
     sharePng: "Share image",
     downloadPng: "Download PNG",
+    styleWord: "Card style",
+  },
+  myTickets: {
+    title: "My tickets",
+    subtitle: "Every raffle you have entered",
+    emptyHeadline: "No tickets yet",
+    emptyBody: "Buy a ticket and it will show up here with its numbers.",
+    browseFeed: "Browse raffles",
+    loading: "Loading your tickets...",
+    loadError: "Couldn't load your tickets. Try again shortly.",
+    unavailable: "Ticket history isn't available yet — your purchases are still recorded in Wallet activity.",
+    ticketNumbers: "Your numbers",
+    drawIn: "Draw in",
+    statusOpen: "In the draw",
+    statusWon: "Won",
+    statusLost: "Not drawn",
+    statusRefunded: "Refunded",
+    statusPending: "Pending",
   },
 };
 
@@ -579,7 +655,7 @@ const fa: Strings = {
     ended: "پایان یافت",
     retry: "تلاش مجدد",
   },
-  tabs: { feed: "فید", watchlist: "علاقه‌مندی‌ها", wallet: "کیف پول", profile: "پروفایل" },
+  tabs: { feed: "فید", watchlist: "علاقه‌مندی‌ها", tickets: "بلیت‌های من", wallet: "کیف پول", profile: "پروفایل" },
   feed: {
     brand: "رافل",
     liveNow: "در حال برگزاری",
@@ -594,6 +670,17 @@ const fa: Strings = {
     loading: "در حال بارگذاری آیتم‌ها...",
     loadError: "بارگذاری آیتم‌ها با خطا مواجه شد. کمی بعد دوباره امتحان کنید.",
     empty: "در حال حاضر قرعه‌کشی فعالی نیست. کمی بعد دوباره سر بزنید.",
+    searchPlaceholder: "جستجوی قرعه‌کشی…",
+    sortEnding: "رو به پایان",
+    sortPriceAsc: "قیمت ↑",
+    sortPriceDesc: "قیمت ↓",
+    sortPopular: "نزدیک به تکمیل",
+    sortOdds: "بهترین شانس",
+    allCategories: "همه",
+    noResults: "قرعه‌کشی‌ای با جستجوی شما مطابقت ندارد.",
+    clearFilters: "پاک کردن فیلترها",
+    refresh: "بازنشانی",
+    resultsWord: "قرعه‌کشی",
   },
   itemCard: {
     perTicket: "/بلیت",
@@ -601,6 +688,8 @@ const fa: Strings = {
     sold: "فروخته شده",
     addToWatchlist: "افزودن به علاقه‌مندی‌ها",
     removeFromWatchlist: "حذف از علاقه‌مندی‌ها",
+    ticketsLeftWord: "باقی مانده",
+    almostFull: "نزدیک به تکمیل",
   },
   watchlist: {
     title: "علاقه‌مندی‌ها",
@@ -633,6 +722,10 @@ const fa: Strings = {
     rerollThreshold: "حد تکرار قرعه‌کشی",
     viewResult: "مشاهده نتیجه",
     buying: "در حال خرید...",
+    yourChance: "شانس شما با این تعداد بلیت",
+    chanceNote: "بر اساس بلیت‌های فروخته‌شده تا کنون به‌علاوه بلیت‌های شما. شانس نهایی به مجموع بلیت‌های فروخته‌شده هنگام قرعه‌کشی بستگی دارد.",
+    balanceWord: "موجودی",
+    maxWord: "حداکثر",
     buyErrors: {
       insufficientBalance: "موجودی کافی نیست. ابتدا کیف پول خود را شارژ کنید.",
       itemNotOpen: "این آیتم دیگر برای خرید باز نیست.",
@@ -712,6 +805,9 @@ const fa: Strings = {
     statusCancelled: "لغو شده",
     topUpsTitle: "درخواست‌های شارژ",
     notificationsTitle: "اعلان‌ها",
+    activityTitle: "فعالیت‌ها",
+    unreadWord: "جدید",
+    markRead: "خوانده شد",
     starsQuote: "نرخ اعلام‌شده",
   },
   settings: {
@@ -841,6 +937,24 @@ const fa: Strings = {
     brand: "رافل",
     sharePng: "اشتراک‌گذاری تصویر",
     downloadPng: "دانلود PNG",
+    styleWord: "سبک کارت",
+  },
+  myTickets: {
+    title: "بلیت‌های من",
+    subtitle: "همه قرعه‌کشی‌هایی که در آن‌ها شرکت کرده‌اید",
+    emptyHeadline: "هنوز بلیتی ندارید",
+    emptyBody: "بلیت بخرید تا با شماره‌هایش اینجا نمایش داده شود.",
+    browseFeed: "مشاهده قرعه‌کشی‌ها",
+    loading: "در حال بارگذاری بلیت‌های شما...",
+    loadError: "بارگذاری بلیت‌ها با خطا مواجه شد. کمی بعد دوباره امتحان کنید.",
+    unavailable: "سابقه بلیت‌ها هنوز در دسترس نیست — خریدهای شما در فعالیت‌های کیف پول ثبت می‌شود.",
+    ticketNumbers: "شماره‌های شما",
+    drawIn: "تا قرعه‌کشی",
+    statusOpen: "در قرعه‌کشی",
+    statusWon: "برنده",
+    statusLost: "برنده نشد",
+    statusRefunded: "بازپرداخت شد",
+    statusPending: "در انتظار",
   },
 };
 

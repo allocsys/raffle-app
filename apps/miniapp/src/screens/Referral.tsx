@@ -14,7 +14,9 @@
 // those who only joined — a real breakdown of real data, not a target/threshold that doesn't
 // exist yet. If a real tiered-rewards mechanism gets built later, this is the place to add it.
 import { useEffect, useState } from "react";
-import { IconShare } from "@tabler/icons-react";
+import { IconCopy, IconShare } from "@tabler/icons-react";
+import { ErrorState } from "@/components/ui";
+import { haptic } from "@/lib/telegram";
 import { useLanguage, Ltr, Num } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
 import { normalizeReferral, type ReferralPayload } from "@/lib/contracts";
@@ -44,6 +46,7 @@ export function Referral({ onBack }: ReferralProps) {
   const [data, setData] = useState<ReferralData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -66,22 +69,37 @@ export function Referral({ onBack }: ReferralProps) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadKey]);
 
   async function handleCopy() {
     if (!data) return;
+    try {
+      await navigator.clipboard.writeText(data.referralLink);
+      haptic("success");
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard blocked: the visible link is still selectable by hand.
+    }
+  }
+
+  async function handleShare() {
+    if (!data) return;
+    haptic("tap");
     try {
       if (navigator.share) {
         await navigator.share({ url: data.referralLink });
         return;
       }
-      await navigator.clipboard.writeText(data.referralLink);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
     } catch {
-      // Share sheet dismissed or clipboard blocked: do not claim "Copied".
-      // The visible link text is still selectable/copyable by hand.
+      return; // share sheet dismissed
     }
+    // Telegram-native share sheet fallback.
+    window.open(
+      `https://t.me/share/url?url=${encodeURIComponent(data.referralLink)}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
   }
 
   return (
@@ -97,8 +115,13 @@ export function Referral({ onBack }: ReferralProps) {
         {strings.referral.title}
       </h2>
 
-      {loading && <p style={{ fontSize: 14, color: "var(--text-2)" }}>{strings.referral.loading}</p>}
-      {!loading && error && <p style={{ fontSize: 14, color: "var(--text-2)" }}>{strings.referral.loadError}</p>}
+      {loading && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }} role="status" aria-label={strings.referral.loading}>
+          <div className="skeleton" style={{ height: 150, borderRadius: "var(--radius-card)" }} />
+          <div className="skeleton" style={{ height: 76, borderRadius: "var(--radius-card)" }} />
+        </div>
+      )}
+      {!loading && error && <ErrorState message={strings.referral.loadError} onRetry={() => setReloadKey((k) => k + 1)} />}
 
       {!loading && !error && data && (
         <>
@@ -108,10 +131,11 @@ export function Referral({ onBack }: ReferralProps) {
               flexDirection: "column",
               alignItems: "center",
               gap: 10,
-              background: "var(--card)",
+              background: "var(--gradient-hero)",
               border: "1px solid var(--hairline)",
               borderRadius: "var(--radius-card)",
               padding: 20,
+              boxShadow: "var(--shadow-card)",
               textAlign: "center",
             }}
           >
@@ -119,26 +143,14 @@ export function Referral({ onBack }: ReferralProps) {
             <span style={{ fontFamily: "var(--font-mono, monospace)", fontSize: 14, color: "var(--gold)" }}>
               <Ltr>{data.referralLink}</Ltr>
             </span>
-            <button
-              onClick={handleCopy}
-              style={{
-                marginTop: 4,
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                background: "var(--gold)",
-                color: "var(--void)",
-                border: "none",
-                borderRadius: "var(--radius-sm)",
-                padding: "10px 20px",
-                fontSize: 14,
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
-            >
-              <IconShare size={16} stroke={1.75} />
-              {copied ? strings.referral.copied : strings.referral.share}
-            </button>
+            <div style={{ display: "flex", gap: 8, marginTop: 4, flexWrap: "wrap", justifyContent: "center" }}>
+              <button className="btn-gold" onClick={handleShare} style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 20px", fontSize: 14 }}>
+                <IconShare size={16} stroke={1.75} /> {strings.draw.shareWin}
+              </button>
+              <button className="btn-ghost" onClick={handleCopy} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 14 }}>
+                <IconCopy size={16} stroke={1.75} /> {copied ? strings.referral.copied : strings.referral.share}
+              </button>
+            </div>
           </div>
 
           <div style={{ display: "flex", gap: 12 }}>

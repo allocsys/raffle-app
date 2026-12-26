@@ -405,3 +405,71 @@ adminStatsRoute.get("/audit-log", requireAdminAuth(), async (c) => {
     })),
   });
 });
+
+/**
+ * GET /api/admin/stats/timeseries?days=30 (1-365, default 30)
+ * Daily UTC buckets, oldest first, zero-filled:
+ * { days, series: [{ date, newUsers, itemsCreated, ticketsSold, ticketSalesUsd,
+ *   topupsUsd, payoutsUsd, refundsUsd, withdrawalsPaidUsd, drawsCompleted }] }
+ */
+adminStatsRoute.get("/timeseries", requireAdminAuth(), async (c) => {
+  const rawDays = c.req.query("days");
+  const days = rawDays === undefined ? 30 : Number(rawDays);
+  if (!Number.isInteger(days) || days < 1 || days > 365) {
+    return c.json({ error: "invalid_days" }, 400);
+  }
+  const sql = createDbClient(c.env);
+  const rows = await sql<Record<string, string>[]>`
+    with buckets as (
+      select generate_series(
+        (now() at time zone 'utc')::date - (${days}::int - 1),
+        (now() at time zone 'utc')::date,
+        interval '1 day'
+      )::date as day
+    )
+    select b.day::text as date,
+      (select count(*) from users u
+        where (u.created_at at time zone 'utc')::date = b.day) as new_users,
+      (select count(*) from items i
+        where (i.created_at at time zone 'utc')::date = b.day) as items_created,
+      (select count(*) from tickets t
+        where (t.created_at at time zone 'utc')::date = b.day) as tickets_sold,
+      (select coalesce(-sum(amount_usd), 0) from wallet_transactions w
+        where w.type = 'ticket_purchase'
+          and (w.created_at at time zone 'utc')::date = b.day) as ticket_sales_usd,
+      (select coalesce(sum(amount_usd), 0) from wallet_transactions w
+        where w.type in ('topup_crypto','topup_stars','topup_irr','topup_manual')
+          and (w.created_at at time zone 'utc')::date = b.day) as topups_usd,
+      (select coalesce(sum(amount_usd), 0) from wallet_transactions w
+        where w.type = 'payout'
+          and (w.created_at at time zone 'utc')::date = b.day) as payouts_usd,
+      (select coalesce(sum(amount_usd), 0) from wallet_transactions w
+        where w.type = 'refund'
+          and (w.created_at at time zone 'utc')::date = b.day) as refunds_usd,
+      (select coalesce(sum(amount_usd), 0) from withdrawal_requests wr
+        where wr.status = 'paid' and wr.reviewed_at is not null
+          and (wr.reviewed_at at time zone 'utc')::date = b.day) as withdrawals_paid_usd,
+      (select count(*) from draws d
+        where d.completed_at is not null
+          and (d.completed_at at time zone 'utc')::date = b.day) as draws_completed
+    from buckets b
+    order by b.day asc
+    -- cache-bust: now()
+  `;
+  const num = (r: Record<string, string>, k: string) => Number(r[k] ?? 0);
+  return c.json({
+    days,
+    series: rows.map((r) => ({
+      date: r.date,
+      newUsers: num(r, "new_users"),
+      itemsCreated: num(r, "items_created"),
+      ticketsSold: num(r, "tickets_sold"),
+      ticketSalesUsd: num(r, "ticket_sales_usd"),
+      topupsUsd: num(r, "topups_usd"),
+      payoutsUsd: num(r, "payouts_usd"),
+      refundsUsd: num(r, "refunds_usd"),
+      withdrawalsPaidUsd: num(r, "withdrawals_paid_usd"),
+      drawsCompleted: num(r, "draws_completed"),
+    })),
+  });
+});

@@ -69,12 +69,43 @@ commitment (`seedHash: null` in the transcript).
 
 ## API
 
-See the backend fix report / contract handed to the frontend workstream. Admin routes
-are mounted at both `/admin/*` (existing) and `/api/admin/*` (same handlers).
+See the backend fix/upgrades reports / contracts handed to the frontend workstream.
+Admin routes are mounted at both `/admin/*` (existing) and `/api/admin/*` (same handlers).
+
+Discovery/activity/engagement (migration `0010`, additive + idempotent):
+
+- `GET /api/items?q=&category=&tag=&featured=true&sort=ending_soon|newest|most_popular|price_asc|price_desc&limit=&cursor=`
+  — live items only (open, unpaused, started, not ended); featured/pinned first
+  within every sort; `{ items, nextCursor }`. Item payloads add `category`, `tags`,
+  `isFeatured`, `viewCount`, `startsAt`, `hasStarted`.
+- `GET /api/items/categories` — live category/tag facets with counts.
+- `POST /api/items/:id/view` — popularity, deduped one counted view/user/item/UTC day.
+- `GET /api/me/tickets?state=all|active|won|lost|refunded&limit=&cursor=` — grouped by item.
+- `GET /api/me/activity?type=&direction=credit|debit&from=&to=&limit=&cursor=`;
+  `GET /api/wallet` accepts the same params and adds `nextCursor`.
+- `GET|PUT /api/me/notification-preferences` — `{drawResults, walletActivity, marketing}`;
+  honoured by the Telegram notifier (muted = in-app record `skipped`, no Telegram send).
+- `GET /api/referral/leaderboard?limit=&cursor=` — display names only, no Telegram
+  IDs/usernames; `GET /api/referral` adds active/bonus/conversion/rank stats.
+- `GET /api/winners?limit=&cursor=` — cursor-paginated winners wall.
+- Admin: item create/update accept `category`, `tags`, `isFeatured`, `startsAt`
+  (scheduled start: hidden from feed and not purchasable until it passes);
+  `POST /admin/items/:id/clone`, `PATCH /admin/items/:id/featured`,
+  `GET /api/admin/stats/timeseries?days=1..365`,
+  `GET /api/admin/users?q=&kycStatus=&limit=&cursor=`, `GET /api/admin/users/:telegramId`
+  (operational fields only — no destinations/receipts/KYC document data).
+- `GET /readyz` and `GET /api/health` — readiness detail (DB, pending outbox/
+  notifications, latest migration, webhook-secret configured flag; no secrets/PII).
+  `/healthz` stays plain `ok`. Structured JSON request logs (method/path/status/
+  duration/request-id, no query/headers/body) unless `LOG_REQUESTS=0`.
 
 ## Tests
 
 `npm run typecheck && npm test` — unit tests for economics/draw fairness/initData/
-sessions/rate limiting/payment validation/referral rules. DB-transaction paths
-(concurrency, exactly-once credits) rely on row locks + unique indexes and still need
-Postgres integration tests before real-money launch.
+sessions/rate limiting/payment validation/referral rules/discovery/pagination/
+notification preferences/activity filters. Postgres integration tests for the
+money-path invariants live in `src/lib/money-paths.integration.test.ts` and are
+skipped unless `TEST_DATABASE_URL` points at a disposable migrated test database
+(never production): `DATABASE_URL=<test-db> npm run migrate` then
+`TEST_DATABASE_URL=<test-db> npm test`. Route-level concurrency against a live DB
+still needs staging verification before real-money launch.

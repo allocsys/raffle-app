@@ -18,7 +18,7 @@ import {
   IconHeadset,
 } from "@tabler/icons-react";
 import { useLanguage } from "@/lib/i18n";
-import { getTelegramUser } from "@/lib/telegram";
+import { getTelegramUser, haptic } from "@/lib/telegram";
 import { apiFetch } from "@/lib/api";
 import { normalizeKycStatus, type KycStatus } from "@/screens/Kyc";
 
@@ -71,11 +71,14 @@ export function Settings({ onOpenReferral, onOpenKyc }: SettingsProps) {
 
   return (
     <div
+      className="screen-enter"
       style={{
-        background: "var(--surface-2)",
-        border: "1px solid var(--border)",
+        background: "var(--gradient-hero)",
+        border: "1px solid var(--hairline)",
         borderRadius: "var(--radius-card)",
-        padding: 16,
+        padding: 18,
+        boxShadow: "var(--shadow-card)",
+        marginTop: 16,
         display: "flex",
         flexDirection: "column",
         gap: 20,
@@ -85,30 +88,30 @@ export function Settings({ onOpenReferral, onOpenKyc }: SettingsProps) {
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <div
           style={{
-            width: 48,
-            height: 48,
+            width: 56,
+            height: 56,
             borderRadius: "50%",
-            background: "var(--accent-tint, rgba(59,130,246,0.12))",
-            color: "var(--accent)",
+            background: "var(--gradient-gold)",
+            color: "#3D2C05",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            fontSize: 18,
-            fontWeight: 500,
+            fontFamily: "var(--font-heading)", fontSize: 22,
+            fontWeight: 800,
             flexShrink: 0,
           }}
         >
           {initial}
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-          <span style={{ fontSize: 15, fontWeight: 500 }}>{displayName}</span>
+          <span style={{ fontFamily: "var(--font-heading)", fontSize: 17, fontWeight: 700, color: "var(--text-1)" }}>{displayName}</span>
           <span style={{ fontSize: 13, color: "var(--text-muted)" }}>{handle}</span>
         </div>
       </div>
 
       {/* KYC status: quiet read-only row, routes to screen 10 */}
       <button
-        onClick={onOpenKyc}
+        onClick={() => { haptic("tap"); onOpenKyc?.(); }}
         style={{
           display: "flex",
           alignItems: "center",
@@ -142,12 +145,12 @@ export function Settings({ onOpenReferral, onOpenKyc }: SettingsProps) {
         >
           <LanguagePillButton
             active={language === "en"}
-            onClick={() => setLanguage("en")}
+            onClick={() => { haptic("select"); setLanguage("en"); }}
             label={strings.settings.english}
           />
           <LanguagePillButton
             active={language === "fa"}
-            onClick={() => setLanguage("fa")}
+            onClick={() => { haptic("select"); setLanguage("fa"); }}
             label={strings.settings.persian}
           />
         </div>

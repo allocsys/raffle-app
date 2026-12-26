@@ -1,15 +1,18 @@
-import { IconHome2, IconHeart, IconWallet, IconUser } from "@tabler/icons-react";
+import { IconHome2, IconHeart, IconTicket, IconWallet, IconUser } from "@tabler/icons-react";
+import { useLanguage } from "@/lib/i18n";
+import { haptic } from "@/lib/telegram";
 import styles from "./BottomTabBar.module.css";
 
 // Feed / Watchlist / Wallet / Profile — see design.md "Approved Patterns" (screen 1).
 // Icon set: Tabler outline throughout. Active = text-primary, inactive = text-muted.
-export type TabKey = "feed" | "watchlist" | "wallet" | "profile";
+export type TabKey = "feed" | "watchlist" | "tickets" | "wallet" | "profile";
 
-const TABS: Array<{ key: TabKey; label: string; Icon: typeof IconHome2 }> = [
-  { key: "feed", label: "Feed", Icon: IconHome2 },
-  { key: "watchlist", label: "Watchlist", Icon: IconHeart },
-  { key: "wallet", label: "Wallet", Icon: IconWallet },
-  { key: "profile", label: "Profile", Icon: IconUser },
+const TABS: Array<{ key: TabKey; Icon: typeof IconHome2 }> = [
+  { key: "feed", Icon: IconHome2 },
+  { key: "watchlist", Icon: IconHeart },
+  { key: "tickets", Icon: IconTicket },
+  { key: "wallet", Icon: IconWallet },
+  { key: "profile", Icon: IconUser },
 ];
 
 interface BottomTabBarProps {
@@ -18,9 +21,10 @@ interface BottomTabBarProps {
 }
 
 export function BottomTabBar({ active, onChange }: BottomTabBarProps) {
+  const { strings } = useLanguage();
   return (
     <nav className={styles.bar} aria-label="Primary">
-      {TABS.map(({ key, label, Icon }) => {
+      {TABS.map(({ key, Icon }) => {
         const isActive = key === active;
         return (
           <button
@@ -28,11 +32,11 @@ export function BottomTabBar({ active, onChange }: BottomTabBarProps) {
             type="button"
             className={styles.tab}
             data-active={isActive}
-            onClick={() => onChange(key)}
+            onClick={() => { haptic("select"); onChange(key); }}
             aria-current={isActive ? "page" : undefined}
           >
             <Icon size={22} stroke={1.75} />
-            <span className={styles.label}>{label}</span>
+            <span className={styles.label}>{strings.tabs[key]}</span>
           </button>
         );
       })}

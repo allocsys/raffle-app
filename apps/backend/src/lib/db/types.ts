@@ -1,4 +1,4 @@
-// Mirrors migrations 0001-0009. Hand-kept in sync (no codegen wired up yet).
+// Mirrors migrations 0001-0010. Hand-kept in sync (no codegen wired up yet).
 
 export interface UserRow {
   telegram_id: string; // bigint comes back as string from postgres.js by default
@@ -26,6 +26,12 @@ export interface ItemRow {
   reroll_threshold: number;
   status: "open" | "drawing" | "sold_out" | "completed" | "rerolled" | "refunded";
   is_paused: boolean;
+  category: string | null;
+  tags: string[];
+  is_featured: boolean;
+  featured_at: Date | null;
+  starts_at: Date | null;
+  view_count: string; // bigint comes back as string
   draw_seed_hash: string | null;
   draw_seed_secret: string | null;
   ends_at: Date;
@@ -161,4 +167,12 @@ export interface PlatformSettingsRow {
   referral_bonus_usd: string;
   updated_at: Date;
   updated_by: string | null;
+}
+
+export interface NotificationPreferencesRow {
+  user_id: string;
+  draw_results: boolean;
+  wallet_activity: boolean;
+  marketing: boolean;
+  updated_at: Date;
 }

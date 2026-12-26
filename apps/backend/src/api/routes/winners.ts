@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Env } from "@/lib/env";
 import { createDbClient } from "@/lib/db/client";
 import { requireAuth } from "@/api/middleware/auth";
+import { isIsoDateString, pageResult, parsePageParams } from "@/lib/pagination";
 
 export const winnersRoute = new Hono<{ Bindings: Env }>();
 
@@ -18,9 +19,15 @@ interface WinnerRow {
 }
 
 // Authenticated (audit P2) and never exposes winner Telegram IDs.
+// GET /api/winners?limit=1..100&cursor= — newest first, cursor paginated.
 winnersRoute.get("/", requireAuth("read"), async (c) => {
-  const parsed = parseInt(c.req.query("limit") ?? "", 10);
-  const limit = Number.isNaN(parsed) || parsed <= 0 ? 20 : Math.min(parsed, 100);
+  const page = parsePageParams((k) => c.req.query(k), 20, 100);
+  if (!page) return c.json({ error: "invalid_pagination" }, 400);
+  const k = page.cursor;
+  if (k && !(k.length === 2 && (k[0] === null || isIsoDateString(k[0])) && typeof k[1] === "string")) {
+    return c.json({ error: "invalid_cursor" }, 400);
+  }
+  const limit = page.limit;
   const sql = createDbClient(c.env);
   const winners = await sql<WinnerRow[]>`
     select d.id as draw_id, i.id as item_id, i.title as item_title,
@@ -31,12 +38,24 @@ winnersRoute.get("/", requireAuth("read"), async (c) => {
     join items i on i.id = d.item_id
     left join users u on u.telegram_id = d.winner_user_id
     where d.status = 'completed'
-    order by d.completed_at desc nulls last
-    limit ${limit}
+      ${
+        k
+          ? k[0] === null
+            ? sql`and d.completed_at is null and d.id < ${k[1] as string}::uuid`
+            : sql`and (d.completed_at is null
+                or (d.completed_at, d.id) < (${k[0] as string}::timestamptz, ${k[1] as string}::uuid))`
+          : sql``
+      }
+    order by d.completed_at desc nulls last, d.id desc
+    limit ${limit + 1}
     -- cache-bust: now()
   `;
+  const { page: pageRows, nextCursor } = pageResult(winners, limit, (w) => [
+    w.completed_at ? new Date(w.completed_at).toISOString() : null,
+    w.draw_id,
+  ]);
   return c.json({
-    winners: winners.map((w) => ({
+    winners: pageRows.map((w) => ({
       drawId: w.draw_id,
       itemId: w.item_id,
       itemTitle: w.item_title,
@@ -52,5 +71,6 @@ winnersRoute.get("/", requireAuth("read"), async (c) => {
           : "Winner",
       completedAt: w.completed_at ? new Date(w.completed_at).getTime() : undefined,
     })),
+    nextCursor,
   });
 });

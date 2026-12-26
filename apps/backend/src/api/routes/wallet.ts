@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "@/lib/env";
 import { createDbClient } from "@/lib/db/client";
-import type { WalletTransactionRow, WalletTopupRequestRow, WithdrawalRequestRow } from "@/lib/db/types";
+import type { WalletTopupRequestRow, WithdrawalRequestRow } from "@/lib/db/types";
 import { requireAuth } from "@/api/middleware/auth";
 import { createStarsInvoiceLink, STARS_INVOICE_TTL_MS } from "@/lib/payments/providers";
 import {
@@ -12,48 +12,27 @@ import {
 import { isUuid, isValidIdempotencyKey, parseJsonBody } from "@/lib/http";
 import { roundUsd } from "@/lib/economics";
 import { dispatchOutbox, enqueueOutbox } from "@/lib/outbox";
+import { fetchActivity, parseActivityQuery, toActivityResponse } from "@/api/routes/activity";
 
 export const walletRoute = new Hono<{ Bindings: Env }>();
 
+// GET /api/wallet — balance + ledger page. Accepts the activity pagination/filter
+// params (type, direction, from, to, limit, cursor); response adds nextCursor.
 walletRoute.get("/", requireAuth("read"), async (c) => {
   const telegramUser = c.var.telegramUser;
+  const parsed = parseActivityQuery((k) => c.req.query(k));
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   const sql = createDbClient(c.env);
   const [balanceRow] = await sql<{ balance: string }[]>`
     select coalesce(sum(amount_usd), 0) as balance
     from wallet_transactions where user_id = ${telegramUser.id}
     -- cache-bust: now()
   `;
-  const transactions = await sql<
-    (WalletTransactionRow & { item_title: string | null; item_ticket_price: string | null })[]
-  >`
-    select t.*, i.title as item_title, i.ticket_price_usd as item_ticket_price
-    from wallet_transactions t
-    left join items i on i.id = t.reference_id
-    where t.user_id = ${telegramUser.id}
-    order by t.created_at desc
-    limit 50
-    -- cache-bust: now()
-  `;
+  const { rows, nextCursor } = await fetchActivity(sql, telegramUser.id, parsed.value);
   return c.json({
     balanceUsd: Number(balanceRow?.balance ?? 0),
-    transactions: transactions.map((t) => {
-      let quantity: number | undefined;
-      if (t.type === "ticket_purchase") {
-        const metaQty = (t.metadata as { quantity?: unknown })?.quantity;
-        if (typeof metaQty === "number") quantity = metaQty;
-        else if (t.item_ticket_price && Number(t.item_ticket_price) > 0) {
-          quantity = Math.round(Math.abs(Number(t.amount_usd)) / Number(t.item_ticket_price));
-        }
-      }
-      return {
-        id: t.id,
-        amountUsd: Number(t.amount_usd),
-        type: t.type,
-        createdAt: new Date(t.created_at).getTime(),
-        itemTitle: t.item_title ?? undefined,
-        quantity,
-      };
-    }),
+    transactions: rows.map(toActivityResponse),
+    nextCursor,
   });
 });
 

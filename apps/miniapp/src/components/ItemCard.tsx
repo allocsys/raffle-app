@@ -1,6 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { IconHeart, IconHeartFilled, IconPhoto } from "@tabler/icons-react";
-import { useLanguage, Num, OddsText } from "@/lib/i18n";
+import { useLanguage, Num, OddsText, Countdown } from "@/lib/i18n";
+import { isAlmostFull, progressPct, ticketsLeft } from "@/lib/feed";
+import { ProgressBar } from "@/components/ui";
+import { haptic } from "@/lib/telegram";
 
 export interface Item {
   id: string;
@@ -25,6 +28,7 @@ export interface Item {
   rerollThreshold?: number;
   /** Published hash of the draw seed, committed before the draw (fairness). */
   drawSeedHash?: string;
+  category?: string;
 }
 
 interface ItemCardProps {
@@ -90,15 +94,57 @@ export function ItemImage({
 
 export function ItemCard({ item, onSelect, onToggleWatchlist }: ItemCardProps) {
   const { strings } = useLanguage();
-  const progressPct = Math.min(100, Math.round((item.ticketsSold / item.ticketsTotal) * 100));
+  const pct = progressPct(item);
+  const left = ticketsLeft(item);
+  const hot = isAlmostFull(item);
+  const [msRemaining, setMsRemaining] = useState(() =>
+    item.endsAt != null ? Math.max(0, item.endsAt - Date.now()) : 0,
+  );
+  useEffect(() => {
+    if (item.endsAt == null) return;
+    const tick = () => setMsRemaining(Math.max(0, item.endsAt! - Date.now()));
+    tick();
+    // Minute cadence on list rows; the hero/detail tick every second.
+    const interval = setInterval(tick, 30_000);
+    return () => clearInterval(interval);
+  }, [item.endsAt]);
 
   return (
     <div
-      onClick={() => onSelect?.(item.id)}
-      className="stub"
+      onClick={() => {
+        haptic("tap");
+        onSelect?.(item.id);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect?.(item.id);
+        }
+      }}
+      role="button"
+      tabIndex={0}
+      aria-label={item.title}
+      className="stub screen-enter"
     >
       <div className="stub-photo">
         <ItemImage imageUrl={item.imageUrl} title={item.title} />
+        {hot && (
+          <span
+            style={{
+              position: "absolute",
+              insetInlineStart: 6,
+              bottom: 6,
+              background: "var(--coral)",
+              color: "#3D1206",
+              fontSize: 10,
+              fontWeight: 700,
+              padding: "2px 7px",
+              borderRadius: 100,
+            }}
+          >
+            {strings.itemCard.almostFull}
+          </span>
+        )}
       </div>
 
       <div className="stub-perf" />
@@ -110,40 +156,60 @@ export function ItemCard({ item, onSelect, onToggleWatchlist }: ItemCardProps) {
           </span>
           <button
             aria-label={item.watchlisted ? strings.itemCard.removeFromWatchlist : strings.itemCard.addToWatchlist}
+            aria-pressed={item.watchlisted}
             onClick={(e) => {
               e.stopPropagation();
+              haptic("select");
               onToggleWatchlist?.(item.id);
             }}
             style={{
               background: "none",
               border: "none",
-              padding: 0,
+              minWidth: 44,
+              minHeight: 44,
+              margin: "-10px -12px -10px 0",
               display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
               cursor: "pointer",
               color: item.watchlisted ? "var(--gold)" : "var(--text-3)",
               flexShrink: 0,
             }}
           >
             {item.watchlisted ? (
-              <IconHeartFilled size={18} stroke={1.75} />
+              <IconHeartFilled size={20} stroke={1.75} />
             ) : (
-              <IconHeart size={18} stroke={1.75} />
+              <IconHeart size={20} stroke={1.75} />
             )}
           </button>
         </div>
 
-        <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-          <span style={{ fontSize: 14, fontWeight: 700, color: "var(--gold)" }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 15, fontWeight: 700, color: "var(--gold)" }}>
             <Num>${item.priceUsd.toFixed(2)}</Num>
           </span>
           <span style={{ fontSize: 12, color: "var(--text-2)" }}>
             (<Num>{item.priceToman.toLocaleString()}</Num> {strings.itemCard.toman})
           </span>
+          {item.category && (
+            <span style={{ fontSize: 11, color: "var(--violet)", border: "1px solid var(--hairline)", borderRadius: 100, padding: "1px 8px" }}>
+              {item.category}
+            </span>
+          )}
         </div>
 
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--text-2)" }}>
+        <ProgressBar pct={pct} hot={hot} />
+
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--text-2)", gap: 8 }}>
           <span><OddsText n={item.oddsDenominator} /></span>
-          <span><Num>{`${item.ticketsSold}/${item.ticketsTotal}`}</Num> {strings.itemCard.sold} (<Num>{progressPct}%</Num>)</span>
+          <span style={{ color: hot ? "var(--coral)" : "var(--text-2)", fontWeight: hot ? 700 : 400 }}>
+            <Num>{left}</Num> {strings.itemCard.ticketsLeftWord} · <Num>{pct}%</Num>
+          </span>
+          {item.endsAt != null && msRemaining > 0 && (
+            <span style={{ fontVariantNumeric: "tabular-nums", color: msRemaining < 3600_000 ? "var(--coral)" : "var(--text-2)" }}>
+              <Countdown msRemaining={msRemaining} common={strings.common} style="words" />
+            </span>
+          )}
         </div>
       </div>
     </div>

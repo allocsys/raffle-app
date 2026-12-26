@@ -178,3 +178,60 @@ export function normalizeStarsQuote(data: unknown): StarsQuote {
         : undefined,
   };
 }
+
+export interface MyTicketEntry {
+  itemId: string;
+  itemTitle: string;
+  imageUrl?: string;
+  status: string;
+  endsAt?: number;
+  ticketNumbers: number[];
+  quantity: number;
+  priceUsd?: number;
+}
+
+/**
+ * Proposed contract (needs Charlie): GET /api/me/tickets ->
+ * { tickets: [{ itemId, itemTitle, imageUrl?, status, endsAt,
+ *               ticketNumbers: number[], quantity, priceUsd? }] }
+ * Tolerates grouped ({items:[...]}) and flat per-ticket rows
+ * ({ticketNumber}) shapes so the screen works whichever lands.
+ */
+export function normalizeMyTickets(data: unknown): MyTicketEntry[] {
+  const raw = asRecord(data);
+  const list = Array.isArray(raw.tickets)
+    ? raw.tickets
+    : Array.isArray(raw.items)
+      ? raw.items
+      : Array.isArray(data)
+        ? data
+        : [];
+  const byItem = new Map<string, MyTicketEntry>();
+  for (const entry of list as any[]) {
+    const itemId = String(entry?.itemId ?? entry?.item_id ?? entry?.item?.id ?? entry?.id ?? "");
+    if (!itemId) continue;
+    const numbers: number[] = Array.isArray(entry?.ticketNumbers)
+      ? entry.ticketNumbers.map(Number).filter(Number.isFinite)
+      : entry?.ticketNumber != null
+        ? [Number(entry.ticketNumber)].filter(Number.isFinite)
+        : [];
+    const existing = byItem.get(itemId);
+    if (existing) {
+      existing.ticketNumbers.push(...numbers);
+      existing.quantity = Math.max(existing.quantity, existing.ticketNumbers.length);
+      continue;
+    }
+    const endsAtRaw = entry?.endsAt ?? entry?.item?.endsAt;
+    byItem.set(itemId, {
+      itemId,
+      itemTitle: String(entry?.itemTitle ?? entry?.title ?? entry?.item?.title ?? ""),
+      imageUrl: str(entry?.imageUrl) ?? str(entry?.item?.imageUrl),
+      status: String(entry?.status ?? entry?.item?.status ?? "open"),
+      endsAt: endsAtRaw != null ? num(endsAtRaw) || undefined : undefined,
+      ticketNumbers: numbers,
+      quantity: Math.max(num(entry?.quantity, numbers.length), numbers.length),
+      priceUsd: entry?.priceUsd != null ? num(entry.priceUsd) : undefined,
+    });
+  }
+  return [...byItem.values()].sort((a, b) => (a.endsAt ?? Infinity) - (b.endsAt ?? Infinity));
+}

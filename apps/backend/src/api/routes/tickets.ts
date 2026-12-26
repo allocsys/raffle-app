@@ -66,6 +66,9 @@ ticketsRoute.post("/:itemId/tickets", requireAuth("write"), async (c) => {
       if (!item) throw new RouteError(404, "item_not_found");
       if (item.status !== "open") throw new RouteError(409, "item_not_open");
       if (item.is_paused) throw new RouteError(409, "item_paused");
+      if (item.starts_at && new Date(item.starts_at).getTime() > Date.now()) {
+        throw new RouteError(409, "item_not_started");
+      }
       if (new Date(item.ends_at).getTime() <= Date.now()) throw new RouteError(409, "item_ended");
 
       const remaining = item.ticket_count - item.tickets_sold;

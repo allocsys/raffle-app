@@ -7,6 +7,7 @@ import { deriveTicketCount, requiredTicketCount, roundUsd } from "@/lib/economic
 import { generateDrawSeed, sha256Hex } from "@/lib/draw/fairness";
 import { isHttpsUrl, isUuid, parseJsonBody } from "@/lib/http";
 import { writeAdminAudit } from "@/lib/audit";
+import { normalizeSlug, normalizeTags } from "@/lib/discovery";
 
 export const adminItemsRoute = new Hono<{ Bindings: Env }>();
 
@@ -28,6 +29,12 @@ function toItemResponse(row: ItemRow) {
     drawSeedHash: row.draw_seed_hash,
     status: row.status,
     isPaused: row.is_paused,
+    category: row.category,
+    tags: row.tags ?? [],
+    isFeatured: row.is_featured ?? false,
+    featuredAt: row.featured_at ? new Date(row.featured_at).toISOString() : null,
+    startsAt: row.starts_at ? new Date(row.starts_at).toISOString() : null,
+    viewCount: Number(row.view_count ?? 0),
     endsAt: new Date(row.ends_at).toISOString(),
     createdAt: new Date(row.created_at).toISOString(),
   };
@@ -42,6 +49,10 @@ interface ItemWriteBody {
   ticketPriceUsd?: unknown;
   ticketCountOverride?: unknown;
   endsAt?: unknown;
+  category?: unknown;
+  tags?: unknown;
+  isFeatured?: unknown;
+  startsAt?: unknown;
 }
 
 interface ValidatedItemFields {
@@ -54,6 +65,10 @@ interface ValidatedItemFields {
   ticketCount: number;
   rerollThreshold: number;
   endsAt: Date;
+  category: string | null;
+  tags: string[];
+  isFeatured: boolean;
+  startsAt: Date | null;
 }
 
 class ValidationError extends Error {
@@ -123,6 +138,32 @@ function validateItemFields(body: ItemWriteBody | null, opts: { requireFutureEnd
     throw new ValidationError("invalid_ends_at", "End date must be in the future.");
   }
 
+  let category: string | null = null;
+  if (body?.category !== undefined && body.category !== null && body.category !== "") {
+    category = normalizeSlug(body.category);
+    if (!category) {
+      throw new ValidationError("invalid_category", "Category must be a slug (a-z, 0-9, -, _; max 64).");
+    }
+  }
+  const tags = normalizeTags(body?.tags);
+  if (tags === null) {
+    throw new ValidationError("invalid_tags", "Tags must be an array of up to 10 slugs.");
+  }
+  if (body?.isFeatured !== undefined && typeof body.isFeatured !== "boolean") {
+    throw new ValidationError("invalid_is_featured", "isFeatured must be a boolean.");
+  }
+  const isFeatured = body?.isFeatured === true;
+  let startsAt: Date | null = null;
+  if (body?.startsAt !== undefined && body.startsAt !== null && body.startsAt !== "") {
+    startsAt = typeof body.startsAt === "string" ? new Date(body.startsAt) : null;
+    if (!startsAt || Number.isNaN(startsAt.getTime())) {
+      throw new ValidationError("invalid_starts_at", "startsAt must be a valid date/time.");
+    }
+    if (startsAt.getTime() >= endsAt.getTime()) {
+      throw new ValidationError("invalid_starts_at", "startsAt must be before endsAt.");
+    }
+  }
+
   return {
     title,
     description,
@@ -133,13 +174,37 @@ function validateItemFields(body: ItemWriteBody | null, opts: { requireFutureEnd
     ticketCount,
     rerollThreshold,
     endsAt,
+    category,
+    tags,
+    isFeatured,
+    startsAt,
   };
 }
 
+// GET /admin/items?q=&status=&category=&featured=true&limit= (default 200, max 500)
 adminItemsRoute.get("/", requireAdminAuth(), async (c) => {
+  const status = c.req.query("status");
+  if (status && !["open","drawing","sold_out","completed","rerolled","refunded"].includes(status)) {
+    return c.json({ error: "invalid_status" }, 400);
+  }
+  const rawCategory = c.req.query("category");
+  const category = rawCategory ? normalizeSlug(rawCategory) : null;
+  if (rawCategory && !category) return c.json({ error: "invalid_category" }, 400);
+  const q = c.req.query("q")?.trim() ?? "";
+  if (q.length > 100) return c.json({ error: "invalid_query" }, 400);
+  const parsedLimit = parseInt(c.req.query("limit") ?? "", 10);
+  const limit = Number.isNaN(parsedLimit) || parsedLimit <= 0 ? 200 : Math.min(parsedLimit, 500);
   const sql = createDbClient(c.env);
+  const pattern = q ? `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%` : null;
   const items = await sql<ItemRow[]>`
-    select * from items order by created_at desc
+    select * from items
+    where true
+      ${status ? sql`and status = ${status}` : sql``}
+      ${category ? sql`and category = ${category}` : sql``}
+      ${c.req.query("featured") === "true" ? sql`and is_featured = true` : sql``}
+      ${pattern ? sql`and (title ilike ${pattern} escape '\\' or description ilike ${pattern} escape '\\')` : sql``}
+    order by is_featured desc, created_at desc
+    limit ${limit}
     -- cache-bust: now()
   `;
   return c.json({ items: items.map(toItemResponse) });
@@ -176,11 +241,14 @@ adminItemsRoute.post("/", requireAdminAuth(), async (c) => {
     const [created] = await tx<ItemRow[]>`
       insert into items (
         title, description, image_url, value_usd, ticket_price_usd, margin_pct,
-        ticket_count, reroll_threshold, ends_at, draw_seed_hash, draw_seed_secret
+        ticket_count, reroll_threshold, ends_at, draw_seed_hash, draw_seed_secret,
+        category, tags, is_featured, featured_at, starts_at
       ) values (
         ${fields.title}, ${fields.description}, ${fields.imageUrl}, ${fields.valueUsd},
         ${fields.ticketPriceUsd}, ${fields.marginPct / FRACTION_TO_PERCENT},
-        ${fields.ticketCount}, ${fields.rerollThreshold}, ${fields.endsAt}, ${seedHash}, ${seed}
+        ${fields.ticketCount}, ${fields.rerollThreshold}, ${fields.endsAt}, ${seedHash}, ${seed},
+        ${fields.category}, ${tx.array(fields.tags)}, ${fields.isFeatured},
+        ${fields.isFeatured ? new Date() : null}, ${fields.startsAt}
       )
       returning *
     `;
@@ -241,6 +309,17 @@ adminItemsRoute.put("/:id", requireAdminAuth(), async (c) => {
     }
     if (
       existing.tickets_sold > 0 &&
+      fields.startsAt !== null &&
+      fields.startsAt.getTime() > Date.now()
+    ) {
+      return {
+        error: "starts_at_frozen" as const,
+        status: 409 as const,
+        message: "An item with sales cannot be moved back to a future start.",
+      };
+    }
+    if (
+      existing.tickets_sold > 0 &&
       fields.endsAt.getTime() < new Date(existing.ends_at).getTime()
     ) {
       return {
@@ -250,13 +329,28 @@ adminItemsRoute.put("/:id", requireAdminAuth(), async (c) => {
       };
     }
 
+    // Discovery fields are preserve-on-omit so older admin clients that don't send
+    // them can't accidentally clear category/tags/featured/starts_at on edit.
+    const category = body.category === undefined ? existing.category : fields.category;
+    const tags = body.tags === undefined ? (existing.tags ?? []) : fields.tags;
+    const isFeatured = body.isFeatured === undefined ? existing.is_featured : fields.isFeatured;
+    const startsAt =
+      body.startsAt === undefined
+        ? existing.starts_at
+          ? new Date(existing.starts_at)
+          : null
+        : fields.startsAt;
     const [item] = await tx<ItemRow[]>`
       update items
       set title = ${fields.title}, description = ${fields.description}, image_url = ${fields.imageUrl},
           value_usd = ${fields.valueUsd}, ticket_price_usd = ${fields.ticketPriceUsd},
           margin_pct = ${fields.marginPct / FRACTION_TO_PERCENT},
           ticket_count = ${fields.ticketCount}, reroll_threshold = ${fields.rerollThreshold},
-          ends_at = ${fields.endsAt}
+          ends_at = ${fields.endsAt}, category = ${category}, tags = ${tx.array(tags)},
+          is_featured = ${isFeatured},
+          featured_at = case when ${isFeatured} and not is_featured then now()
+                             when not ${isFeatured} then null else featured_at end,
+          starts_at = ${startsAt}
       where id = ${id}
       returning *
     `;
@@ -326,4 +420,112 @@ adminItemsRoute.delete("/:id", requireAdminAuth(), async (c) => {
   });
   if ("error" in result) return c.json({ error: result.error }, result.status);
   return c.body(null, 204);
+});
+
+// PATCH /admin/items/:id/featured { isFeatured: boolean } — pin/unpin in the feed.
+adminItemsRoute.patch("/:id/featured", requireAdminAuth(), async (c) => {
+  const id = c.req.param("id");
+  if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
+  const body = await parseJsonBody<{ isFeatured?: unknown }>(c.req);
+  if (!body || typeof body.isFeatured !== "boolean") {
+    return c.json({ error: "invalid_is_featured" }, 400);
+  }
+  const isFeatured = body.isFeatured;
+  const sql = createDbClient(c.env);
+  const result = await sql.begin(async (tx) => {
+    const [existing] = await tx<ItemRow[]>`select * from items where id = ${id} for update`;
+    if (!existing) return { error: "not_found" as const, status: 404 as const };
+    const [item] = await tx<ItemRow[]>`
+      update items
+      set is_featured = ${isFeatured},
+          featured_at = case when ${isFeatured} then coalesce(featured_at, now()) else null end
+      where id = ${id}
+      returning *
+    `;
+    if (!item) return { error: "not_found" as const, status: 404 as const };
+    await writeAdminAudit(tx, {
+      adminId: c.var.admin.sub,
+      action: isFeatured ? "item.feature" : "item.unfeature",
+      entityType: "item",
+      entityId: id,
+    });
+    return { item };
+  });
+  if ("error" in result) return c.json({ error: result.error }, result.status);
+  return c.json({ item: toItemResponse(result.item) });
+});
+
+/**
+ * POST /admin/items/:id/clone { title?, endsAt?, startsAt?, isFeatured? }
+ * Copies economics/category/tags/image/description into a fresh open item with
+ * tickets_sold=0, view_count=0 and a NEW commit-reveal seed. endsAt defaults to
+ * now + the source item's original duration (min 1h); startsAt defaults to null
+ * (live immediately) unless provided. Source item is untouched.
+ */
+adminItemsRoute.post("/:id/clone", requireAdminAuth(), async (c) => {
+  const id = c.req.param("id");
+  if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
+  const body = (await parseJsonBody<Record<string, unknown>>(c.req)) ?? {};
+  const sql = createDbClient(c.env);
+  const [source] = await sql<ItemRow[]>`select * from items where id = ${id}`;
+  if (!source) return c.json({ error: "not_found" }, 404);
+
+  const title =
+    typeof body.title === "string" && body.title.trim()
+      ? body.title.trim()
+      : `${source.title} (copy)`;
+  if (title.length > 200) return c.json({ error: "invalid_title" }, 400);
+  const originalDurationMs =
+    new Date(source.ends_at).getTime() - new Date(source.created_at).getTime();
+  let endsAt: Date;
+  if (body.endsAt !== undefined && body.endsAt !== null) {
+    endsAt = typeof body.endsAt === "string" ? new Date(body.endsAt) : new Date(NaN);
+    if (Number.isNaN(endsAt.getTime()) || endsAt.getTime() <= Date.now()) {
+      return c.json({ error: "invalid_ends_at" }, 400);
+    }
+  } else {
+    endsAt = new Date(Date.now() + Math.max(originalDurationMs, 60 * 60 * 1000));
+  }
+  let startsAt: Date | null = null;
+  if (body.startsAt !== undefined && body.startsAt !== null) {
+    startsAt = typeof body.startsAt === "string" ? new Date(body.startsAt) : new Date(NaN);
+    if (Number.isNaN(startsAt.getTime()) || startsAt.getTime() >= endsAt.getTime()) {
+      return c.json({ error: "invalid_starts_at" }, 400);
+    }
+  }
+  if (body.isFeatured !== undefined && typeof body.isFeatured !== "boolean") {
+    return c.json({ error: "invalid_is_featured" }, 400);
+  }
+  const isFeatured = body.isFeatured === true;
+
+  const seed = generateDrawSeed();
+  const seedHash = await sha256Hex(seed);
+  const item = await sql.begin(async (tx) => {
+    const [created] = await tx<ItemRow[]>`
+      insert into items (
+        title, description, image_url, value_usd, ticket_price_usd, margin_pct,
+        ticket_count, reroll_threshold, ends_at, draw_seed_hash, draw_seed_secret,
+        category, tags, is_featured, featured_at, starts_at
+      ) values (
+        ${title}, ${source.description}, ${source.image_url}, ${source.value_usd},
+        ${source.ticket_price_usd}, ${source.margin_pct},
+        ${source.ticket_count}, ${source.reroll_threshold}, ${endsAt}, ${seedHash}, ${seed},
+        ${source.category}, ${tx.array(source.tags ?? [])}, ${isFeatured},
+        ${isFeatured ? new Date() : null}, ${startsAt}
+      )
+      returning *
+    `;
+    if (created) {
+      await writeAdminAudit(tx, {
+        adminId: c.var.admin.sub,
+        action: "item.clone",
+        entityType: "item",
+        entityId: created.id,
+        metadata: { clonedFrom: id, title },
+      });
+    }
+    return created ?? null;
+  });
+  if (!item) return c.json({ error: "item_not_created" }, 500);
+  return c.json({ item: toItemResponse(item) }, 201);
 });

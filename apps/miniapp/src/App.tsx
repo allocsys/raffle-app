@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { BottomTabBar, type TabKey } from "@/components/BottomTabBar";
 import { Feed } from "@/screens/Feed";
 import { Watchlist } from "@/screens/Watchlist";
+import { MyTickets } from "@/screens/MyTickets";
 import { Wallet } from "@/screens/Wallet";
 import { ItemDetail } from "@/screens/ItemDetail";
 import { Draw } from "@/screens/Draw";
@@ -59,7 +60,7 @@ function AppInner() {
       setItemsError(false);
     }
     try {
-      const res = await apiFetch("/api/items");
+      const res = await apiFetch("/api/items?limit=100");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { items: any[] };
       setRawItems(data.items.map(mapRawItem));
@@ -244,6 +245,14 @@ function AppInner() {
             error={itemsError}
             onToggleWatchlist={toggleWatchlist}
             onSelectItem={(itemId) => setRoute({ screen: "itemDetail", itemId })}
+            onRefresh={() => void loadItems(true)}
+          />
+        );
+      case "tickets":
+        return (
+          <MyTickets
+            onSelectItem={(itemId) => setRoute({ screen: "itemDetail", itemId })}
+            onNavigateToFeed={() => setActiveTab("feed")}
           />
         );
       case "watchlist":
@@ -255,6 +264,7 @@ function AppInner() {
             onToggleWatchlist={toggleWatchlist}
             onSelectItem={(itemId) => setRoute({ screen: "itemDetail", itemId })}
             onNavigateToFeed={() => setActiveTab("feed")}
+            onRefresh={() => void loadItems(true)}
           />
         );
       case "wallet":
@@ -355,5 +365,6 @@ function mapRawItem(raw: any): FetchedItem {
     valueUsd: raw.valueUsd != null ? Number(raw.valueUsd) : undefined,
     rerollThreshold: raw.rerollThreshold != null ? Number(raw.rerollThreshold) : undefined,
     drawSeedHash: typeof raw.drawSeedHash === "string" ? raw.drawSeedHash : undefined,
+    category: typeof raw.category === "string" && raw.category ? raw.category : undefined,
   };
 }
