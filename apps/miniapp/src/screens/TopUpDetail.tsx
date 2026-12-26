@@ -32,6 +32,7 @@ import { haptic } from "@/lib/telegram";
 import { usePlatformRate } from "@/lib/platformRate";
 import { normalizeTopUps, type TopUpPayload } from "@/lib/contracts";
 import { formatGrouped, parseAmountInput, quoteUsdForToman, tomanToRial } from "@/lib/wallet";
+import { AmountSlider } from "@/components/AmountSlider";
 
 export type TopUpMethodId = "manual";
 
@@ -50,7 +51,6 @@ interface TopUpDetailProps {
 type ManualMethod = "bank_transfer" | "crypto" | "other";
 type SubmitState = "form" | "submitting" | "submitted" | "error";
 
-const AMOUNT_PRESETS_USD = [1, 5, 10, 25, 50, 100];
 const MIN_DEPOSIT_USD = 1;
 const MIN_DEPOSIT_TOMAN = 10_000; // 100,000 rials
 
@@ -152,23 +152,15 @@ export function ManualTopUpForm({
         <label htmlFor="manual-topup-amount" style={fieldLabel}>
           {strings.topup.amountUsdLabel}
         </label>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {AMOUNT_PRESETS_USD.map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              className="chip"
-              data-active={amount === String(preset)}
-              style={{ minHeight: 44 }}
-              onClick={() => {
-                haptic("select");
-                setAmount(String(preset));
-              }}
-            >
-              <Num>${preset}</Num>
-            </button>
-          ))}
-        </div>
+        <AmountSlider
+          ariaLabel={strings.topup.amountUsdLabel}
+          value={Number(amount)}
+          min={MIN_DEPOSIT_USD}
+          max={100}
+          step={1}
+          format={(n) => `$${n}`}
+          onChange={(n) => setAmount(String(n))}
+        />
         <input
           id="manual-topup-amount"
           type="number"
@@ -255,7 +247,6 @@ export function ManualTopUpForm({
 }
 
 
-const RIAL_PRESETS_TOMAN = [1_000_000, 5_000_000, 10_000_000, 25_000_000];
 
 /** Rial top-up form: amount entered in toman, submitted in rial, credited in
  *  USD at the rate locked on submission. */
@@ -383,23 +374,16 @@ export function RialTopUpForm({
         <label htmlFor="rial-topup-amount" style={fieldLabel}>
           {strings.wallet.rialAmountTomanLabel}
         </label>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {RIAL_PRESETS_TOMAN.map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              className="chip"
-              data-active={amountValid && amountToman === preset}
-              style={{ minHeight: 44 }}
-              onClick={() => {
-                haptic("select");
-                setAmountTomanRaw(String(preset));
-              }}
-            >
-              {formatGrouped(preset, language)} {strings.wallet.toman}
-            </button>
-          ))}
-        </div>
+        <AmountSlider
+          ariaLabel={strings.wallet.rialAmountTomanLabel}
+          value={amountToman}
+          min={MIN_DEPOSIT_TOMAN}
+          max={50_000_000}
+          step={10_000}
+          log
+          format={(n) => `${formatGrouped(n, language)} ${strings.wallet.toman}`}
+          onChange={(n) => setAmountTomanRaw(String(n))}
+        />
         <input
           id="rial-topup-amount"
           type="text"

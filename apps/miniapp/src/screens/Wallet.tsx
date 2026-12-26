@@ -25,6 +25,7 @@ import {
   IconWallet,
 } from "@tabler/icons-react";
 import { BottomSheet, EmptyState, ErrorState, SectionHeader } from "@/components/ui";
+import { AmountSlider } from "@/components/AmountSlider";
 import { haptic, openTelegramInvoice } from "@/lib/telegram";
 import { useLanguage, Num, type Strings } from "@/lib/i18n";
 import { ManualTopUpForm, RialTopUpForm, type TopUpMethodId, type TopUpCompleteResult } from "@/screens/TopUpDetail";
@@ -70,8 +71,6 @@ const STARS_POLL_INTERVAL_MS = 4000;
 // Bounded polling: stop after ~2 minutes instead of spinning forever.
 const STARS_POLL_MAX_ATTEMPTS = 30;
 const STARS_PRESETS = [50, 100, 250, 500];
-const WITHDRAW_PRESETS_USD = [10, 25, 50, 100];
-const WITHDRAW_PRESETS_TOMAN = [1_000_000, 5_000_000, 10_000_000, 25_000_000];
 
 type TxType =
   | "topup_crypto"
@@ -1111,16 +1110,17 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                   <label htmlFor="withdraw-amount-toman" style={fieldLabel}>
                     {strings.wallet.rialAmountTomanLabel}
                   </label>
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    {WITHDRAW_PRESETS_TOMAN.map((preset) => (
-                      <button key={preset} type="button" className="chip" style={{ minHeight: 44 }}
-                        data-active={Math.floor(parseAmountInput(withdrawTomanAmount)) === preset}
-                        disabled={preset > balanceUsd * usdToTomanRate}
-                        onClick={() => { haptic("select"); setWithdrawTomanAmount(String(preset)); setWithdrawError(null); }}>
-                        {formatGrouped(preset, language)} {strings.wallet.toman}
-                      </button>
-                    ))}
-                  </div>
+                  <AmountSlider
+                    ariaLabel={strings.wallet.rialAmountTomanLabel}
+                    value={Math.floor(parseAmountInput(withdrawTomanAmount))}
+                    min={1_000_000}
+                    max={Math.max(1_000_000, Math.floor(balanceUsd * usdToTomanRate))}
+                    step={100_000}
+                    log
+                    disabled={balanceUsd * usdToTomanRate < 1_000_000}
+                    format={(n) => `${formatGrouped(n, language)} ${strings.wallet.toman}`}
+                    onChange={(n) => { setWithdrawTomanAmount(String(n)); setWithdrawError(null); }}
+                  />
                   <div style={{ display: "flex", gap: 8 }}>
                     <input
                       id="withdraw-amount-toman"
@@ -1173,16 +1173,16 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                 <label htmlFor="withdraw-amount" style={fieldLabel}>
                   {strings.wallet.withdrawalAmount}
                 </label>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {WITHDRAW_PRESETS_USD.map((preset) => (
-                    <button key={preset} type="button" className="chip" style={{ minHeight: 44 }}
-                      data-active={withdrawAmount === String(preset)}
-                      disabled={preset > balanceUsd}
-                      onClick={() => { haptic("select"); setWithdrawAmount(String(preset)); setWithdrawError(null); }}>
-                      <Num>${preset}</Num>
-                    </button>
-                  ))}
-                </div>
+                <AmountSlider
+                  ariaLabel={strings.wallet.withdrawalAmount}
+                  value={Number(withdrawAmount)}
+                  min={10}
+                  max={Math.max(10, Math.floor(balanceUsd))}
+                  step={1}
+                  disabled={balanceUsd < 10}
+                  format={(n) => `$${n}`}
+                  onChange={(n) => { setWithdrawAmount(String(n)); setWithdrawError(null); }}
+                />
                 <div style={{ display: "flex", gap: 8 }}>
                   <input
                     id="withdraw-amount"
