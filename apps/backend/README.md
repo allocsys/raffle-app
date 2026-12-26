@@ -1,28 +1,28 @@
 # @raffle-app/backend
 
-Backend Worker (Cloudflare): Telegram bot webhook + Mini App API + Admin API.
-Postgres via Hyperdrive, Cloudflare Queues + cron for draws/notifications/reconciliation.
+Node service on Render: Telegram bot webhook + Mini App API + Admin API.
+Postgres via `DATABASE_URL` (Render Postgres, see root `render.yaml`).
+Draws/notifications run through the transactional outbox, executed in-process;
+a 60s reconciler interval claims deadlines and retries pending outbox events
+(free tier: only while the service is awake, plus once at boot).
 
 ## Setup / deploy checklist
 
 1. `npm ci`
-2. Migrations: `DATABASE_URL=postgres://... npm run migrate` (advisory-locked, checksummed;
-   never edit an applied migration — add a new numbered file).
+2. Migrations: `DATABASE_URL=<postgres-url> npm run migrate` (advisory-locked,
+   checksum-guarded; on Render this runs as the pre-deploy command).
    - Before applying `0009` on a database with history, check for duplicate ledger rows
      that would violate the new exactly-once unique index:
      `select user_id, type, reference_id, count(*) from wallet_transactions
       where reference_id is not null group by 1,2,3 having count(*) > 1;`
      Resolve duplicates manually first if any exist.
-3. Secrets (`wrangler secret put <NAME>`, never in `wrangler.toml`):
-   - `BOT_TOKEN`
-   - `ADMIN_JWT_SECRET` (long random value)
-   - `TELEGRAM_WEBHOOK_SECRET` (long random value) — **required**; the webhook fails
-     closed (503) without it.
-4. Vars in `wrangler.toml`: `MINIAPP_ORIGIN`, `ADMIN_ORIGIN`, `BOT_USERNAME`
-   (bot username used in referral links, no `@`).
-5. Register the webhook WITH the secret:
-   `https://api.telegram.org/bot<TOKEN>/setWebhook?url=<worker-url>/telegram/webhook&secret_token=<TELEGRAM_WEBHOOK_SECRET>`
-6. Queue `raffle-app-draw-queue` must exist; cron trigger is in `wrangler.toml`.
+3. Env vars (Render dashboard, never committed): `DATABASE_URL` (from the
+   database), `BOT_TOKEN`, `ADMIN_JWT_SECRET` (long random),
+   `TELEGRAM_WEBHOOK_SECRET` (long random, **required** — webhook fails
+   closed without it), `MINIAPP_ORIGIN`, `ADMIN_ORIGIN`, `BOT_USERNAME`.
+4. Register the webhook WITH the secret:
+   `https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://raffle-backend.onrender.com/telegram/webhook&secret_token=<TELEGRAM_WEBHOOK_SECRET>`
+5. Local dev: `DATABASE_URL=... BOT_TOKEN=... ADMIN_JWT_SECRET=... npm run dev`
 
 ## Money flows (manual by design)
 

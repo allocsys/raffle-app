@@ -144,7 +144,7 @@ export function createBotWebhookHandler(env: Env) {
         headers: { "Content-Type": "application/json" },
       });
   }
-  return webhookCallback(createBot(env), "cloudflare-mod", {
+  return webhookCallback(createBot(env), "std/http", {
     secretToken: env.TELEGRAM_WEBHOOK_SECRET,
   });
 }

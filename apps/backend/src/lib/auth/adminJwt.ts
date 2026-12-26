@@ -4,8 +4,8 @@ import { sign, verify } from "hono/jwt";
 // sessions (confirmed against apps/backend/package.json: grammy, hono, postgres only).
 const SESSION_TTL_SECONDS = 12 * 60 * 60; // 12 hours (audit P0-5; was 7 days in localStorage)
 
-// Must match the literal stub in apps/backend/wrangler.toml's [vars] ADMIN_JWT_SECRET comment.
-// If a deploy ever ships with the real `wrangler secret put ADMIN_JWT_SECRET` never having been
+// Historical placeholder from the Cloudflare era.
+// If a deploy ever ships with a real ADMIN_JWT_SECRET never having been
 // run, this [vars] placeholder is what actually signs/verifies tokens -- silently, since it's a
 // valid string as far as hono/jwt is concerned. That would let anyone forge an admin session.
 // This guard turns that into a loud startup-time failure instead of a silent vulnerability.
@@ -14,8 +14,7 @@ const PLACEHOLDER_SECRET = "REPLACE_WITH_ADMIN_JWT_SECRET";
 function assertRealSecret(secret: string): void {
   if (secret === PLACEHOLDER_SECRET) {
     throw new Error(
-      "ADMIN_JWT_SECRET is still set to the wrangler.toml placeholder value. Run " +
-        "`wrangler secret put ADMIN_JWT_SECRET` with a real random value before deploying.",
+      "ADMIN_JWT_SECRET is still set to a placeholder value. Set a real random value in Render before deploying.",
     );
   }
 }

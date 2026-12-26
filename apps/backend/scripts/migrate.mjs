@@ -9,8 +9,7 @@
 // Cloudflare Worker at runtime, not from a plain Node script or CI job.
 //
 // Run manually with `npm run migrate` (requires DATABASE_URL in the environment), or
-// automatically in CI via .github/workflows/deploy.yml's `migrate` job, which only runs when
-// files under apps/backend/migrations/** change on a push to main.
+// automatically on Render via the preDeployCommand in render.yaml.
 import postgres from "postgres";
 import { readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -22,7 +21,7 @@ const MIGRATIONS_DIR = path.join(__dirname, "..", "migrations");
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
-  console.error("DATABASE_URL is not set -- point it at the same Postgres instance Hyperdrive uses.");
+  console.error("DATABASE_URL is not set -- point it at the Postgres instance.");
   process.exit(1);
 }
 

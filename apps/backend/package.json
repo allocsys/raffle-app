@@ -4,22 +4,26 @@
   "version": "0.0.1",
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "build": "tsc -b",
-    "deploy": "npm run build && wrangler deploy",
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "build": "tsc -b --noEmit",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
     "migrate": "node scripts/migrate.mjs"
   },
   "dependencies": {
+    "@hono/node-server": "^2.2.0",
     "grammy": "^1.30.0",
     "hono": "^4.6.5",
-    "postgres": "^3.4.4"
+    "postgres": "^3.4.4",
+    "tsx": "^4.23.16"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20240925.0",
+    "@types/node": "^26.6.12",
     "typescript": "^5.6.2",
-    "vitest": "^2.1.4",
-    "wrangler": "^3.78.0"
+    "vitest": "^2.1.4"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

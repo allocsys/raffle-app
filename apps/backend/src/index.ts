@@ -1,8 +1,7 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import type { Env, DrawQueueMessage } from "@/lib/env";
+import type { Env } from "@/lib/env";
 import { createBotWebhookHandler } from "@/bot/bot";
-import { handleQueueBatch, checkDeadlines } from "@/queues/consumer";
 import { miniappCors, adminCors } from "@/api/middleware/cors";
 import { authRoute } from "@/api/routes/auth";
 import { itemsRoute } from "@/api/routes/items";
@@ -83,10 +82,4 @@ app.route("/api/watchlist", watchlistRoute);
 // Telegram server-to-server webhook (secret_token validated; fails closed if unset).
 app.post("/telegram/webhook", async (c) => createBotWebhookHandler(c.env)(c.req.raw));
 
-export default {
-  fetch: app.fetch,
-  queue: (batch: MessageBatch<DrawQueueMessage>, env: Env) => handleQueueBatch(batch, env),
-  // Cron: deadline claiming + outbox reconciler + Stars expiry (consumer.checkDeadlines).
-  scheduled: (_event: ScheduledController, env: Env, ctx: ExecutionContext) =>
-    ctx.waitUntil(checkDeadlines(env)),
-} satisfies ExportedHandler<Env, DrawQueueMessage>;
+export { app };
