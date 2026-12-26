@@ -19,11 +19,11 @@ platformRateRoute.get("/", requireAuth("read"), async (c) => {
   // writes elsewhere (e.g. an admin saving a new rate via PUT /admin/settings). Referencing
   // now() in a comment forces Hyperdrive to treat this query as uncacheable, same pattern as
   // adminSettings.ts/outcome.ts. Do not remove as dead code.
-  const [row] = await sql<{ usd_to_toman_rate: string }[]>`
-    select usd_to_toman_rate from platform_settings where id = true
+  const [row] = await sql<{ usd_to_toman_rate: string; stars_to_usd_rate: string; referral_bonus_usd: string }[]>`
+    select usd_to_toman_rate, stars_to_usd_rate, referral_bonus_usd from platform_settings where id = true
     -- cache-bust: now()
   `;
 
   if (!row) return c.json({ error: "settings_not_seeded" }, 500);
-  return c.json({ usdToTomanRate: Number(row.usd_to_toman_rate) });
+  return c.json({ usdToTomanRate: Number(row.usd_to_toman_rate), starsToUsdRate: Number(row.stars_to_usd_rate), referralBonusUsd: Number(row.referral_bonus_usd) });
 });

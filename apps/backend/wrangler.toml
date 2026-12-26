@@ -41,6 +41,11 @@ MINIAPP_ORIGIN = "https://miniapp.othermadone.workers.dev"
 # /admin/* routes mounted in src/index.ts, separate from MINIAPP_ORIGIN/miniappCors() above.
 ADMIN_ORIGIN = "https://admin.othermadone.workers.dev"
 
+# Bot username (no @) used to build referral links. TELEGRAM_WEBHOOK_SECRET is a secret
+# (`wrangler secret put TELEGRAM_WEBHOOK_SECRET`) and must match setWebhook's secret_token;
+# the webhook fails closed without it. Never put it in [vars].
+BOT_USERNAME = "RaffleAppBot"
+
 # ADMIN_JWT_SECRET is set via `wrangler secret put ADMIN_JWT_SECRET` (see README.md) and is
 # deliberately NOT declared anywhere in this file -- see the keep_vars note above for why.
 

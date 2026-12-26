@@ -1,8 +1,6 @@
-// Real backend client for apps/backend/src/api/routes/adminItems.ts, replacing MOCK_LISTINGS
-// (apps/admin/src/lib/mockData.ts) as the Listings/Overview/ListingForm screens' data source --
-// same pattern as apps/admin/src/screens/Settings.tsx's direct apiFetch("/admin/settings") calls.
+// Real backend client for /admin/items, the Listings/Overview/ListingForm screens' data source.
 import { apiFetch } from "@/lib/api";
-import { rerollThresholdPct, type Listing, type ListingStatus } from "@/lib/mockData";
+import { rerollThresholdPct, type Listing, type ListingStatus } from "@/lib/listings";
 
 // Raw shape returned by adminItems.ts's toItemResponse -- already camelCase, but `status` is the
 // DB's 5-state lifecycle string plus a separate isPaused flag, not yet collapsed into the admin

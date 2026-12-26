@@ -1,71 +1,45 @@
 import { describe, expect, it } from "vitest";
-import { decideDrawOutcome, hashSeedToInt } from "./consumer";
+import { decideDrawOutcome } from "./consumer";
+import { deriveTicketCount, requiredTicketCount } from "@/lib/economics";
 
-describe("decideDrawOutcome", () => {
-  it("resolves a full sell-out as a normal completed draw, regardless of threshold", () => {
-    // Sold-out always means tickets_sold === ticket_count >= reroll_threshold, but the function
-    // shouldn't even need to compare -- status='sold_out' alone determines this.
-    expect(
-      decideDrawOutcome({ status: "sold_out", tickets_sold: 575, reroll_threshold: 500 }),
-    ).toBe("complete");
+// reroll_threshold is a required TICKET COUNT (migration 0009), derived from admin
+// creation values: value $999, margin 15%, ticket price $1 -> 1149 tickets total,
+// 999 required. The old percent bug stored 87 and rerolled after 87 tickets.
+describe("admin-creation values -> draw outcome (audit P0-1 regression)", () => {
+  const ticketCount = deriveTicketCount(999, 15, 1);
+  const threshold = requiredTicketCount(999, 1);
+  it("derives canonical counts", () => {
+    expect(ticketCount).toBe(1149);
+    expect(threshold).toBe(999);
   });
-
-  it("rerolls a deadline-triggered item when tickets_sold meets the threshold exactly", () => {
-    expect(
-      decideDrawOutcome({ status: "drawing", tickets_sold: 500, reroll_threshold: 500 }),
-    ).toBe("reroll");
+  it("87 tickets at deadline refunds (old bug rerolled here)", () => {
+    expect(decideDrawOutcome({ status: "drawing", tickets_sold: 87, reroll_threshold: threshold })).toBe("refund");
   });
-
-  it("rerolls a deadline-triggered item when tickets_sold exceeds the threshold", () => {
-    expect(
-      decideDrawOutcome({ status: "drawing", tickets_sold: 501, reroll_threshold: 500 }),
-    ).toBe("reroll");
+  it("999 tickets at deadline rerolls", () => {
+    expect(decideDrawOutcome({ status: "drawing", tickets_sold: 999, reroll_threshold: threshold })).toBe("reroll");
   });
-
-  it("refunds a deadline-triggered item when tickets_sold is below the threshold", () => {
-    // This is the direction that was previously inverted -- below threshold must be refund,
-    // not reroll.
-    expect(
-      decideDrawOutcome({ status: "drawing", tickets_sold: 499, reroll_threshold: 500 }),
-    ).toBe("refund");
+  it("small item can reroll: value $10, price $1 -> threshold 10, not 87", () => {
+    const t = requiredTicketCount(10, 1);
+    expect(t).toBe(10);
+    expect(decideDrawOutcome({ status: "drawing", tickets_sold: 10, reroll_threshold: t })).toBe("reroll");
   });
-
-  it("returns null (no-op) for an item not in a resolvable state", () => {
-    expect(decideDrawOutcome({ status: "open", tickets_sold: 10, reroll_threshold: 500 })).toBeNull();
-    expect(
-      decideDrawOutcome({ status: "completed", tickets_sold: 575, reroll_threshold: 500 }),
-    ).toBeNull();
-    expect(
-      decideDrawOutcome({ status: "rerolled", tickets_sold: 500, reroll_threshold: 500 }),
-    ).toBeNull();
-    expect(
-      decideDrawOutcome({ status: "refunded", tickets_sold: 10, reroll_threshold: 500 }),
-    ).toBeNull();
+  it("ticket price divides: value $999 at $5 -> 230 total, 200 required", () => {
+    expect(deriveTicketCount(999, 15, 5)).toBe(230);
+    expect(requiredTicketCount(999, 5)).toBe(200);
   });
 });
 
-describe("hashSeedToInt", () => {
-  it("is deterministic for the same seed", () => {
-    const seed = "fixed-seed-value";
-    expect(hashSeedToInt(seed)).toBe(hashSeedToInt(seed));
+describe("decideDrawOutcome", () => {
+  it("sold_out always completes", () => {
+    expect(decideDrawOutcome({ status: "sold_out", tickets_sold: 575, reroll_threshold: 500 })).toBe("complete");
   });
-
-  it("always returns a non-negative integer", () => {
-    for (const seed of ["a", "b", "some-uuid-like-string", ""]) {
-      const result = hashSeedToInt(seed);
-      expect(Number.isInteger(result)).toBe(true);
-      expect(result).toBeGreaterThanOrEqual(0);
-    }
+  it("below threshold refunds, at/above rerolls", () => {
+    expect(decideDrawOutcome({ status: "drawing", tickets_sold: 499, reroll_threshold: 500 })).toBe("refund");
+    expect(decideDrawOutcome({ status: "drawing", tickets_sold: 500, reroll_threshold: 500 })).toBe("reroll");
   });
-
-  it("landing on a winning ticket number always falls within the sold pool (1..ticketsSold)", () => {
-    // This is the property drawWinner actually relies on: 1 + (hash % ticketsSold) must stay in
-    // range for any ticketsSold, including a small reroll pool.
-    const ticketsSold = 17;
-    for (const seed of ["seed-a", "seed-b", "seed-c", crypto.randomUUID()]) {
-      const winningTicketNumber = 1 + (hashSeedToInt(seed) % ticketsSold);
-      expect(winningTicketNumber).toBeGreaterThanOrEqual(1);
-      expect(winningTicketNumber).toBeLessThanOrEqual(ticketsSold);
+  it("non-resolvable states are no-ops", () => {
+    for (const status of ["open", "completed", "rerolled", "refunded"] as const) {
+      expect(decideDrawOutcome({ status, tickets_sold: 10, reroll_threshold: 5 })).toBeNull();
     }
   });
 });

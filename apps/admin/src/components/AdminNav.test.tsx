@@ -34,6 +34,13 @@ describe("AdminNav", () => {
     expect(() => render(<AdminNav active="overview" onChange={() => {}} />)).not.toThrow();
   });
 
+  it("offers the Reviews tab for manual queues", () => {
+    const onChange = vi.fn();
+    render(<AdminNav active="overview" onChange={onChange} />);
+    screen.getByText("Reviews").click();
+    expect(onChange).toHaveBeenCalledWith("reviews");
+  });
+
   it("calls onChange with the clicked tab's key", async () => {
     mockAdmin = { id: "1", username: "alice", email: "alice@example.com" };
     const onChange = vi.fn();

@@ -15,7 +15,7 @@
 // different backend queries).
 import { useEffect, useState } from "react";
 import { IconRotate, IconRefresh } from "@tabler/icons-react";
-import { useLanguage, Num, OddsText } from "@/lib/i18n";
+import { useLanguage, Ltr, Num, OddsText } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
 
 export type OutcomeVariant = "refund" | "reroll";
@@ -38,6 +38,9 @@ interface RerollOutcomeData {
   yourTickets: number;
   originalOddsDenominator: number;
   newOddsDenominator: number;
+  seed?: string;
+  seedHash?: string;
+  transcript?: string;
 }
 
 type OutcomeData = RefundOutcomeData | RerollOutcomeData;
@@ -149,6 +152,15 @@ export function Outcome({ itemId, onBack }: OutcomeProps) {
               value={<OddsText n={data.newOddsDenominator} />}
               valueColor="var(--text-success)"
             />
+            {data.seed && (
+              <FactRow label={strings.draw.drawSeed} value={<Ltr mono>{data.seed}</Ltr>} />
+            )}
+            {data.seedHash && (
+              <FactRow label={strings.draw.seedHash} value={<Ltr mono>{data.seedHash}</Ltr>} />
+            )}
+            {data.transcript && (
+              <FactRow label={strings.draw.transcript} value={<Ltr mono>{data.transcript}</Ltr>} />
+            )}
           </>
         )}
       </div>

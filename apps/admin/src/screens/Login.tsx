@@ -102,8 +102,12 @@ function SignInForm() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!identifier.trim() || !password) {
+      setError("Enter your username/email and password.");
+      return;
+    }
     setSubmitting(true);
-    const result = await login(identifier, password);
+    const result = await login(identifier.trim(), password);
     setSubmitting(false);
     setError(result.ok ? null : result.error);
   }
@@ -152,6 +156,18 @@ function SetupForm() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!username.trim()) {
+      setError("Username is required.");
+      return;
+    }
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError("Enter a valid email or leave it blank.");
+      return;
+    }
+    if (password.length < 12) {
+      setError("Password must be at least 12 characters.");
+      return;
+    }
     if (password !== confirmPassword) {
       setError("Passwords don't match.");
       return;
@@ -159,7 +175,7 @@ function SetupForm() {
     setSubmitting(true);
     setError(null);
     try {
-      const res = await apiFetch("/admin/auth/setup", { method: "POST", body: { username, email, password } });
+      const res = await apiFetch("/admin/auth/setup", { method: "POST", body: { username: username.trim(), email: email.trim(), password } });
       const data = await res.json();
       if (!res.ok) {
         setError(typeof data?.message === "string" ? data.message : "Couldn't create the account.");

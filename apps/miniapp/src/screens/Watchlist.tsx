@@ -2,11 +2,10 @@
 // is the filtered dataset and the filled-heart affordance (handled inside ItemCard by
 // `watchlisted`) plus an empty state per design.md's CDS empty-state convention.
 //
-// Items (and the watchlisted flag) come from the shared state lifted to App.tsx, backed by the
-// real GET /api/items endpoint — the same list Feed uses, so toggling a heart in either screen
-// shows up in both during the session. There is no backend watchlist table/endpoint at all
-// (confirmed by reading apps/backend/src/api/routes), so which items are watchlisted is still
-// client-side-only and resets on reload — see App.tsx's comment and plan.md's backlog.
+// Items (and the watchlisted flag) come from the shared state lifted to App.tsx: the feed list
+// plus individually fetched watchlisted items that are paused/ended/older than the feed page, so
+// saved items do not silently disappear. Watchlist membership itself is persisted via
+// GET/POST/DELETE /api/watchlist (see App.tsx).
 import { IconHeart } from "@tabler/icons-react";
 import { ItemCard, type Item } from "@/components/ItemCard";
 import { useLanguage } from "@/lib/i18n";

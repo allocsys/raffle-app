@@ -3,14 +3,18 @@
 // ticketsTotal, endsAt, isPaused, status) with frontend requirements: computes priceToman and
 // timeLeftLabel client-side, defaults watchlisted to false with a TODO, handles loading & error states,
 // and renders a neutral surface-1 paused state per design instructions when isPaused or status is paused.
-import { useState, useEffect, type CSSProperties } from "react";
+import { useState, useEffect, useRef, useCallback, type CSSProperties } from "react";
 import { ItemImage, type Item } from "@/components/ItemCard";
 import { useLanguage, Num, OddsText, Countdown, type Strings } from "@/lib/i18n";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, newIdempotencyKey } from "@/lib/api";
+import { isPurchasable } from "@/screens/Feed";
 import { usePlatformRate } from "@/lib/platformRate";
 
 interface ItemDetailProps {
   itemId: string;
+  /** Shared watchlist state owned by App.tsx (persisted via /api/watchlist). */
+  watchlisted?: boolean;
+  onToggleWatchlist?: (id: string) => void;
   onBack?: () => void;
   // Real trigger (POST /api/items/:itemId/tickets succeeded) -- called with the item's own data
   // so the caller (see App.tsx) can route to ShareCard's purchase variant with real title/image/
@@ -27,7 +31,7 @@ interface ItemDetailProps {
   onViewOutcome?: (itemId: string) => void;
 }
 
-export function ItemDetail({ itemId, onBack, onPurchased, onViewDraw, onViewOutcome }: ItemDetailProps) {
+export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onBack, onPurchased, onViewDraw, onViewOutcome }: ItemDetailProps) {
   const { strings, dir } = useLanguage();
   const usdToTomanRate = usePlatformRate();
   const [qty, setQty] = useState(1);
@@ -37,23 +41,36 @@ export function ItemDetail({ itemId, onBack, onPurchased, onViewDraw, onViewOutc
   const [msRemaining, setMsRemaining] = useState(0);
   const [buying, setBuying] = useState(false);
   const [buyError, setBuyError] = useState<string | null>(null);
+  const [balanceUsd, setBalanceUsd] = useState<number | null>(null);
+  // One Idempotency-Key per purchase attempt (item + quantity). Reused when the
+  // same attempt is retried after a network/ambiguous failure so the backend
+  // cannot double-charge; a quantity change or a success starts a new attempt.
+  const idempotencyRef = useRef<{ key: string; itemId: string; qty: number } | null>(null);
 
   // Real fetch (POST /api/items/:itemId/tickets -- see tickets.ts's row-locked, wallet-checked
   // transaction). On success, optimistically reflects the purchase locally (the endpoint only
   // returns ticketNumbers, not the updated item, so ticketsSold/status are bumped client-side
   // rather than re-fetched) and calls onPurchased with this item's real data.
   async function handleBuy() {
-    if (!item || buying) return;
+    if (!item || buying || !isPurchasable(item)) return;
     setBuying(true);
     setBuyError(null);
+    if (!idempotencyRef.current || idempotencyRef.current.itemId !== itemId || idempotencyRef.current.qty !== qty) {
+      idempotencyRef.current = { key: newIdempotencyKey(), itemId, qty };
+    }
     try {
-      const res = await apiFetch(`/api/items/${itemId}/tickets`, { method: "POST", body: { quantity: qty } });
+      const res = await apiFetch(`/api/items/${itemId}/tickets`, {
+        method: "POST",
+        body: { quantity: qty, idempotencyKey: idempotencyRef.current.key },
+        headers: { "Idempotency-Key": idempotencyRef.current.key },
+      });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         setBuyError(mapBuyError(body.error, strings.itemDetail.buyErrors));
         setBuying(false);
         return;
       }
+      idempotencyRef.current = null;
       const purchasedItem = item;
       setItem((prev) => {
         if (!prev) return prev;
@@ -73,27 +90,23 @@ export function ItemDetail({ itemId, onBack, onPurchased, onViewDraw, onViewOutc
     }
   }
 
-  useEffect(() => {
-    let mounted = true;
-    setLoading(true);
-    setError(null);
-
-    apiFetch(`/api/items/${itemId}`)
-      .then(async (res) => {
-        if (!res.ok) {
-          throw new Error(`Failed to load item (${res.status})`);
-        }
-        const data = (await res.json()) as { item: any };
-        if (!mounted) return;
-
-        const raw = data.item;
-        // Reconcile backend response shape with frontend Item type
-        const priceUsd = Number(raw.priceUsd ?? 1);
-        const endsAt = Number(raw.endsAt ?? Date.now() + 86400000);
-        
-        const mappedItem: Item = {
+  const loadItem = useCallback(async (initial: boolean) => {
+    if (initial) {
+      setLoading(true);
+      setError(null);
+    }
+    try {
+      const res = await apiFetch(`/api/items/${itemId}`);
+      if (!res.ok) throw new Error(`Failed to load item (${res.status})`);
+      const data = (await res.json()) as { item: any };
+      const raw = data.item;
+      // Reconcile backend response shape with frontend Item type
+      const priceUsd = Number(raw.priceUsd ?? 1);
+      const endsAt = Number(raw.endsAt ?? Date.now() + 86400000);
+      const mappedItem: Item = {
           id: raw.id,
           title: raw.title,
+          description: typeof raw.description === "string" ? raw.description : undefined,
           imageUrl: raw.imageUrl,
           priceUsd,
           // Derived at render time below (not baked in here) so a rate arriving after this fetch
@@ -108,25 +121,40 @@ export function ItemDetail({ itemId, onBack, onPurchased, onViewDraw, onViewOutc
           endsAt,
           ticketsSold: raw.ticketsSold ?? 0,
           ticketsTotal: raw.ticketsTotal ?? 100,
-          watchlisted: false, // TODO: wire up watchlist API when available
+          watchlisted: false, // real value comes from App via props, not this fetch
           isPaused: raw.isPaused,
           status: raw.status,
+          valueUsd: raw.valueUsd != null ? Number(raw.valueUsd) : undefined,
+          rerollThreshold: raw.rerollThreshold != null ? Number(raw.rerollThreshold) : undefined,
+          drawSeedHash: typeof raw.drawSeedHash === "string" ? raw.drawSeedHash : undefined,
         };
 
-        setItem(mappedItem);
-        setMsRemaining(Math.max(0, endsAt - Date.now()));
-        setLoading(false);
-      })
-      .catch(() => {
-        if (!mounted) return;
-        setError(strings.itemDetail.loadError);
-        setLoading(false);
-      });
-
-    return () => {
-      mounted = false;
-    };
+      setItem(mappedItem);
+      setMsRemaining(Math.max(0, endsAt - Date.now()));
+    } catch {
+      if (initial) setError(strings.itemDetail.loadError);
+    } finally {
+      if (initial) setLoading(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemId]);
+
+  useEffect(() => {
+    void loadItem(true);
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") void loadItem(false);
+    }, 30_000);
+    // Balance caps the quantity stepper at what the user can afford; failure
+    // just leaves the remaining-tickets cap in place.
+    apiFetch("/api/wallet")
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as { balanceUsd?: number };
+        if (typeof data.balanceUsd === "number") setBalanceUsd(data.balanceUsd);
+      })
+      .catch(() => {});
+    return () => clearInterval(interval);
+  }, [loadItem]);
 
   useEffect(() => {
     if (!item?.endsAt) return;
@@ -184,8 +212,19 @@ export function ItemDetail({ itemId, onBack, onPurchased, onViewDraw, onViewOutc
   }
 
   const isPaused = item.isPaused || item.status === "paused";
+  const purchasable = isPurchasable(item);
+  const remaining = Math.max(0, item.ticketsTotal - item.ticketsSold);
+  const affordable =
+    balanceUsd != null && item.priceUsd > 0 ? Math.floor(balanceUsd / item.priceUsd) : remaining;
+  const maxQty = Math.max(1, Math.min(remaining, affordable));
+  const effectiveQty = Math.min(qty, maxQty);
+  // Keep the stored quantity (used by handleBuy) inside the cap after refreshes.
+  if (qty !== effectiveQty && purchasable) {
+    // Deferred to avoid setState during render warnings in concurrent mode.
+    queueMicrotask(() => setQty(effectiveQty));
+  }
   const priceToman = Math.round(item.priceUsd * usdToTomanRate);
-  const total = (qty * item.priceUsd).toFixed(2);
+  const total = (effectiveQty * item.priceUsd).toFixed(2);
   const progressPct = Math.min(100, Math.round((item.ticketsSold / item.ticketsTotal) * 100));
 
   return (
@@ -214,6 +253,35 @@ export function ItemDetail({ itemId, onBack, onPurchased, onViewDraw, onViewOutc
           </span>
         </div>
       </div>
+
+      {(item.valueUsd != null || item.rerollThreshold != null || item.drawSeedHash) && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, background: "var(--card)", border: "1px solid var(--hairline)", borderRadius: "var(--radius-card)", padding: 16, fontSize: 13, color: "var(--text-2)" }}>
+          {item.valueUsd != null && (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>{strings.itemDetail.itemValue}</span>
+              <Num>${item.valueUsd.toFixed(2)}</Num>
+            </div>
+          )}
+          {item.rerollThreshold != null && (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>{strings.itemDetail.rerollThreshold}</span>
+              <span><Num>{item.rerollThreshold}</Num> {strings.itemDetail.ticketsWord}</span>
+            </div>
+          )}
+          {item.drawSeedHash && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              <span>{strings.draw.seedHash}</span>
+              <span style={{ fontFamily: "var(--font-mono, monospace)", fontSize: 11, wordBreak: "break-all" }}>{item.drawSeedHash}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {item.description && (
+        <p style={{ fontSize: 14, color: "var(--text-2)", margin: 0, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
+          {item.description}
+        </p>
+      )}
 
       <div style={{ display: "flex", flexDirection: "column", gap: 8, background: "var(--card)", border: "1px solid var(--hairline)", borderRadius: "var(--radius-card)", padding: 16 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, color: "var(--text-2)" }}>
@@ -250,24 +318,34 @@ export function ItemDetail({ itemId, onBack, onPurchased, onViewDraw, onViewOutc
         </div>
       </div>
 
-      {!isPaused && (
+      {purchasable && (
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--card)", border: "1px solid var(--hairline)", borderRadius: "var(--radius-card)", padding: "12px 16px" }}>
           <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-1)" }}>{strings.itemDetail.quantity}</span>
           <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-            <button onClick={() => setQty((q) => Math.max(1, q - 1))} style={stepperBtn}>
+            <button
+              aria-label="-"
+              disabled={effectiveQty <= 1}
+              onClick={() => setQty(Math.max(1, effectiveQty - 1))}
+              style={{ ...stepperBtn, opacity: effectiveQty <= 1 ? 0.4 : 1 }}
+            >
               −
             </button>
             <span style={{ fontSize: 16, fontWeight: 600, color: "var(--text-1)", minWidth: 20, textAlign: "center" }}>
-              <Num>{qty}</Num>
+              <Num>{effectiveQty}</Num>
             </span>
-            <button onClick={() => setQty((q) => q + 1)} style={stepperBtn}>
+            <button
+              aria-label="+"
+              disabled={effectiveQty >= maxQty}
+              onClick={() => setQty(Math.min(maxQty, effectiveQty + 1))}
+              style={{ ...stepperBtn, opacity: effectiveQty >= maxQty ? 0.4 : 1 }}
+            >
               +
             </button>
           </div>
         </div>
       )}
 
-      {isPaused ? (
+      {!purchasable ? (
         <div
           style={{
             background: "var(--surface-1)",
@@ -280,7 +358,11 @@ export function ItemDetail({ itemId, onBack, onPurchased, onViewDraw, onViewOutc
             textAlign: "center",
           }}
         >
-          {strings.itemDetail.temporarilyPaused}
+          {isPaused
+            ? strings.itemDetail.temporarilyPaused
+            : remaining === 0 || item.status === "sold_out"
+              ? strings.itemDetail.soldOut
+              : strings.itemDetail.closed}
         </div>
       ) : (
         <>
@@ -304,7 +386,7 @@ export function ItemDetail({ itemId, onBack, onPurchased, onViewDraw, onViewOutc
               strings.itemDetail.buying
             ) : (
               <>
-                {strings.itemDetail.buyWord} <Num>{qty}</Num> {qty > 1 ? strings.itemDetail.ticketsWord : strings.itemDetail.ticketWord} · <Num>${total}</Num>
+                {strings.itemDetail.buyWord} <Num>{effectiveQty}</Num> {effectiveQty > 1 ? strings.itemDetail.ticketsWord : strings.itemDetail.ticketWord} · <Num>${total}</Num>
               </>
             )}
           </button>
@@ -315,10 +397,10 @@ export function ItemDetail({ itemId, onBack, onPurchased, onViewDraw, onViewOutc
       )}
 
       <button
-        onClick={() => setItem((prev) => prev ? { ...prev, watchlisted: !prev.watchlisted } : prev)}
+        onClick={() => onToggleWatchlist?.(itemId)}
         style={{ background: "none", border: "none", color: "var(--text-2)", fontSize: 13, cursor: "pointer", textAlign: "center" }}
       >
-        {item.watchlisted ? strings.itemDetail.removeFromWatchlist : strings.itemDetail.addToWatchlist}
+        {watchlisted ? strings.itemDetail.removeFromWatchlist : strings.itemDetail.addToWatchlist}
       </button>
 
       {(item.status === "completed" || item.status === "rerolled" || item.status === "sold_out" || item.status === "drawing") && onViewDraw && (

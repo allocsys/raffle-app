@@ -1,5 +1,4 @@
-// Mirrors migrations/0001_init.sql and subsequent migrations. Hand-kept in sync for now — no query-builder/codegen wired
-// up yet (tracked alongside the other open infra items in plan.md).
+// Mirrors migrations 0001-0009. Hand-kept in sync (no codegen wired up yet).
 
 export interface UserRow {
   telegram_id: string; // bigint comes back as string from postgres.js by default
@@ -8,6 +7,7 @@ export interface UserRow {
   last_name: string | null;
   language_code: string | null;
   referred_by: string | null;
+  referral_code: string | null;
   kyc_status: "none" | "pending" | "verified" | "rejected";
   created_at: Date;
 }
@@ -17,14 +17,17 @@ export interface ItemRow {
   title: string;
   description: string;
   image_url: string | null;
-  value_usd: string; // numeric comes back as string from postgres.js by default
+  value_usd: string;
   ticket_price_usd: string;
   margin_pct: string;
   ticket_count: number;
   tickets_sold: number;
+  /** Canonical unit: required TICKET COUNT to cover payout (migration 0009). Never a percent. */
   reroll_threshold: number;
   status: "open" | "drawing" | "sold_out" | "completed" | "rerolled" | "refunded";
-  is_paused: boolean; // migrations/0005_items_is_paused.sql -- separate axis from `status`, see that file's header comment
+  is_paused: boolean;
+  draw_seed_hash: string | null;
+  draw_seed_secret: string | null;
   ends_at: Date;
   created_at: Date;
 }
@@ -38,7 +41,7 @@ export interface TicketRow {
 }
 
 export interface WatchlistItemRow {
-  user_id: string; // bigint comes back as string from postgres.js by default
+  user_id: string;
   item_id: string;
   created_at: Date;
 }
@@ -47,11 +50,14 @@ export type WalletTransactionType =
   | "topup_crypto"
   | "topup_stars"
   | "topup_irr"
+  | "topup_manual"
   | "ticket_purchase"
   | "refund"
   | "payout"
   | "referral_bonus"
-  | "first_charge_bonus";
+  | "first_charge_bonus"
+  | "withdrawal_hold"
+  | "withdrawal_refund";
 
 export interface WalletTransactionRow {
   id: string;
@@ -59,6 +65,7 @@ export interface WalletTransactionRow {
   amount_usd: string;
   type: WalletTransactionType;
   reference_id: string | null;
+  idempotency_key: string | null;
   metadata: Record<string, unknown>;
   created_at: Date;
 }
@@ -66,15 +73,59 @@ export interface WalletTransactionRow {
 export interface WalletTopupRequestRow {
   id: string;
   user_id: string;
-  method: "usdt" | "bnb" | "stars" | "irr";
-  status: "pending" | "confirmed" | "failed" | "expired";
-  amount_usd: string | null; // numeric comes back as string from postgres.js by default
-  requested_amount: string | null; // numeric comes back as string from postgres.js by default
+  method: "usdt" | "bnb" | "stars" | "irr" | "manual";
+  status: "pending" | "confirmed" | "failed" | "expired" | "rejected";
+  amount_usd: string | null;
+  requested_amount: string | null;
   gateway: string | null;
   provider_ref: string | null;
+  provider_charge_id: string | null;
+  manual_method: string | null;
+  reference_note: string | null;
+  receipt_url: string | null;
+  quoted_rate: string | null;
+  quoted_amount_usd: string | null;
+  expires_at: Date | null;
+  poll_attempts: number;
+  reviewed_by: string | null;
+  reviewed_at: Date | null;
+  review_note: string | null;
   metadata: Record<string, unknown>;
   created_at: Date;
   confirmed_at: Date | null;
+}
+
+export interface WithdrawalRequestRow {
+  id: string;
+  user_id: string;
+  amount_usd: string;
+  method: string;
+  destination: string;
+  note: string | null;
+  status: "pending" | "paid" | "rejected" | "cancelled";
+  idempotency_key: string | null;
+  reviewed_by: string | null;
+  reviewed_at: Date | null;
+  review_note: string | null;
+  created_at: Date;
+}
+
+export interface KycSubmissionRow {
+  id: string;
+  user_id: string;
+  full_name: string | null;
+  date_of_birth: Date | string | null;
+  document_type: string;
+  document_url: string | null;
+  document_reference: string | null;
+  document_file_name: string | null;
+  document_sha256: string | null;
+  note: string | null;
+  status: "pending" | "approved" | "rejected";
+  reviewed_by: string | null;
+  reviewed_at: Date | null;
+  review_note: string | null;
+  created_at: Date;
 }
 
 export interface DrawRow {
@@ -83,6 +134,8 @@ export interface DrawRow {
   winning_ticket_number: number | null;
   winner_user_id: string | null;
   seed: string;
+  seed_hash: string | null;
+  transcript: Record<string, unknown> | null;
   status: "pending" | "completed" | "rerolled";
   created_at: Date;
   completed_at: Date | null;
@@ -95,6 +148,7 @@ export interface AdminRow {
   password_hash: string;
   password_salt: string;
   password_iterations: number;
+  is_enabled: boolean;
   created_at: Date;
   last_login_at: Date | null;
 }
@@ -103,7 +157,8 @@ export interface PlatformSettingsRow {
   usd_to_toman_rate: string;
   default_ticket_price_usd: string;
   default_margin_pct: string;
-  stars_to_usd_rate: string; // migrations/0007_platform_settings_stars_rate.sql
+  stars_to_usd_rate: string;
+  referral_bonus_usd: string;
   updated_at: Date;
-  updated_by: string | null; // admins.id -- see migrations/0004_platform_settings_updated_by.sql
+  updated_by: string | null;
 }

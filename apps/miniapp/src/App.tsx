@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { BottomTabBar, type TabKey } from "@/components/BottomTabBar";
 import { Feed } from "@/screens/Feed";
 import { Watchlist } from "@/screens/Watchlist";
@@ -14,6 +14,8 @@ import { Outcome } from "@/screens/Outcome";
 import { ShareCard, type ShareCardVariant } from "@/screens/ShareCard";
 import { type Item } from "@/components/ItemCard";
 import { apiFetch } from "@/lib/api";
+import { normalizeWatchlist } from "@/lib/contracts";
+import { getStartParam } from "@/lib/telegram";
 import { PlatformRateProvider, usePlatformRate } from "@/lib/platformRate";
 
 type Route =
@@ -43,55 +45,82 @@ function AppInner() {
   const [bonusDetails, setBonusDetails] = useState<{ topUpUsd: number; bonusUsd: number } | null>(null);
 
   const [rawItems, setRawItems] = useState<FetchedItem[]>([]);
+  // Watchlisted items that are not in the (open-only, first-page) feed -- paused,
+  // ended, or older items -- fetched individually so the Watchlist tab does not
+  // silently drop them (26 Dec 2026 audit).
+  const [watchlistExtraItems, setWatchlistExtraItems] = useState<FetchedItem[]>([]);
   const [watchlistedIds, setWatchlistedIds] = useState<Set<string>>(new Set());
   const [itemsLoading, setItemsLoading] = useState(true);
   const [itemsError, setItemsError] = useState(false);
-  const [itemsErrorDetail, setItemsErrorDetail] = useState<string | null>(null);
+
+  const loadItems = useCallback(async (initial: boolean) => {
+    if (initial) {
+      setItemsLoading(true);
+      setItemsError(false);
+    }
+    try {
+      const res = await apiFetch("/api/items");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { items: any[] };
+      setRawItems(data.items.map(mapRawItem));
+      setItemsError(false);
+    } catch {
+      // Never surface raw backend error detail to users (audit); the Feed shows
+      // a generic localized message. Background refresh failures keep stale data.
+      if (initial) setItemsError(true);
+    } finally {
+      if (initial) setItemsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let mounted = true;
-    setItemsLoading(true);
-    setItemsError(false);
-    setItemsErrorDetail(null);
-
-    apiFetch("/api/items")
-      .then(async (res) => {
-        if (!res.ok) {
-          const bodyText = await res.text().catch(() => "");
-          throw new Error(`HTTP ${res.status}${bodyText ? `: ${bodyText}` : ""}`);
-        }
-        const data = (await res.json()) as { items: any[] };
-        if (!mounted) return;
-
-        const mapped: FetchedItem[] = data.items.map((raw) => {
-          const priceUsd = Number(raw.priceUsd ?? 1);
-          return {
-            id: raw.id,
-            title: raw.title,
-            imageUrl: raw.imageUrl,
-            priceUsd,
-            oddsDenominator: raw.oddsDenominator ?? raw.ticketsTotal ?? 100,
-            timeLeftLabel: "",
-            endsAt: Number(raw.endsAt ?? Date.now()),
-            ticketsSold: raw.ticketsSold ?? 0,
-            ticketsTotal: raw.ticketsTotal ?? 100,
-            isPaused: raw.isPaused,
-            status: raw.status,
-          };
-        });
-        setRawItems(mapped);
-        setItemsLoading(false);
-      })
-      .catch((err: unknown) => {
-        if (!mounted) return;
-        setItemsError(true);
-        setItemsErrorDetail(err instanceof Error ? err.message : String(err));
-        setItemsLoading(false);
-      });
-
-    return () => {
-      mounted = false;
+    void loadItems(true);
+    // Refresh while the Mini App stays open, and when it regains visibility.
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") void loadItems(false);
+    }, 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void loadItems(false);
     };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [loadItems]);
+
+  // Referral attribution from a startapp deep link (ref_<code>). Previously
+  // getStartParam() was never called, so Mini App referral links attributed
+  // nobody. Fire once per code; only remember success so a failed attempt is
+  // retried on next launch. Backend must treat repeats as idempotent and must
+  // only attribute genuinely new users.
+  const referralAttemptedRef = useRef(false);
+  useEffect(() => {
+    if (referralAttemptedRef.current) return;
+    referralAttemptedRef.current = true;
+    const startParam = getStartParam();
+    if (!startParam?.startsWith("ref_")) return;
+    const code = startParam.slice("ref_".length).trim();
+    if (!code) return;
+    const storageKey = `referral-attributed:${code}`;
+    try {
+      if (localStorage.getItem(storageKey)) return;
+    } catch {
+      // Storage unavailable -- still attempt; backend idempotency covers repeats.
+    }
+    apiFetch("/api/referral/attribute", { method: "POST", body: { code } })
+      .then((res) => {
+        if (res.ok || res.status === 409) {
+          try {
+            localStorage.setItem(storageKey, "1");
+          } catch {
+            // Non-fatal.
+          }
+        }
+      })
+      .catch(() => {
+        // Non-fatal -- retried next launch.
+      });
   }, []);
 
   // Persisted watchlist (apps/backend/src/api/routes/watchlist.ts / migrations/0008_watchlist.sql)
@@ -102,8 +131,12 @@ function AppInner() {
     apiFetch("/api/watchlist")
       .then(async (res) => {
         if (!res.ok) return;
-        const data = (await res.json()) as { itemIds: string[] };
-        if (mounted) setWatchlistedIds(new Set(data.itemIds));
+        const data = normalizeWatchlist(await res.json().catch(() => null));
+        if (!mounted) return;
+        setWatchlistedIds(new Set(data.itemIds));
+        // Contract returns full items[] -- seed extras directly instead of
+        // refetching each watchlisted item outside the feed page.
+        if (data.items.length > 0) setWatchlistExtraItems(data.items.map(mapRawItem));
       })
       .catch(() => {
         // Non-fatal -- watchlist just starts empty if this fails, same as before this was wired up.
@@ -113,13 +146,49 @@ function AppInner() {
     };
   }, []);
 
+  useEffect(() => {
+    const feedIds = new Set(rawItems.map((i) => i.id));
+    const extraIds = new Set(watchlistExtraItems.map((i) => i.id));
+    const missing = [...watchlistedIds].filter((id) => !feedIds.has(id) && !extraIds.has(id));
+    if (missing.length === 0) return;
+    let cancelled = false;
+    Promise.allSettled(
+      missing.map(async (id) => {
+        const res = await apiFetch(`/api/items/${id}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as { item: any };
+        return mapRawItem(data.item);
+      }),
+    ).then((results) => {
+      if (cancelled) return;
+      const fetched = results
+        .filter((r): r is PromiseFulfilledResult<FetchedItem> => r.status === "fulfilled")
+        .map((r) => r.value);
+      if (fetched.length > 0) {
+        setWatchlistExtraItems((prev) => {
+          const known = new Set(prev.map((i) => i.id));
+          return [...prev, ...fetched.filter((i) => !known.has(i.id))];
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [rawItems, watchlistedIds, watchlistExtraItems]);
+
   const items: Item[] = rawItems.map((item) => ({
     ...item,
     priceToman: Math.round(item.priceUsd * usdToTomanRate),
     watchlisted: watchlistedIds.has(item.id),
   }));
 
-  // Shared by TopUpDetail's onComplete (usdt/bnb/irr) and Wallet's onStarsComplete (stars) --
+  const watchlistItems: Item[] = [...rawItems, ...watchlistExtraItems.filter((e) => !rawItems.some((r) => r.id === e.id))].map((item) => ({
+    ...item,
+    priceToman: Math.round(item.priceUsd * usdToTomanRate),
+    watchlisted: watchlistedIds.has(item.id),
+  }));
+
+  // Shared by Wallet's onStarsComplete (stars) --
   // all four top-up methods should trigger the same FirstChargeBonus modal the same way, whether
   // the completion arrives via TopUpDetail's own screen or straight from the Wallet screen (Stars
   // has no screen of its own, see Wallet.tsx / TopUpDetail.tsx header comments).
@@ -149,14 +218,20 @@ function AppInner() {
     // than re-reading current state at catch time, so it's correct even if the same id was toggled
     // again in between (unlikely given the request is typically fast, but not reading stale closure
     // state here would otherwise silently undo a later, unrelated toggle).
-    apiFetch(`/api/watchlist/${id}`, { method: isCurrentlyWatchlisted ? "DELETE" : "POST" }).catch(() => {
-      setWatchlistedIds((prev) => {
-        const reverted = new Set(prev);
-        if (isCurrentlyWatchlisted) reverted.add(id);
-        else reverted.delete(id);
-        return reverted;
+    apiFetch(`/api/watchlist/${id}`, { method: isCurrentlyWatchlisted ? "DELETE" : "POST" })
+      .then((res) => {
+        // HTTP errors (e.g. CORS-blocked DELETE preflight surfacing as a failed
+        // response, 401, 500) must roll back too, not only rejected fetches.
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      })
+      .catch(() => {
+        setWatchlistedIds((prev) => {
+          const reverted = new Set(prev);
+          if (isCurrentlyWatchlisted) reverted.add(id);
+          else reverted.delete(id);
+          return reverted;
+        });
       });
-    });
   }
 
   function renderTabContent() {
@@ -167,7 +242,6 @@ function AppInner() {
             items={items}
             loading={itemsLoading}
             error={itemsError}
-            errorDetail={itemsErrorDetail}
             onToggleWatchlist={toggleWatchlist}
             onSelectItem={(itemId) => setRoute({ screen: "itemDetail", itemId })}
           />
@@ -175,7 +249,7 @@ function AppInner() {
       case "watchlist":
         return (
           <Watchlist
-            items={items}
+            items={watchlistItems}
             loading={itemsLoading}
             error={itemsError}
             onToggleWatchlist={toggleWatchlist}
@@ -186,7 +260,7 @@ function AppInner() {
       case "wallet":
         return (
           <Wallet
-            onTopUp={() => setRoute({ screen: "topup", methodId: "usdt" })}
+            onTopUp={() => setRoute({ screen: "topup", methodId: "manual" })}
             onSelectMethod={(methodId) => setRoute({ screen: "topup", methodId })}
             onStarsComplete={handleTopUpComplete}
           />
@@ -207,6 +281,8 @@ function AppInner() {
         {route.screen === "itemDetail" && (
           <ItemDetail
             itemId={route.itemId}
+            watchlisted={watchlistedIds.has(route.itemId)}
+            onToggleWatchlist={toggleWatchlist}
             onBack={() => setRoute({ screen: "tabs" })}
             onPurchased={(data) =>
               setRoute({ screen: "share", variant: "purchase", itemTitle: data.itemTitle, imageUrl: data.imageUrl, oddsDenominator: data.oddsDenominator })
@@ -258,4 +334,26 @@ function AppInner() {
       )}
     </div>
   );
+}
+
+
+function mapRawItem(raw: any): FetchedItem {
+  const priceUsd = Number(raw.priceUsd ?? 1);
+  return {
+    id: raw.id,
+    title: raw.title,
+    description: typeof raw.description === "string" ? raw.description : undefined,
+    imageUrl: raw.imageUrl,
+    priceUsd,
+    oddsDenominator: raw.oddsDenominator ?? raw.ticketsTotal ?? 100,
+    timeLeftLabel: "",
+    endsAt: Number(raw.endsAt ?? Date.now()),
+    ticketsSold: raw.ticketsSold ?? 0,
+    ticketsTotal: raw.ticketsTotal ?? 100,
+    isPaused: raw.isPaused,
+    status: raw.status,
+    valueUsd: raw.valueUsd != null ? Number(raw.valueUsd) : undefined,
+    rerollThreshold: raw.rerollThreshold != null ? Number(raw.rerollThreshold) : undefined,
+    drawSeedHash: typeof raw.drawSeedHash === "string" ? raw.drawSeedHash : undefined,
+  };
 }

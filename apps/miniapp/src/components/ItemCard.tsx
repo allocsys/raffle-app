@@ -5,6 +5,7 @@ import { useLanguage, Num, OddsText } from "@/lib/i18n";
 export interface Item {
   id: string;
   title: string;
+  description?: string;
   imageUrl?: string;
   priceUsd: number;
   priceToman: number;
@@ -19,6 +20,11 @@ export interface Item {
   watchlisted: boolean;
   isPaused?: boolean;
   status?: string;
+  valueUsd?: number;
+  /** Ticket-count floor below which the draw rerolls instead of completing. */
+  rerollThreshold?: number;
+  /** Published hash of the draw seed, committed before the draw (fairness). */
+  drawSeedHash?: string;
 }
 
 interface ItemCardProps {

@@ -8,10 +8,8 @@
 // seeds new listings; single full-width save button, inline validation (danger text below field)
 // rather than a blocking disabled state.
 //
-// Backed by apps/backend/src/api/routes/adminSettings.ts (GET/PUT /admin/settings) as of this
-// screen's real-backend wiring — MOCK_SETTINGS (apps/admin/src/lib/mockData.ts) is gone from this
-// file; that mock shape is preserved only as the API's response contract (usdToTomanRate,
-// defaultTicketPriceUsd, defaultMarginPct as a whole percent, updatedBy/updatedAt).
+// Backed by GET/PUT /admin/settings. Response contract: usdToTomanRate,
+// defaultTicketPriceUsd, defaultMarginPct as a whole percent, updatedBy/updatedAt.
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -85,20 +83,20 @@ export function Settings() {
     const margin = Number(marginInput);
     const starsRate = Number(starsRateInput);
 
-    if (!rate || rate <= 0) {
-      setError("Exchange rate must be a positive number.");
+    if (!Number.isFinite(rate) || rate <= 0 || rate > 100_000_000) {
+      setError("Exchange rate must be between 0 and 100,000,000.");
       return;
     }
-    if (!ticketPrice || ticketPrice <= 0) {
-      setError("Default ticket price must be a positive number.");
+    if (!Number.isFinite(ticketPrice) || ticketPrice < 0.01 || ticketPrice > 10_000) {
+      setError("Default ticket price must be between $0.01 and $10,000.");
       return;
     }
-    if (margin < 0) {
-      setError("Default margin can't be negative.");
+    if (!Number.isFinite(margin) || margin < 0 || margin > 200) {
+      setError("Default margin must be between 0% and 200%.");
       return;
     }
-    if (!starsRate || starsRate <= 0) {
-      setError("Stars-to-USD rate must be a positive number.");
+    if (!Number.isFinite(starsRate) || starsRate <= 0 || starsRate > 1) {
+      setError("Stars-to-USD rate must be between 0 and 1.");
       return;
     }
     if (!token) {

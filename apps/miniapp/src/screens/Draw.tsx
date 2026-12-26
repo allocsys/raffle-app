@@ -42,13 +42,15 @@ interface DrawData {
   winnerUsername: string | null;
   winnerFirstName: string | null;
   seed?: string;
+  seedHash?: string;
+  transcript?: string;
 }
 
-function winnerLabel(d: DrawData): string {
+function winnerLabel(d: DrawData, anonymous: string): string {
   if (d.winnerUsername) return `@${d.winnerUsername}`;
   if (d.winnerFirstName) return d.winnerFirstName;
-  if (d.winnerUserId) return `#${d.winnerUserId}`;
-  return "";
+  // Never display a raw Telegram id (audit).
+  return anonymous;
 }
 
 export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
@@ -57,6 +59,7 @@ export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState(false);
+  const [showVerify, setShowVerify] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -136,7 +139,7 @@ export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
 
       <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: 0 }}>{data.itemTitle}</p>
       <p style={{ fontSize: 20, fontWeight: 500, margin: 0 }}>
-        <Ltr>{winnerLabel(data)}</Ltr> {strings.draw.wonSuffix}
+        <Ltr>{winnerLabel(data, strings.draw.anonymousWinner)}</Ltr> {strings.draw.wonSuffix}
       </p>
 
       <div
@@ -165,11 +168,31 @@ export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
             mono
           />
         )}
+        {data.seedHash && (
+          <FactRow label={strings.draw.seedHash} value={<Ltr mono>{data.seedHash}</Ltr>} mono />
+        )}
+        {data.transcript && (
+          <FactRow label={strings.draw.transcript} value={<Ltr mono>{data.transcript}</Ltr>} mono />
+        )}
       </div>
 
-      <button style={{ background: "none", border: "none", color: "var(--text-secondary)", fontSize: 13 }}>
+      <button
+        onClick={() => setShowVerify((v) => !v)}
+        style={{ background: "none", border: "none", color: "var(--text-secondary)", fontSize: 13, cursor: "pointer" }}
+      >
         {strings.draw.verify}
       </button>
+      {showVerify && (
+        <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: 0, textAlign: "center", lineHeight: 1.5 }}>
+          {strings.draw.verifyBody}
+          {data.seed ? (
+            <>
+              {" "}
+              {strings.draw.drawSeed}: <Ltr mono>{data.seed}</Ltr>
+            </>
+          ) : null}
+        </p>
+      )}
 
       {isMyWin && onShareWin && (
         <button

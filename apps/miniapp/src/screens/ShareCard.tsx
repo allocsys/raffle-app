@@ -1,13 +1,16 @@
-// Screen 13 — Social share card. See design.md pattern notes: the first screen that's an exported
-// image, not app UI — square (1:1) aspect ratio, matching how Telegram's forward/share sheet
-// previews an inline image. Purchase variant: quiet tone, no celebratory color, photo placeholder +
-// "I just entered to win" + item name + odds — a participation claim, stays visually flat like the
-// rest of the app's non-outcome states. Win variant: the one place bg-success fills a large block
-// instead of just a small badge, reserved for the single unambiguously-good moment. Both carry an
-// app/bot wordmark bottom-right. No link/QR baked into the image — the actual item/referral link
-// travels as text alongside the image in the share message, not on it.
-// Scaffold: renders the card preview only; actual PNG export (canvas/html-to-image) and the
-// Telegram share-sheet handoff aren't wired yet — "Share" is a stub.
+// Screen 13 — Social share card. Square (1:1) exported image matching how
+// Telegram's forward/share sheet previews an inline image. Purchase variant:
+// quiet tone, photo + "I just entered to win" + item name + odds. Win variant:
+// bg-success block. Brand wordmark bottom-right; no link/QR baked in (the
+// link travels as text alongside the image).
+//
+// PNG export (27 Dec 2026, PR #31 equivalent): the card is redrawn on a
+// 1080x1080 canvas with no extra dependency (package-lock unchanged, npm ci
+// unaffected), then shared as a File via navigator.share when supported,
+// otherwise downloaded as PNG, otherwise text/clipboard fallback. Item image
+// is drawn with crossOrigin="anonymous"; if CORS/taint blocks it, the export
+// still succeeds with a placeholder panel instead of failing.
+import { useState } from "react";
 import { IconPhoto, IconTrophy } from "@tabler/icons-react";
 import { ItemImage } from "@/components/ItemCard";
 import { useLanguage, OddsText } from "@/lib/i18n";
@@ -22,9 +25,187 @@ interface ShareCardProps {
   onBack?: () => void;
 }
 
+export function shareCardFileName(variant: ShareCardVariant, itemTitle: string): string {
+  const slug = itemTitle
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  return `raffle-${variant}${slug ? `-${slug}` : ""}.png`;
+}
+
+/** Greedy word-wrap against a canvas measure function; caps at maxLines with ellipsis. */
+export function wrapCanvasText(
+  measure: (text: string) => number,
+  text: string,
+  maxWidth: number,
+  maxLines = 3,
+): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let line = "";
+  for (const word of words) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (measure(candidate) <= maxWidth || !line) {
+      line = candidate;
+    } else {
+      lines.push(line);
+      line = word;
+      if (lines.length === maxLines) break;
+    }
+  }
+  if (lines.length < maxLines && line) lines.push(line);
+  if (lines.length === maxLines) {
+    const joined = lines.join(" ");
+    if (joined.length < text.length) {
+      let last = lines[maxLines - 1];
+      while (last && measure(`${last}…`) > maxWidth) last = last.slice(0, -1).trimEnd();
+      lines[maxLines - 1] = `${last}…`;
+    }
+  }
+  return lines;
+}
+
+async function loadImage(url: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+export async function renderShareCardPng(opts: {
+  variant: ShareCardVariant;
+  itemTitle: string;
+  imageUrl?: string;
+  oddsDenominator: number;
+  caption: string;
+  oddsWord: string;
+  brand: string;
+}): Promise<Blob | null> {
+  const size = 1080;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const isWin = opts.variant === "win";
+
+  ctx.fillStyle = isWin ? "#123524" : "#17142b";
+  ctx.fillRect(0, 0, size, size);
+
+  if (!isWin && opts.imageUrl) {
+    const img = await loadImage(opts.imageUrl);
+    if (img) {
+      const panelH = 720;
+      const scale = Math.max(size / img.width, panelH / img.height);
+      const w = img.width * scale;
+      const h = img.height * scale;
+      try {
+        ctx.drawImage(img, (size - w) / 2, (panelH - h) / 2, w, h);
+      } catch {
+        // Tainted/blocked image: placeholder panel already painted.
+      }
+    }
+  }
+  if (isWin) {
+    ctx.fillStyle = "#2fbf8f";
+    ctx.font = "700 180px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("🏆", size / 2, 430);
+  }
+
+  const textX = 72;
+  const maxWidth = size - textX * 2;
+  let y = isWin ? 560 : 800;
+  ctx.textAlign = isWin ? "center" : "left";
+  const x = isWin ? size / 2 : textX;
+
+  ctx.fillStyle = "#b8b3d9";
+  ctx.font = "500 44px system-ui, sans-serif";
+  ctx.fillText(opts.caption, x, y);
+  y += 76;
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "700 58px system-ui, sans-serif";
+  for (const line of wrapCanvasText((t) => ctx.measureText(t).width, opts.itemTitle, maxWidth, 2)) {
+    ctx.fillText(line, x, y);
+    y += 70;
+  }
+
+  if (!isWin) {
+    ctx.fillStyle = "#f5b935";
+    ctx.font = "600 44px system-ui, sans-serif";
+    ctx.fillText(`1/${opts.oddsDenominator} ${opts.oddsWord}`, x, y + 6);
+  }
+
+  ctx.fillStyle = isWin ? "#2fbf8f" : "#8f89b8";
+  ctx.font = "700 40px system-ui, sans-serif";
+  ctx.textAlign = "right";
+  ctx.fillText(opts.brand, size - 56, size - 48);
+
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob((blob) => resolve(blob), "image/png");
+    } catch {
+      resolve(null); // tainted canvas
+    }
+  });
+}
+
 export function ShareCard({ variant, itemTitle, imageUrl, oddsDenominator, onBack }: ShareCardProps) {
   const { strings, dir } = useLanguage();
   const isWin = variant === "win";
+  const [copied, setCopied] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  async function handleShare() {
+    const text = `${isWin ? strings.share.winCaption : strings.share.purchaseCaption}: ${itemTitle}`;
+    setExporting(true);
+    try {
+      const blob = await renderShareCardPng({
+        variant,
+        itemTitle,
+        imageUrl,
+        oddsDenominator,
+        caption: isWin ? strings.share.winCaption : strings.share.purchaseCaption,
+        oddsWord: strings.share.oddsWord,
+        brand: strings.share.brand,
+      });
+      if (blob) {
+        const file = new File([blob], shareCardFileName(variant, itemTitle), {
+          type: "image/png",
+        });
+        const nav = navigator as Navigator & {
+          canShare?: (data: { files: File[] }) => boolean;
+        };
+        if (nav.canShare?.({ files: [file] }) && navigator.share) {
+          await navigator.share({ title: strings.share.brand, text, files: [file] });
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = file.name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        return;
+      }
+      if (navigator.share) {
+        await navigator.share({ title: strings.share.brand, text });
+        return;
+      }
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Dismissed/blocked -- no false "copied" claim.
+    } finally {
+      setExporting(false);
+    }
+  }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20, paddingTop: 16, alignItems: "center" }}>
@@ -94,6 +275,8 @@ export function ShareCard({ variant, itemTitle, imageUrl, oddsDenominator, onBac
       </div>
 
       <button
+        onClick={handleShare}
+        disabled={exporting}
         style={{
           width: "100%",
           maxWidth: 320,
@@ -104,10 +287,11 @@ export function ShareCard({ variant, itemTitle, imageUrl, oddsDenominator, onBac
           padding: "14px 0",
           fontSize: 15,
           fontWeight: 700,
-          cursor: "pointer",
+          cursor: exporting ? "default" : "pointer",
+          opacity: exporting ? 0.7 : 1,
         }}
       >
-        {strings.referral.share}
+        {copied ? strings.referral.copied : strings.share.sharePng}
       </button>
     </div>
   );

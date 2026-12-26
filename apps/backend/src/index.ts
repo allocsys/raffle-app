@@ -1,54 +1,92 @@
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import type { Env, DrawQueueMessage } from "@/lib/env";
 import { createBotWebhookHandler } from "@/bot/bot";
 import { handleQueueBatch, checkDeadlines } from "@/queues/consumer";
 import { miniappCors, adminCors } from "@/api/middleware/cors";
+import { authRoute } from "@/api/routes/auth";
 import { itemsRoute } from "@/api/routes/items";
 import { ticketsRoute } from "@/api/routes/tickets";
 import { walletRoute } from "@/api/routes/wallet";
+import { kycRoute } from "@/api/routes/kyc";
 import { referralRoute } from "@/api/routes/referral";
 import { drawRoute } from "@/api/routes/draw";
 import { outcomeRoute } from "@/api/routes/outcome";
 import { adminAuthRoute } from "@/api/routes/adminAuth";
 import { adminSettingsRoute } from "@/api/routes/adminSettings";
 import { adminItemsRoute } from "@/api/routes/adminItems";
+import { topupsQueueRoute, withdrawalsQueueRoute, kycQueueRoute, adminStatsRoute } from "@/api/routes/adminQueues";
 import { platformRateRoute } from "@/api/routes/platformRate";
 import { winnersRoute } from "@/api/routes/winners";
 import { watchlistRoute } from "@/api/routes/watchlist";
 
 const app = new Hono<{ Bindings: Env }>();
 
-app.use("/api/*", miniappCors());
+// Global error handling: unexpected failures are a clean 500 JSON (no stack/detail leak),
+// unknown routes a JSON 404. Malformed JSON/UUIDs are handled as 400s in the routes.
+app.onError((err, c) => {
+  console.error("unhandled error", err);
+  return c.json({ error: "internal_error" }, 500);
+});
+app.notFound((c) => c.json({ error: "not_found" }, 404));
 
-// Admin Panel routes live under their own top-level /admin/* prefix (not /api/admin/*) so this
-// never overlaps with the /api/* mount above — see the comment on adminCors() in
-// src/api/middleware/cors.ts for why that separation matters, not just naming taste.
+app.use("/api/*", miniappCors());
 app.use("/admin/*", adminCors());
+app.use("/api/admin/*", adminCors());
+// Request-size cap (receipts/KYC documents are URLs, never uploads).
+const limit = bodyLimit({
+  maxSize: 64 * 1024,
+  onError: (c) => c.json({ error: "payload_too_large" }, 413),
+});
+app.use("/api/*", async (c, next) => {
+  if (c.req.path.startsWith("/api/kyc")) return next(); // larger limit below (documentDataUrl)
+  return limit(c, next);
+});
+app.use("/admin/*", limit);
+const kycLimit = bodyLimit({
+  maxSize: 3 * 1024 * 1024,
+  onError: (c) => c.json({ error: "payload_too_large" }, 413),
+});
+app.use("/api/kyc", kycLimit);
+app.use("/api/kyc/*", kycLimit);
+
 app.route("/admin/auth", adminAuthRoute);
 app.route("/admin/settings", adminSettingsRoute);
 app.route("/admin/items", adminItemsRoute);
+app.route("/admin/queues/topups", topupsQueueRoute);
+app.route("/admin/queues/withdrawals", withdrawalsQueueRoute);
+app.route("/admin/queues/kyc", kycQueueRoute);
+app.route("/admin/stats", adminStatsRoute);
+// Beta contract aliases under /api/admin/* (same handlers, admin CORS).
+app.route("/api/admin/auth", adminAuthRoute);
+app.route("/api/admin/settings", adminSettingsRoute);
+app.route("/api/admin/items", adminItemsRoute);
+app.route("/api/admin/topups", topupsQueueRoute);
+app.route("/api/admin/withdrawals", withdrawalsQueueRoute);
+app.route("/api/admin/kyc", kycQueueRoute);
+app.route("/api/admin/stats", adminStatsRoute);
 
 app.get("/healthz", (c) => c.text("ok"));
 
+app.route("/api/auth", authRoute); // POST /api/auth/session, GET /api/auth/me
 app.route("/api/items", itemsRoute);
-app.route("/api/items", ticketsRoute); // POST /api/items/:itemId/tickets
-app.route("/api/items", drawRoute); // GET  /api/items/:itemId/draw
-app.route("/api/items", outcomeRoute); // GET  /api/items/:itemId/outcome
+app.route("/api/items", ticketsRoute);
+app.route("/api/items", drawRoute);
+app.route("/api/items", outcomeRoute);
 app.route("/api/wallet", walletRoute);
+app.route("/api/kyc", kycRoute);
 app.route("/api/referral", referralRoute);
-app.route("/api/settings/rate", platformRateRoute); // GET /api/settings/rate -- public USD->toman rate for the miniapp
+app.route("/api/settings/rate", platformRateRoute);
 app.route("/api/winners", winnersRoute);
 app.route("/api/watchlist", watchlistRoute);
 
-// Telegram calls this directly (not through the CORS-guarded /api/* prefix above) — it's a
-// server-to-server webhook, not a browser request, so CORS doesn't apply.
+// Telegram server-to-server webhook (secret_token validated; fails closed if unset).
 app.post("/telegram/webhook", async (c) => createBotWebhookHandler(c.env)(c.req.raw));
 
 export default {
   fetch: app.fetch,
   queue: (batch: MessageBatch<DrawQueueMessage>, env: Env) => handleQueueBatch(batch, env),
-  // Cron trigger (see wrangler.toml [triggers]) -- the only thing that discovers items whose
-  // deadline passed without a full sell-out (see checkDeadlines' comment in consumer.ts for why
-  // this didn't exist before and what broke as a result).
-  scheduled: (_event: ScheduledController, env: Env, ctx: ExecutionContext) => ctx.waitUntil(checkDeadlines(env)),
+  // Cron: deadline claiming + outbox reconciler + Stars expiry (consumer.checkDeadlines).
+  scheduled: (_event: ScheduledController, env: Env, ctx: ExecutionContext) =>
+    ctx.waitUntil(checkDeadlines(env)),
 } satisfies ExportedHandler<Env, DrawQueueMessage>;

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Env } from "@/lib/env";
 import { createDbClient } from "@/lib/db/client";
 import { requireAuth } from "@/api/middleware/auth";
+import { isUuid } from "@/lib/http";
 
 export const outcomeRoute = new Hono<{ Bindings: Env }>();
 
@@ -24,6 +25,7 @@ outcomeRoute.get("/:itemId/outcome", requireAuth("read"), async (c) => {
   const telegramUser = c.var.telegramUser;
   const sql = createDbClient(c.env);
   const itemId = c.req.param("itemId");
+  if (!isUuid(itemId)) return c.json({ error: "invalid_id" }, 400);
 
   // NOTE: Hyperdrive caches read-only SELECT queries by default and does not invalidate on writes.
   // Referencing `now()` in the query comment forces Hyperdrive to treat this query as uncacheable.
