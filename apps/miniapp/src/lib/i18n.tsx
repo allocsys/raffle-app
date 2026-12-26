@@ -22,6 +22,7 @@ export interface Strings {
     secondsShort: string;
     left: string;
     ended: string;
+    retry: string;
   };
   tabs: { feed: string; watchlist: string; wallet: string; profile: string };
   feed: {
@@ -37,6 +38,7 @@ export interface Strings {
     heroBuyButton: string;
     loading: string;
     loadError: string;
+    empty: string;
   };
   itemCard: {
     perTicket: string;
@@ -70,6 +72,10 @@ export interface Strings {
     loadError: string;
     paused: string;
     temporarilyPaused: string;
+    closed: string;
+    soldOut: string;
+    remaining: string;
+    rerollThreshold: string;
     viewResult: string;
     buying: string;
     buyErrors: {
@@ -86,6 +92,8 @@ export interface Strings {
     winningTicket: string;
     totalTickets: string;
     drawSeed: string;
+    seedHash: string;
+    transcript: string;
     verify: string;
     backToFeed: string;
     loading: string;
@@ -93,6 +101,8 @@ export interface Strings {
     loadError: string;
     pending: string;
     rerolledShort: string;
+    verifyBody: string;
+    anonymousWinner: string;
   };
   wallet: {
     balance: string;
@@ -119,7 +129,35 @@ export interface Strings {
       payout: string;
       referralBonus: string;
       firstChargeBonus: string;
+      withdrawal: string;
+      topupManual: string;
     };
+    manualTopUp: string;
+    manualTopUpDesc: string;
+    starsDesc: string;
+    starsAmountLabel: string;
+    withdrawTitle: string;
+    withdrawalAmount: string;
+    payoutMethod: string;
+    destination: string;
+    destinationHint: string;
+    requestWithdrawal: string;
+    withdrawalSubmitted: string;
+    withdrawalFailed: string;
+    withdrawalsTitle: string;
+    noWithdrawals: string;
+    invalidWithdrawal: string;
+    methodBank: string;
+    methodCrypto: string;
+    methodOther: string;
+    statusPending: string;
+    statusApproved: string;
+    statusRejected: string;
+    statusPaid: string;
+    statusCancelled: string;
+    topUpsTitle: string;
+    notificationsTitle: string;
+    starsQuote: string;
   };
   settings: {
     verification: string;
@@ -130,6 +168,13 @@ export interface Strings {
     referralProgram: string;
     terms: string;
     support: string;
+    kycOptional: string;
+    kycNotSubmitted: string;
+    kycPending: string;
+    kycRejected: string;
+    kycUnknown: string;
+    termsUnavailable: string;
+    supportUnavailable: string;
   };
   referral: {
     title: string;
@@ -147,6 +192,7 @@ export interface Strings {
     toppedUpWord: string;
     loading: string;
     loadError: string;
+    anonymous: string;
   };
   topup: {
     title: string;
@@ -166,6 +212,22 @@ export interface Strings {
     expiredTitle: string;
     expiredBody: string;
     tryAgain: string;
+    manualIntro: string;
+    amountUsdLabel: string;
+    methodLabel: string;
+    bankTransfer: string;
+    cryptoTransfer: string;
+    otherMethod: string;
+    receiptReference: string;
+    receiptHint: string;
+    noteLabel: string;
+    submitManual: string;
+    submitting: string;
+    submittedTitle: string;
+    submittedBody: string;
+    invalidAmount: string;
+    receiptRequired: string;
+    submitFailed: string;
   };
   kyc: {
     title: string;
@@ -185,6 +247,15 @@ export interface Strings {
     resubmitTitle: string;
     resubmitBody: string;
     resubmitCta: string;
+    documentReference: string;
+    documentHint: string;
+    documentTooLarge: string;
+    invalidDob: string;
+    under18: string;
+    submitFailed: string;
+    submitting: string;
+    loading: string;
+    reasonLabel: string;
   };
   bonus: {
     title: string;
@@ -213,6 +284,8 @@ export interface Strings {
     winCaption: string;
     oddsWord: string;
     brand: string;
+    sharePng: string;
+    downloadPng: string;
   };
 }
 
@@ -224,6 +297,7 @@ const en: Strings = {
     secondsShort: "s",
     left: "left",
     ended: "Ended",
+    retry: "Retry",
   },
   tabs: { feed: "Feed", watchlist: "Watchlist", wallet: "Wallet", profile: "Profile" },
   feed: {
@@ -239,6 +313,7 @@ const en: Strings = {
     heroBuyButton: "Buy a ticket",
     loading: "Loading items...",
     loadError: "Couldn't load items. Try again shortly.",
+    empty: "No live raffles right now. Check back soon.",
   },
   itemCard: {
     perTicket: "/ticket",
@@ -272,6 +347,10 @@ const en: Strings = {
     loadError: "Something went wrong loading this item.",
     paused: "Paused",
     temporarilyPaused: "Temporarily paused",
+    closed: "This raffle is closed.",
+    soldOut: "Sold out",
+    remaining: "remaining",
+    rerollThreshold: "Reroll threshold",
     viewResult: "View result",
     buying: "Buying...",
     buyErrors: {
@@ -288,6 +367,8 @@ const en: Strings = {
     winningTicket: "Winning ticket",
     totalTickets: "Total tickets",
     drawSeed: "Draw seed",
+    seedHash: "Seed hash (committed before draw)",
+    transcript: "Draw transcript",
     verify: "Verify this draw",
     backToFeed: "Back to feed",
     loading: "Loading draw result...",
@@ -295,6 +376,8 @@ const en: Strings = {
     loadError: "Couldn't load the draw result. Try again shortly.",
     pending: "Draw is queued and hasn't run yet. Check back soon.",
     rerolledShort: "This draw was rerolled with fewer tickets.",
+    verifyBody: "The draw seed is published with the result so the outcome can be checked against the ticket list. If a seed is missing here, the draw transcript is not complete yet.",
+    anonymousWinner: "A player",
   },
   wallet: {
     balance: "Balance",
@@ -321,7 +404,35 @@ const en: Strings = {
       payout: "Payout",
       referralBonus: "Referral bonus",
       firstChargeBonus: "First-charge bonus",
+      withdrawal: "Withdrawal",
+      topupManual: "Manual top-up",
     },
+    manualTopUp: "Manual top-up",
+    manualTopUpDesc: "Pay outside the app, submit your receipt for review",
+    starsDesc: "Pay with Telegram's native sheet",
+    starsAmountLabel: "Stars amount",
+    withdrawTitle: "Withdraw",
+    withdrawalAmount: "Amount (USD)",
+    payoutMethod: "Payout method",
+    destination: "Destination",
+    destinationHint: "Bank account / card / wallet address for the payout",
+    requestWithdrawal: "Request withdrawal",
+    withdrawalSubmitted: "Withdrawal requested. It will be reviewed manually.",
+    withdrawalFailed: "Couldn't request the withdrawal. Try again shortly.",
+    withdrawalsTitle: "Your withdrawals",
+    noWithdrawals: "No withdrawals yet",
+    invalidWithdrawal: "Enter an amount within your balance and a destination.",
+    methodBank: "Bank transfer",
+    methodCrypto: "Crypto wallet",
+    methodOther: "Other",
+    statusPending: "Pending review",
+    statusApproved: "Approved",
+    statusRejected: "Rejected",
+    statusPaid: "Paid",
+    statusCancelled: "Cancelled",
+    topUpsTitle: "Top-up requests",
+    notificationsTitle: "Notifications",
+    starsQuote: "Quoted",
   },
   settings: {
     verification: "Verification",
@@ -332,6 +443,13 @@ const en: Strings = {
     referralProgram: "Referral program",
     terms: "Terms & conditions",
     support: "Support",
+    kycOptional: "Optional",
+    kycNotSubmitted: "Not submitted",
+    kycPending: "Under review",
+    kycRejected: "Needs resubmission",
+    kycUnknown: "Status unavailable",
+    termsUnavailable: "Terms are not published in the app yet. They will appear here once available.",
+    supportUnavailable: "Support contact is not configured yet. Please check back soon.",
   },
   referral: {
     title: "Referral program",
@@ -349,6 +467,7 @@ const en: Strings = {
     toppedUpWord: "topped up",
     loading: "Loading your referral stats...",
     loadError: "Couldn't load your referral stats. Try again shortly.",
+    anonymous: "Anonymous user",
   },
   topup: {
     title: "Top up",
@@ -368,11 +487,27 @@ const en: Strings = {
     expiredTitle: "Request expired",
     expiredBody: "This top-up request has expired. Start a new one.",
     tryAgain: "Try again",
+    manualIntro: "Pay using the instructions from support, then submit the receipt reference below. An admin reviews it manually before crediting your wallet. Do not send crypto to any old deposit address shown elsewhere.",
+    amountUsdLabel: "Amount (USD)",
+    methodLabel: "How did you pay?",
+    bankTransfer: "Bank transfer",
+    cryptoTransfer: "Crypto transfer",
+    otherMethod: "Other",
+    receiptReference: "Receipt / transaction reference",
+    receiptHint: "Bank receipt number or transaction hash",
+    noteLabel: "Note (optional)",
+    submitManual: "Submit for review",
+    submitting: "Submitting...",
+    submittedTitle: "Submitted for review",
+    submittedBody: "An admin will check your receipt and credit your wallet if it matches. This can take a while.",
+    invalidAmount: "Enter an amount greater than 0.",
+    receiptRequired: "Enter the receipt or transaction reference.",
+    submitFailed: "Couldn't submit. Check your connection and try again.",
   },
   kyc: {
     title: "Verification",
     back: "Back",
-    intro: "Required to buy tickets and receive payouts. Takes about 2 minutes.",
+    intro: "Optional manual verification. It never blocks buying tickets. Takes about 2 minutes.",
     dobLabel: "Date of birth",
     idType: "ID type",
     passport: "Passport",
@@ -383,10 +518,19 @@ const en: Strings = {
     underReviewTitle: "Under review",
     underReviewBody: "We'll notify you automatically once this is done. Usually takes under a day.",
     verifiedTitle: "Verified",
-    verifiedBody: "You can now buy tickets and your referrals count toward the verified tier.",
+    verifiedBody: "Your identity has been manually verified.",
     resubmitTitle: "Needs resubmission",
     resubmitBody: "Your photo was too blurry to read. Try again in good lighting.",
     resubmitCta: "Resubmit",
+    documentReference: "Document reference (optional)",
+    documentHint: "Attach a photo of your ID, or leave a reference an admin can check. Only submit if you are comfortable sharing it for manual review.",
+    documentTooLarge: "That file is too large (max 1.5 MB).",
+    invalidDob: "Enter your date of birth.",
+    under18: "You must be 18 or older to verify.",
+    submitFailed: "Couldn't submit. Check your connection and try again.",
+    submitting: "Submitting...",
+    loading: "Loading verification status...",
+    reasonLabel: "Reviewer note",
   },
   bonus: {
     title: "You got a first-charge bonus",
@@ -415,6 +559,8 @@ const en: Strings = {
     winCaption: "I just won",
     oddsWord: "odds",
     brand: "Raffle",
+    sharePng: "Share image",
+    downloadPng: "Download PNG",
   },
 };
 
@@ -431,6 +577,7 @@ const fa: Strings = {
     secondsShort: " ثانیه",
     left: "مانده",
     ended: "پایان یافت",
+    retry: "تلاش مجدد",
   },
   tabs: { feed: "فید", watchlist: "علاقه‌مندی‌ها", wallet: "کیف پول", profile: "پروفایل" },
   feed: {
@@ -446,6 +593,7 @@ const fa: Strings = {
     heroBuyButton: "خرید بلیت",
     loading: "در حال بارگذاری آیتم‌ها...",
     loadError: "بارگذاری آیتم‌ها با خطا مواجه شد. کمی بعد دوباره امتحان کنید.",
+    empty: "در حال حاضر قرعه‌کشی فعالی نیست. کمی بعد دوباره سر بزنید.",
   },
   itemCard: {
     perTicket: "/بلیت",
@@ -479,6 +627,10 @@ const fa: Strings = {
     loadError: "بارگذاری این آیتم با خطا مواجه شد.",
     paused: "متوقف شده",
     temporarilyPaused: "موقتاً متوقف شده",
+    closed: "این قرعه‌کشی بسته شده است.",
+    soldOut: "تمام شده",
+    remaining: "باقی مانده",
+    rerollThreshold: "حد تکرار قرعه‌کشی",
     viewResult: "مشاهده نتیجه",
     buying: "در حال خرید...",
     buyErrors: {
@@ -495,6 +647,8 @@ const fa: Strings = {
     winningTicket: "بلیت برنده",
     totalTickets: "مجموع بلیت‌ها",
     drawSeed: "کد قرعه‌کشی",
+    seedHash: "هش کد (ثبت‌شده پیش از قرعه‌کشی)",
+    transcript: "صورت‌جلسه قرعه‌کشی",
     verify: "بررسی این قرعه‌کشی",
     backToFeed: "بازگشت به فید",
     loading: "در حال بارگذاری نتیجه قرعه‌کشی...",
@@ -502,6 +656,8 @@ const fa: Strings = {
     loadError: "بارگذاری نتیجه قرعه‌کشی با خطا مواجه شد. کمی بعد دوباره امتحان کنید.",
     pending: "قرعه‌کشی در صف است و هنوز انجام نشده. کمی بعد دوباره سر بزنید.",
     rerolledShort: "این قرعه‌کشی با تعداد بلیت کمتر دوباره انجام شد.",
+    verifyBody: "کد قرعه‌کشی همراه نتیجه منتشر می‌شود تا نتیجه با فهرست بلیت‌ها قابل بررسی باشد. اگر کدی اینجا نیست، صورت‌جلسه قرعه‌کشی هنوز کامل نیست.",
+    anonymousWinner: "یک بازیکن",
   },
   wallet: {
     balance: "موجودی",
@@ -528,7 +684,35 @@ const fa: Strings = {
       payout: "پرداخت جایزه",
       referralBonus: "پاداش معرفی",
       firstChargeBonus: "پاداش اولین شارژ",
+      withdrawal: "برداشت",
+      topupManual: "شارژ دستی",
     },
+    manualTopUp: "شارژ دستی",
+    manualTopUpDesc: "خارج از برنامه پرداخت کنید و رسید را برای بررسی ارسال کنید",
+    starsDesc: "پرداخت با صفحه پرداخت تلگرام",
+    starsAmountLabel: "مقدار استارز",
+    withdrawTitle: "برداشت",
+    withdrawalAmount: "مبلغ (دلار)",
+    payoutMethod: "روش پرداخت",
+    destination: "مقصد",
+    destinationHint: "شماره حساب / کارت / آدرس کیف پول برای پرداخت",
+    requestWithdrawal: "درخواست برداشت",
+    withdrawalSubmitted: "درخواست برداشت ثبت شد و به‌صورت دستی بررسی می‌شود.",
+    withdrawalFailed: "ثبت درخواست برداشت انجام نشد. کمی بعد دوباره امتحان کنید.",
+    withdrawalsTitle: "برداشت‌های شما",
+    noWithdrawals: "هنوز برداشتی ثبت نشده",
+    invalidWithdrawal: "مبلغی در حد موجودی و یک مقصد وارد کنید.",
+    methodBank: "انتقال بانکی",
+    methodCrypto: "کیف پول ارز دیجیتال",
+    methodOther: "سایر",
+    statusPending: "در انتظار بررسی",
+    statusApproved: "تأیید شده",
+    statusRejected: "رد شده",
+    statusPaid: "پرداخت شده",
+    statusCancelled: "لغو شده",
+    topUpsTitle: "درخواست‌های شارژ",
+    notificationsTitle: "اعلان‌ها",
+    starsQuote: "نرخ اعلام‌شده",
   },
   settings: {
     verification: "احراز هویت",
@@ -539,6 +723,13 @@ const fa: Strings = {
     referralProgram: "برنامه معرفی دوستان",
     terms: "قوانین و مقررات",
     support: "پشتیبانی",
+    kycOptional: "اختیاری",
+    kycNotSubmitted: "ارسال نشده",
+    kycPending: "در حال بررسی",
+    kycRejected: "نیاز به ارسال مجدد",
+    kycUnknown: "وضعیت در دسترس نیست",
+    termsUnavailable: "قوانین هنوز در برنامه منتشر نشده است و پس از آماده شدن اینجا نمایش داده می‌شود.",
+    supportUnavailable: "راه تماس با پشتیبانی هنوز تنظیم نشده است. کمی بعد دوباره سر بزنید.",
   },
   referral: {
     title: "برنامه معرفی دوستان",
@@ -556,6 +747,7 @@ const fa: Strings = {
     toppedUpWord: "شارژ کرد",
     loading: "در حال بارگذاری آمار معرفی...",
     loadError: "بارگذاری آمار معرفی با خطا مواجه شد. کمی بعد دوباره امتحان کنید.",
+    anonymous: "کاربر ناشناس",
   },
   topup: {
     title: "شارژ حساب",
@@ -575,11 +767,27 @@ const fa: Strings = {
     expiredTitle: "درخواست منقضی شد",
     expiredBody: "این درخواست شارژ منقضی شده است. یک درخواست جدید شروع کنید.",
     tryAgain: "تلاش مجدد",
+    manualIntro: "طبق راهنمای پشتیبانی پرداخت کنید، سپس شماره رسید را در زیر ارسال کنید. مدیر آن را به‌صورت دستی بررسی می‌کند و سپس کیف پول شما شارژ می‌شود. به هیچ آدرس واریز قدیمی ارز دیجیتال ارسال نکنید.",
+    amountUsdLabel: "مبلغ (دلار)",
+    methodLabel: "چطور پرداخت کردید؟",
+    bankTransfer: "انتقال بانکی",
+    cryptoTransfer: "انتقال ارز دیجیتال",
+    otherMethod: "سایر",
+    receiptReference: "شماره رسید / تراکنش",
+    receiptHint: "شماره رسید بانکی یا هش تراکنش",
+    noteLabel: "توضیح (اختیاری)",
+    submitManual: "ارسال برای بررسی",
+    submitting: "در حال ارسال...",
+    submittedTitle: "برای بررسی ارسال شد",
+    submittedBody: "مدیر رسید شما را بررسی می‌کند و در صورت تطابق، کیف پول شما شارژ می‌شود. این کار ممکن است کمی طول بکشد.",
+    invalidAmount: "مبلغی بیشتر از صفر وارد کنید.",
+    receiptRequired: "شماره رسید یا تراکنش را وارد کنید.",
+    submitFailed: "ارسال انجام نشد. اتصال خود را بررسی و دوباره امتحان کنید.",
   },
   kyc: {
     title: "احراز هویت",
     back: "بازگشت",
-    intro: "برای خرید بلیت و دریافت جوایز لازم است. حدود ۲ دقیقه طول می‌کشد.",
+    intro: "احراز هویت دستی و اختیاری است و هرگز مانع خرید بلیت نمی‌شود. حدود ۲ دقیقه طول می‌کشد.",
     dobLabel: "تاریخ تولد",
     idType: "نوع مدرک",
     passport: "پاسپورت",
@@ -590,10 +798,19 @@ const fa: Strings = {
     underReviewTitle: "در حال بررسی",
     underReviewBody: "به محض اتمام بررسی، به‌طور خودکار به شما اطلاع می‌دهیم. معمولاً کمتر از یک روز طول می‌کشد.",
     verifiedTitle: "تأیید شده",
-    verifiedBody: "اکنون می‌توانید بلیت بخرید و معرفی‌های شما در سطح تأییدشده محاسبه می‌شوند.",
+    verifiedBody: "هویت شما به‌صورت دستی تأیید شده است.",
     resubmitTitle: "نیاز به ارسال مجدد",
     resubmitBody: "عکس شما برای خواندن خیلی تار بود. در نور مناسب دوباره امتحان کنید.",
     resubmitCta: "ارسال مجدد",
+    documentReference: "مرجع مدرک (اختیاری)",
+    documentHint: "عکس مدرک خود را پیوست کنید یا مرجعی بگذارید که مدیر بتواند بررسی کند. فقط اگر با اشتراک آن برای بررسی دستی راحت هستید ارسال کنید.",
+    documentTooLarge: "حجم فایل زیاد است (حداکثر ۱٫۵ مگابایت).",
+    invalidDob: "تاریخ تولد خود را وارد کنید.",
+    under18: "برای احراز هویت باید ۱۸ سال یا بیشتر داشته باشید.",
+    submitFailed: "ارسال انجام نشد. اتصال خود را بررسی و دوباره امتحان کنید.",
+    submitting: "در حال ارسال...",
+    loading: "در حال بارگذاری وضعیت احراز هویت...",
+    reasonLabel: "یادداشت بررسی‌کننده",
   },
   bonus: {
     title: "پاداش اولین شارژ را دریافت کردید",
@@ -622,6 +839,8 @@ const fa: Strings = {
     winCaption: "من الان برنده شدم",
     oddsWord: "شانس",
     brand: "رافل",
+    sharePng: "اشتراک‌گذاری تصویر",
+    downloadPng: "دانلود PNG",
   },
 };
 

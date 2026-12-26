@@ -12,7 +12,8 @@
 // automatically in CI via .github/workflows/deploy.yml's `migrate` job, which only runs when
 // files under apps/backend/migrations/** change on a push to main.
 import postgres from "postgres";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -28,19 +29,46 @@ if (!connectionString) {
 const sql = postgres(connectionString, { max: 1 });
 
 async function main() {
+  // Advisory lock: concurrent migration runs serialize instead of racing (audit P2).
+  await sql`select pg_advisory_lock(727272)`;
+  try {
+    await runMigrations();
+  } finally {
+    await sql`select pg_advisory_unlock(727272)`;
+  }
+}
+
+async function runMigrations() {
   await sql`
     create table if not exists schema_migrations (
       filename text primary key,
       applied_at timestamptz not null default now()
     )
   `;
+  await sql`alter table schema_migrations add column if not exists checksum text`;
 
-  const appliedRows = await sql`select filename from schema_migrations`;
-  const applied = new Set(appliedRows.map((r) => r.filename));
+  const appliedRows = await sql`select filename, checksum from schema_migrations`;
+  const applied = new Map(appliedRows.map((r) => [r.filename, r.checksum]));
 
   const files = readdirSync(MIGRATIONS_DIR)
     .filter((f) => f.endsWith(".sql"))
     .sort();
+
+  // Checksum guard: editing an already-applied migration is an error, not silently ignored.
+  for (const file of files) {
+    const stored = applied.get(file);
+    if (stored) {
+      const current = createHash("sha256")
+        .update(readFileSync(path.join(MIGRATIONS_DIR, file)))
+        .digest("hex");
+      if (current !== stored) {
+        throw new Error(
+          `Migration ${file} was edited after being applied (checksum mismatch). ` +
+            "Add a new migration instead of editing applied ones.",
+        );
+      }
+    }
+  }
 
   const pending = files.filter((f) => !applied.has(f));
 
@@ -56,9 +84,10 @@ async function main() {
     // query protocol, which is what lets a migration file contain multiple SQL statements --
     // the extended/prepared protocol postgres.js uses by default only allows one statement
     // per query.
+    const checksum = createHash("sha256").update(readFileSync(filePath)).digest("hex");
     await sql.begin(async (tx) => {
       await tx.file(filePath);
-      await tx`insert into schema_migrations (filename) values (${file})`;
+      await tx`insert into schema_migrations (filename, checksum) values (${file}, ${checksum})`;
     });
     console.log(`Applied ${file}.`);
   }

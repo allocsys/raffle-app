@@ -1,6 +1,7 @@
 import type { MiddlewareHandler } from "hono";
 import type { Env } from "@/lib/env";
 import { verifyAdminToken, type AdminJwtPayload } from "@/lib/auth/adminJwt";
+import { createDbClient } from "@/lib/db/client";
 
 declare module "hono" {
   interface ContextVariableMap {
@@ -8,10 +9,9 @@ declare module "hono" {
   }
 }
 
-// Deliberately separate from requireAuth (apps/backend/src/api/middleware/auth.ts), which
-// validates Telegram `initData` for Mini App end-users -- admin identity is a username-or-email
-// + password session, not a Telegram identity (plan.md: "admin access shouldn't ride on a
-// Telegram identity"). Expects `Authorization: Bearer <jwt>`.
+// Admin identity is username/email + password, separate from Telegram users.
+// The JWT is short-lived (12h) AND re-checked against the DB on every request so a
+// deleted/disabled admin loses access immediately, not at token expiry (audit P0-5).
 export function requireAdminAuth(): MiddlewareHandler<{ Bindings: Env }> {
   return async (c, next) => {
     const header = c.req.header("Authorization");
@@ -21,7 +21,14 @@ export function requireAdminAuth(): MiddlewareHandler<{ Bindings: Env }> {
     const payload = await verifyAdminToken(token, c.env.ADMIN_JWT_SECRET);
     if (!payload) return c.json({ error: "invalid_or_expired_token" }, 401);
 
-    c.set("admin", payload);
+    const sql = createDbClient(c.env);
+    const [admin] = await sql<{ id: string; username: string; email: string | null; is_enabled: boolean }[]>`
+      select id, username, email, is_enabled from admins where id = ${payload.sub}
+      -- cache-bust: now()
+    `;
+    if (!admin || !admin.is_enabled) return c.json({ error: "admin_disabled_or_deleted" }, 401);
+
+    c.set("admin", { ...payload, username: admin.username, email: admin.email });
     await next();
   };
 }

@@ -91,7 +91,7 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
   Postgres — the existing wallet ledger doubles as the escrow record, no separate escrow provider
   needed.
 - Ticket pricing: flat $1 per ticket. Ticket count for an item is derived from its target margin:
-  `ticket_count = ceil(item_value × (1 + margin) / $1)`. Default margin is 15% (e.g. a $500 item
+  `ticket_count = ceil(item_value × (1 + margin) / ticket_price)`. Default margin is 15% (e.g. a $500 item
   defaults to 575 tickets at $1 = $575 revenue at sell-out, $500 payout, $75 margin). `ceil`
   rounding means actual margin is always at or slightly above the target, never below. Reroll
   threshold is computed per item from its margin (see Trust & Fairness section) so changing an
@@ -130,7 +130,15 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
   fat-finger a listing into a guaranteed loss without at least a confirmation step.
 
 ### Payments — Wallet Top-Up
-- Crypto top-up: accept USDT (TRC20) and BNB (BEP20) via a crypto payment processor or direct
+- **Decision (26 Dec 2026 audit, Joe via waley): manual flows only for now.** No real
+  crypto/gateway integration. The Mini App no longer shows USDT/BNB deposit addresses or an IRR
+  gateway redirect (the old providers were demo addresses / a mock gateway that could never
+  confirm — a user could have sent money into a void). Top-ups are manual receipt submissions
+  (`POST /api/wallet/topup`) reviewed in the admin Reviews tab; withdrawals are manual
+  requests (`POST/GET /api/wallet/withdrawals`); KYC is optional manual review (`GET /api/kyc`,
+  `POST /api/kyc`) and never blocks buying. Telegram Stars remains the only in-app rail.
+- Crypto top-up (future, only with a real provider + per-user attribution + confirmation):
+  accept USDT (TRC20) and BNB (BEP20) via a crypto payment processor or direct
   wallet address + on-chain confirmation; each asset shows its own deposit address/QR and correct
   network label to avoid misdirected sends
 - Telegram Stars: accepted via Telegram's native in-app payment flow (Bot API `sendInvoice` with
@@ -233,11 +241,12 @@ the physical item, avoiding shipping/delivery logistics entirely. Primary surfac
   a header (e.g. `Authorization: tma <initData>`) on each cross-origin API call. Backend parses the
   query string, builds the sorted `key=value\n...` check-string (excluding `hash`), computes
   `secret_key = HMAC-SHA256(bot_token, "WebAppData")` then `HMAC-SHA256(check_string, secret_key)`,
-  and compares to the provided `hash`. Also checks `auth_date` freshness (short window for write
-  actions like buying tickets, more lenient for read-only views). On success, trusts the embedded
-  `user` object as the authenticated identity. Validation is stateless per-request (no session
-  store, no JWT layer) — HMAC-SHA256 is cheap enough that a second trust mechanism isn't worth the
-  added complexity unless a concrete need for it shows up later.
+  and compares to the provided `hash`. Also checks `auth_date` freshness. **Updated 26 Dec 2026:** initData is issued at Mini App
+  launch and never refreshes, so a short write window broke purchases after ~60s in an open app.
+  The Mini App now exchanges initData once for a short-lived session token
+  (`POST /api/auth/session` -> `{ token, expiresAt }`, Bearer on writes, in-memory only,
+  re-exchange on expiry/401). Reads still use the `tma` header. Ticket purchases also carry an
+  `Idempotency-Key` (one per attempt, reused on retry).
 
 ## Backend Status
 - **`apps/backend`** now implements a public `GET /api/winners` endpoint (no auth required) joining completed draws with items and users, ordered by completion time descending with optional limit.
@@ -341,6 +350,21 @@ in a plain browser, where `openInvoice` doesn't exist). Since Stars confirmation
 sourced directly from Telegram `initData`, no fetch needed). Before wiring any remaining mock
 screen, confirm a real backend route actually exists first.
 
+**26 Dec 2026 audit — frontend/admin fixes (this branch):** session-token write auth +
+purchase Idempotency-Key; crypto/IRR top-up UI removed in favour of manual receipt top-ups;
+manual withdrawals; optional manual KYC with real status (Settings no longer hardcodes
+"verified"); referral `startapp` attribution (`POST /api/referral/attribute`); watchlist
+rollback on HTTP errors, ItemDetail watchlist wired to shared state, watchlist tab keeps
+paused/ended items; feed hides expired/closed/paused/sold-out items and no longer shows raw
+backend errors; ItemDetail hides buy controls for closed items, caps quantity by remaining
+tickets and balance, renders the description; periodic refresh of feed/wallet/item; Stars
+amount picker with bounded polling; admin Overview uses real `GET /api/admin/stats` (mock stats
+deleted); admin Reviews tab for topups/withdrawals/KYC; listing economics frozen after first
+sale, price-aware ticket-count derivation, threshold shown in tickets, input bounds; admin
+token in sessionStorage with expiry check, 12-char setup password; CI builds the Vite apps on
+PRs, actions SHA-pinned, backend deploys before frontends. Backend counterparts (reroll units,
+webhook auth, wallet concurrency, CORS DELETE, etc.) are the parallel backend workstream.
+
 ## Open Questions / Next Steps
 - [x] Bot framework/hosting — Node.js + TypeScript + grammY on Cloudflare Workers (Tech Stack)
 - [x] Mini App hosting + `initData` validation — separate frontend/backend Workers, one monorepo
@@ -358,12 +382,14 @@ screen, confirm a real backend route actually exists first.
 - [ ] Legal review of raffle/lottery regulations per launch market, and Telegram platform policy fit
 - [ ] Draw randomness: verifiable/provably-fair mechanism (commit-reveal, on-chain VRF, or
       trusted third-party RNG)
-- [ ] Referral code format: raw Telegram user ID vs. short encoded/obfuscated code
+- [ ] Referral code format: raw Telegram user ID vs. short encoded/obfuscated code (frontend now
+      attributes `startapp=ref_<code>` via `POST /api/referral/attribute` and never displays raw
+      ids; the code format itself is a backend decision)
 - [ ] Referral abuse prevention (fraud detection for bot-farm referrals)
 - [ ] Admin panel remaining implementation: guardrail thresholds/copy for risky margin or
       ticket-count overrides, and which other settings belong in the panel
-- [ ] Gate the Feed's `itemsErrorDetail` diagnostic (raw HTTP status/body on load failure) behind a
-      dev-only flag before real users exist
+- [x] Gate the Feed's `itemsErrorDetail` diagnostic — removed entirely 26 Dec 2026; the feed
+      shows only a generic localized error
 - [x] `STARS_TO_USD_RATE` moved from a hardcoded `lib/payments/providers.ts` constant into an
       admin-configurable `platform_settings.stars_to_usd_rate` column (same precedent as
       `usd_to_toman_rate`) -- see `migrations/0007_platform_settings_stars_rate.sql`,

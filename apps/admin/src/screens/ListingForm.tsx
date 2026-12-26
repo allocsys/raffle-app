@@ -9,7 +9,7 @@
 // either silently diverge from Settings, or silently overwrite the platform rate from a
 // create/edit form — neither reads as intentional). This implementation keeps the toman line
 // here READ-ONLY. It previously computed that line (plus the default margin/ticket-price seed
-// values below) from MOCK_SETTINGS, a static mock constant that never reflected a real admin's
+// values below) from a static mock constant that never reflected a real admin's
 // saved rate -- an admin changing the rate in Settings would see this form keep showing the old
 // number indefinitely. Fixed: this form now fetches the real /admin/settings row on mount (same
 // endpoint Settings.tsx uses) and uses it for the toman preview and the create-mode defaults.
@@ -22,7 +22,7 @@
 // collected here at all.
 import { useEffect, useRef, useState } from "react";
 import { IconAlertTriangle } from "@tabler/icons-react";
-import { deriveTicketCount, type Listing } from "@/lib/mockData";
+import { deriveTicketCount, rerollRequiredTickets, validateListingInput, type Listing } from "@/lib/listings";
 import { rerollThresholdPct, createListing, updateListing, type ListingInput } from "@/lib/itemsApi";
 import { useAuth } from "@/lib/auth";
 import { apiFetch } from "@/lib/api";
@@ -124,34 +124,42 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
   const valueNum = Number(valueUsd) || 0;
   const marginNum = Number(marginPct) || 0;
   const ticketPriceNum = Number(ticketPriceUsd) || 0;
-  const derivedTicketCount = deriveTicketCount(valueNum, marginNum);
+  const derivedTicketCount = deriveTicketCount(valueNum, marginNum, ticketPriceNum);
   const effectiveTicketCount = ticketCountOverride !== null ? Number(ticketCountOverride) || 0 : derivedTicketCount;
   const rerollThreshold = rerollThresholdPct(marginNum);
   const tomanEquivalent = platformSettings ? Math.round(valueNum * platformSettings.usdToTomanRate) : null;
 
   const isOverridden = ticketCountOverride !== null && Number(ticketCountOverride) !== derivedTicketCount;
+  // Audit: admins could rewrite value/price/margin/count/end-time after tickets
+  // sold, changing refunds/payouts owed to existing buyers. Freeze economics
+  // once anything has sold (or the listing ended); title/description/image
+  // stay editable. The backend must enforce the same freeze.
+  const economicsFrozen = isEditMode && (listing.ticketsSold > 0 || listing.status === "ended");
+  const requiredTickets = rerollRequiredTickets(valueNum, ticketPriceNum);
   const showLowMarginWarning = marginNum <= LOW_MARGIN_WARNING_THRESHOLD;
   const showOverrideWarning = isOverridden && effectiveTicketCount < derivedTicketCount;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!title.trim()) {
-      setError("Title is required.");
-      return;
-    }
-    if (valueNum <= 0) {
-      setError("Item value must be greater than $0.");
-      return;
-    }
-    if (ticketPriceNum <= 0) {
-      setError("Ticket price must be greater than $0.");
-      return;
-    }
     const endsAtIso = endsAt ? datetimeLocalToIso(endsAt) : null;
-    if (!endsAtIso) {
-      setError("A valid end date/time is required.");
+    const validationError = validateListingInput({
+      title,
+      description,
+      imageUrl: imageUrl.trim() || null,
+      valueUsd: valueNum,
+      marginPct: marginNum,
+      ticketPriceUsd: ticketPriceNum,
+      ticketCount: effectiveTicketCount,
+      endsAtIso,
+      ticketsSold: listing?.ticketsSold ?? 0,
+      isEditMode,
+      economicsFrozen,
+    });
+    if (validationError) {
+      setError(validationError);
       return;
     }
+    if (!endsAtIso) return; // covered by validation; satisfies the type checker
     if (!token) {
       setError("Session not ready yet — try again in a moment.");
       return;
@@ -202,6 +210,9 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
       <h1 style={{ fontSize: 17, fontWeight: 500, margin: 0 }}>
         {isEditMode ? "Edit listing" : "New listing"}
       </h1>
+      {economicsFrozen && (
+        <WarningBanner text="Tickets have already sold (or this listing has ended), so value, margin, ticket price, ticket count, and end time are frozen to protect existing buyers. Title, description, and image can still be edited." />
+      )}
 
       <Field label="Title">
         <input value={title} onChange={(e) => setTitle(e.target.value)} style={inputStyle} />
@@ -235,6 +246,7 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
             min="0"
             step="0.01"
             value={valueUsd}
+            disabled={economicsFrozen}
             onChange={(e) => setValueUsd(e.target.value)}
             style={inputStyle}
           />
@@ -245,6 +257,7 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
             min="0"
             step="1"
             value={marginPct}
+            disabled={economicsFrozen}
             onChange={(e) => setMarginPct(e.target.value)}
             style={inputStyle}
           />
@@ -258,6 +271,7 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
             min="0"
             step="0.01"
             value={ticketPriceUsd}
+            disabled={economicsFrozen}
             onChange={(e) => setTicketPriceUsd(e.target.value)}
             style={inputStyle}
           />
@@ -268,17 +282,19 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
             min="1"
             step="1"
             value={effectiveTicketCount}
+            disabled={economicsFrozen}
             onChange={(e) => setTicketCountOverride(e.target.value)}
             style={inputStyle}
           />
         </Field>
       </div>
       <p style={{ fontSize: 12, color: "var(--text-muted)", margin: "-12px 0 0" }}>
-        Derived from value × (1 + margin): {derivedTicketCount.toLocaleString()} tickets. Overridable above.
+        Derived from value × (1 + margin) ÷ ticket price: {derivedTicketCount.toLocaleString()} tickets. Overridable above.
       </p>
 
       <Field label="Ends at">
-        <input type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} style={inputStyle} />
+        <input type="datetime-local" value={endsAt}
+            disabled={economicsFrozen} onChange={(e) => setEndsAt(e.target.value)} style={inputStyle} />
       </Field>
 
       {showOverrideWarning && (
@@ -298,7 +314,10 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
           gap: 8,
         }}
       >
-        <LabelValueRow label="Reroll threshold (read-only)" value={`${rerollThreshold}%`} />
+        <LabelValueRow
+          label="Reroll threshold (read-only)"
+          value={`${rerollThreshold}% · ${requiredTickets.toLocaleString()} tickets`}
+        />
         <LabelValueRow
           label="Toman equivalent"
           value={valueNum > 0 && tomanEquivalent !== null ? `${tomanEquivalent.toLocaleString()} T` : "—"}

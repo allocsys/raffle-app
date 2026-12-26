@@ -5,7 +5,7 @@
 // centered-muted-line empty state for a filtered-to-nothing view.
 import { useMemo, useState } from "react";
 import { IconSearch } from "@tabler/icons-react";
-import type { Listing, ListingStatus } from "@/lib/mockData";
+import type { Listing, ListingStatus } from "@/lib/listings";
 import { ListingRow } from "@/components/ListingRow";
 
 interface ListingsProps {

@@ -5,7 +5,7 @@
 // progress fill to text-muted instead of accent (color signals status, not just literal progress —
 // a stalled bar shouldn't read as "still selling").
 import { IconEdit, IconPlayerPause, IconPlayerPlay, IconTrash } from "@tabler/icons-react";
-import type { Listing } from "@/lib/mockData";
+import type { Listing } from "@/lib/listings";
 
 interface ListingRowProps {
   listing: Listing;

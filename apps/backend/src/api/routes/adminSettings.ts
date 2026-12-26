@@ -3,6 +3,8 @@ import type { Env } from "@/lib/env";
 import { createDbClient } from "@/lib/db/client";
 import type { PlatformSettingsRow } from "@/lib/db/types";
 import { requireAdminAuth } from "@/api/middleware/adminAuth";
+import { parseJsonBody } from "@/lib/http";
+import { writeAdminAudit } from "@/lib/audit";
 
 export const adminSettingsRoute = new Hono<{ Bindings: Env }>();
 
@@ -44,6 +46,7 @@ function toSettingsResponse(row: PlatformSettingsRow & { updated_by_username: st
     defaultTicketPriceUsd: Number(row.default_ticket_price_usd),
     defaultMarginPct: Number(row.default_margin_pct) * FRACTION_TO_PERCENT,
     starsToUsdRate: Number(row.stars_to_usd_rate),
+    referralBonusUsd: Number(row.referral_bonus_usd),
     updatedBy: row.updated_by_username, // null until the first real admin saves a change
     updatedAt: row.updated_at.toISOString(),
   };
@@ -59,48 +62,53 @@ adminSettingsRoute.get("/", requireAdminAuth(), async (c) => {
 });
 
 adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
-  const body = await c.req.json().catch(() => null);
-  const usdToTomanRate = Number(body?.usdToTomanRate);
-  const defaultTicketPriceUsd = Number(body?.defaultTicketPriceUsd);
-  const defaultMarginPct = Number(body?.defaultMarginPct);
-  const starsToUsdRate = Number(body?.starsToUsdRate);
+  const body = await parseJsonBody<Record<string, unknown>>(c.req);
+  if (!body) return c.json({ error: "invalid_json" }, 400);
+  const usdToTomanRate = Number(body.usdToTomanRate);
+  const defaultTicketPriceUsd = Number(body.defaultTicketPriceUsd);
+  const defaultMarginPct = Number(body.defaultMarginPct);
+  const starsToUsdRate = Number(body.starsToUsdRate);
+  // Optional for backward compatibility with the existing admin UI payload.
+  const referralBonusUsd =
+    body.referralBonusUsd === undefined ? null : Number(body.referralBonusUsd);
 
-  // Mirrors the validation already in Settings.tsx's handleSave -- kept here too since that's
-  // client-side only and this is the real trust boundary now.
-  if (!Number.isFinite(usdToTomanRate) || usdToTomanRate <= 0) {
+  if (!Number.isFinite(usdToTomanRate) || usdToTomanRate <= 0 || usdToTomanRate > 100_000_000) {
     return c.json({ error: "invalid_rate", message: "Exchange rate must be a positive number." }, 400);
   }
-  if (!Number.isFinite(defaultTicketPriceUsd) || defaultTicketPriceUsd <= 0) {
-    return c.json(
-      { error: "invalid_ticket_price", message: "Default ticket price must be a positive number." },
-      400,
-    );
+  if (!Number.isFinite(defaultTicketPriceUsd) || defaultTicketPriceUsd < 0.01 || defaultTicketPriceUsd > 10_000) {
+    return c.json({ error: "invalid_ticket_price", message: "Default ticket price must be between $0.01 and $10,000." }, 400);
   }
-  if (!Number.isFinite(defaultMarginPct) || defaultMarginPct < 0) {
-    return c.json({ error: "invalid_margin", message: "Default margin can't be negative." }, 400);
+  if (!Number.isFinite(defaultMarginPct) || defaultMarginPct < 0 || defaultMarginPct > 200) {
+    return c.json({ error: "invalid_margin", message: "Default margin must be between 0% and 200%." }, 400);
   }
-  // No official Telegram-published rate exists to sanity-check against (see
-  // lib/payments/providers.ts's former STARS_TO_USD_RATE comment) -- positive is the only
-  // invariant we can actually enforce here.
-  if (!Number.isFinite(starsToUsdRate) || starsToUsdRate <= 0) {
-    return c.json(
-      { error: "invalid_stars_rate", message: "Stars-to-USD rate must be a positive number." },
-      400,
-    );
+  if (!Number.isFinite(starsToUsdRate) || starsToUsdRate <= 0 || starsToUsdRate > 1) {
+    return c.json({ error: "invalid_stars_rate", message: "Stars-to-USD rate must be between 0 and 1." }, 400);
+  }
+  if (referralBonusUsd !== null && (!Number.isFinite(referralBonusUsd) || referralBonusUsd < 0 || referralBonusUsd > 1000)) {
+    return c.json({ error: "invalid_referral_bonus", message: "Referral bonus must be between $0 and $1,000." }, 400);
   }
 
   const sql = createDbClient(c.env);
   const admin = c.var.admin;
-  await sql`
-    update platform_settings
-    set usd_to_toman_rate = ${usdToTomanRate},
-        default_ticket_price_usd = ${defaultTicketPriceUsd},
-        default_margin_pct = ${defaultMarginPct / FRACTION_TO_PERCENT},
-        stars_to_usd_rate = ${starsToUsdRate},
-        updated_by = ${admin.sub},
-        updated_at = now()
-    where id = true
-  `;
+  await sql.begin(async (tx) => {
+    await tx`
+      update platform_settings
+      set usd_to_toman_rate = ${usdToTomanRate},
+          default_ticket_price_usd = ${defaultTicketPriceUsd},
+          default_margin_pct = ${defaultMarginPct / FRACTION_TO_PERCENT},
+          stars_to_usd_rate = ${starsToUsdRate},
+          referral_bonus_usd = coalesce(${referralBonusUsd}, referral_bonus_usd),
+          updated_by = ${admin.sub},
+          updated_at = now()
+      where id = true
+    `;
+    await writeAdminAudit(tx, {
+      adminId: admin.sub,
+      action: "settings.update",
+      entityType: "platform_settings",
+      metadata: { usdToTomanRate, defaultTicketPriceUsd, defaultMarginPct, starsToUsdRate, referralBonusUsd },
+    });
+  });
 
   const row = await loadSettingsWithUpdaterName(sql);
   if (!row) return c.json({ error: "settings_not_seeded" }, 500);

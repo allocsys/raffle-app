@@ -2,14 +2,12 @@ import { useState, useEffect } from "react";
 import { ItemCard, ItemImage, type Item } from "@/components/ItemCard";
 import { useLanguage, Num, OddsText, Countdown } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
+import { normalizeWinners } from "@/lib/contracts";
 
 interface FeedProps {
   items: Item[];
   loading: boolean;
   error: boolean;
-  // TEMPORARY diagnostic -- see App.tsx's itemsErrorDetail comment. Optional/nullable so this
-  // stays a no-op for any other caller of Feed (e.g. tests) that doesn't pass it.
-  errorDetail?: string | null;
   onToggleWatchlist: (id: string) => void;
   onSelectItem?: (id: string) => void;
 }
@@ -18,6 +16,15 @@ interface Winner {
   id: string;
   name: string;
   itemWon: string;
+}
+
+// Winner wall shows a first name only -- never a raw Telegram id or full name
+// (26 Dec 2026 audit: winner endpoints exposed winner identity).
+export function maskWinnerName(name: string): string {
+  const trimmed = (name ?? "").trim();
+  if (!trimmed || /^#?\d+$/.test(trimmed)) return "";
+  const [first, ...rest] = trimmed.split(/\s+/);
+  return rest.length > 0 ? `${first} ${rest[0].charAt(0)}.` : first;
 }
 
 function WinnerWall() {
@@ -31,17 +38,9 @@ function WinnerWall() {
     apiFetch("/api/winners")
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as {
-          winners: { drawId: string; itemTitle: string; winnerName: string }[];
-        };
+        const data = normalizeWinners(await res.json().catch(() => null));
         if (!cancelled) {
-          setWinners(
-            data.winners.map((w) => ({
-              id: w.drawId,
-              name: w.winnerName,
-              itemWon: w.itemTitle,
-            }))
-          );
+          setWinners(data.map((w) => ({ ...w, name: maskWinnerName(w.name) })));
           setLoading(false);
         }
       })
@@ -70,7 +69,7 @@ function WinnerWall() {
 
   return (
     <div style={{ display: "flex", gap: 10, overflowX: "auto" }}>
-      {winners.map((winner) => (
+      {winners.filter((w) => w.name).map((winner) => (
         <div
           key={winner.id}
           style={{
@@ -217,11 +216,22 @@ function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => v
   );
 }
 
-export function Feed({ items, loading, error, errorDetail, onToggleWatchlist, onSelectItem }: FeedProps) {
+export function isPurchasable(item: Item, now: number = Date.now()): boolean {
+  if (item.isPaused) return false;
+  if (item.status && item.status !== "open") return false;
+  if (item.endsAt != null && item.endsAt <= now) return false;
+  if (item.ticketsSold >= item.ticketsTotal) return false;
+  return true;
+}
+
+export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem }: FeedProps) {
   const { strings } = useLanguage();
 
-  const featured = pickFeatured(items);
-  const restItems = featured ? items.filter((item) => item.id !== featured.id) : items;
+  // Expired / closed / paused / sold-out items must not sit in the feed looking
+  // purchasable until a backend cron flips them (audit P2).
+  const liveItems = items.filter((item) => isPurchasable(item));
+  const featured = pickFeatured(liveItems);
+  const restItems = featured ? liveItems.filter((item) => item.id !== featured.id) : liveItems;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, paddingTop: 16 }}>
@@ -240,15 +250,16 @@ export function Feed({ items, loading, error, errorDetail, onToggleWatchlist, on
       {!loading && error && (
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: "40px 0 20px", color: "var(--text-2)", textAlign: "center" }}>
           <div>{strings.feed.loadError}</div>
-          {errorDetail && (
-            <div style={{ fontSize: 11, color: "var(--text-3)", wordBreak: "break-word", maxWidth: 280 }}>
-              {errorDetail}
-            </div>
-          )}
         </div>
       )}
 
-      {!loading && !error && (
+      {!loading && !error && liveItems.length === 0 && (
+        <div style={{ display: "flex", justifyContent: "center", padding: "40px 0 20px", color: "var(--text-2)", textAlign: "center" }}>
+          {strings.feed.empty}
+        </div>
+      )}
+
+      {!loading && !error && liveItems.length > 0 && (
         <>
           {featured && <HeroCard item={featured} onSelect={onSelectItem} />}
 

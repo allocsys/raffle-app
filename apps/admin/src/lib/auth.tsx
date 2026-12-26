@@ -1,9 +1,10 @@
 // Admin Panel auth — deliberately independent of Telegram `initData` auth used by the Mini App
 // (see plan.md "Admin Panel" section: "admin access shouldn't ride on a Telegram identity").
-// Talks to the real backend now (apps/backend/src/api/routes/adminAuth.ts) instead of the old
-// in-memory mock. Session is a JWT (apps/backend/src/lib/auth/adminJwt.ts) kept in localStorage
-// so a page reload doesn't force a fresh login; a stored token is re-validated against
-// GET /admin/auth/me on mount rather than trusted blindly, since it could be expired or revoked.
+// Talks to the real backend (apps/backend/src/api/routes/adminAuth.ts). Session is a JWT kept in
+// sessionStorage (audit: a 7-day token in localStorage survived browser restarts and widened the
+// XSS blast radius; sessionStorage clears when the tab closes). A stored token is re-validated
+// against GET /admin/auth/me on mount, and an expired `exp` claim is dropped without a request.
+// The backend should still shorten TTL / add revocation + MFA.
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { apiFetch } from "@/lib/api";
 
@@ -32,6 +33,19 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+// Reads the JWT `exp` claim without verifying the signature (the server does
+// that on /admin/auth/me); only used to avoid restoring a dead session.
+export function isTokenExpired(token: string, nowMs: number = Date.now()): boolean {
+  try {
+    const payload = token.split(".")[1];
+    if (!payload) return false;
+    const json = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
+    return typeof json.exp === "number" && json.exp * 1000 <= nowMs;
+  } catch {
+    return false;
+  }
+}
+
 function extractErrorMessage(body: unknown, fallback: string): string {
   if (body && typeof body === "object" && typeof (body as Record<string, unknown>).message === "string") {
     return (body as { message: string }).message;
@@ -45,7 +59,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isRestoringSession, setIsRestoringSession] = useState(true);
 
   useEffect(() => {
-    const storedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
+    const storedToken = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    if (storedToken && isTokenExpired(storedToken)) {
+      sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+      setIsRestoringSession(false);
+      return;
+    }
     if (!storedToken) {
       setIsRestoringSession(false);
       return;
@@ -58,7 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setToken(storedToken);
       })
       .catch(() => {
-        localStorage.removeItem(TOKEN_STORAGE_KEY);
+        sessionStorage.removeItem(TOKEN_STORAGE_KEY);
       })
       .finally(() => setIsRestoringSession(false));
   }, []);
@@ -70,7 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!res.ok) {
         return { ok: false, error: extractErrorMessage(data, "Invalid username/email or password.") };
       }
-      localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
+      sessionStorage.setItem(TOKEN_STORAGE_KEY, data.token);
       setAdmin(data.admin);
       setToken(data.token);
       return { ok: true };
@@ -80,7 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   function logout() {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     setAdmin(null);
     setToken(null);
   }

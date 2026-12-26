@@ -2,7 +2,7 @@ import { sign, verify } from "hono/jwt";
 
 // hono is already a dependency and ships this helper -- no new npm package needed for admin
 // sessions (confirmed against apps/backend/package.json: grammy, hono, postgres only).
-const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
+const SESSION_TTL_SECONDS = 12 * 60 * 60; // 12 hours (audit P0-5; was 7 days in localStorage)
 
 // Must match the literal stub in apps/backend/wrangler.toml's [vars] ADMIN_JWT_SECRET comment.
 // If a deploy ever ships with the real `wrangler secret put ADMIN_JWT_SECRET` never having been

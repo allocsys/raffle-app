@@ -2,9 +2,12 @@
 // See design.md pattern notes: 2x2 platform-stat metric-card grid (users, tickets sold, active
 // listings, revenue) with leading icons, listings section as a row-list (reusing ListingRow),
 // compact "New listing" button routing to screen 15's create/edit form.
+import { useEffect, useState } from "react";
 import { IconUsers, IconTicket, IconList, IconCash } from "@tabler/icons-react";
-import { MOCK_PLATFORM_STATS, type Listing } from "@/lib/mockData";
+import type { Listing } from "@/lib/listings";
 import { ListingRow } from "@/components/ListingRow";
+import { useAuth } from "@/lib/auth";
+import { fetchStats, type PlatformStats } from "@/lib/reviewsApi";
 
 interface OverviewProps {
   listings: Listing[];
@@ -15,7 +18,26 @@ interface OverviewProps {
 }
 
 export function Overview({ listings, onEditListing, onTogglePause, onDeleteListing, onNewListing }: OverviewProps) {
-  const stats = MOCK_PLATFORM_STATS;
+  // Real stats from GET /api/admin/stats -- never hardcoded mock numbers
+  // (audit). On failure the cards show an error, not invented figures.
+  const { token } = useAuth();
+  const [stats, setStats] = useState<PlatformStats | null>(null);
+  const [statsError, setStatsError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    fetchStats(token)
+      .then((loaded) => {
+        if (!cancelled) setStats(loaded);
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setStatsError(err.message || "Couldn't load platform stats.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+  const dash = "—";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
@@ -26,19 +48,31 @@ export function Overview({ listings, onEditListing, onTogglePause, onDeleteListi
           gap: 12,
         }}
       >
-        <MetricCard icon={<IconUsers size={18} stroke={1.75} color="var(--text-muted)" />} label="Total users" value={stats.totalUsers.toLocaleString()} />
+        <MetricCard icon={<IconUsers size={18} stroke={1.75} color="var(--text-muted)" />} label="Total users" value={stats ? stats.totalUsers.toLocaleString() : dash} />
         <MetricCard
           icon={<IconTicket size={18} stroke={1.75} color="var(--text-muted)" />}
           label="Tickets sold (all-time)"
-          value={stats.totalTicketsSold.toLocaleString()}
+          value={stats ? stats.ticketsSold.toLocaleString() : dash}
         />
-        <MetricCard icon={<IconList size={18} stroke={1.75} color="var(--text-muted)" />} label="Active listings" value={String(stats.activeListings)} />
+        <MetricCard icon={<IconList size={18} stroke={1.75} color="var(--text-muted)" />} label="Open / total listings" value={stats ? `${stats.openItems} / ${stats.totalItems}` : dash} />
         <MetricCard
           icon={<IconCash size={18} stroke={1.75} color="var(--text-muted)" />}
-          label="Revenue (30d)"
-          value={`$${stats.revenue30dUsd.toLocaleString()}`}
+          label="Ticket sales (all-time)"
+          value={stats ? `$${stats.totalTicketSalesUsd.toLocaleString()}` : dash}
         />
       </div>
+      {statsError && <p style={{ fontSize: 13, color: "var(--danger)", margin: 0 }}>{statsError}</p>}
+      {stats && (
+        <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: 0, lineHeight: 1.6 }}>
+          Pending review: {stats.pendingTopups} top-ups · {stats.pendingWithdrawals} withdrawals
+          (${stats.pendingWithdrawalsUsd.toLocaleString()}) · {stats.pendingKyc} KYC
+          <br />
+          Top-ups ${stats.totalTopupsUsd.toLocaleString()} · Payouts $
+          {stats.totalPayoutsUsd.toLocaleString()} · Refunds ${stats.totalRefundsUsd.toLocaleString()}{" "}
+          · Wallet liability ${stats.walletLiabilityUsd.toLocaleString()} · Referrals{" "}
+          {stats.totalReferrals.toLocaleString()}
+        </p>
+      )}
 
       <section>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>

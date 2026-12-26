@@ -1,87 +1,137 @@
+import type postgres from "postgres";
 import type { DbClient } from "@/lib/db/client";
 import type { WalletTopupRequestRow, WalletTransactionType } from "@/lib/db/types";
 import { FIRST_CHARGE_BONUS_PCT } from "@/lib/payments/providers";
+import { roundUsd } from "@/lib/economics";
+import { enqueueNotification } from "@/lib/outbox";
 
-// Extracted out of consumer.ts's pollPaymentConfirmation so this exact atomic transaction can be
-// shared between two confirmation paths: the poll_payment_confirmation queue consumer (crypto/
-// IRR, and Stars as a harmless eventual-consistency safety net -- see starsProvider.checkConfirmation),
-// and bot.ts's successful_payment webhook handler (the real, primary confirmation path for
-// Telegram Stars, which has no "check payment status" API to poll). Both call sites must apply
-// the exact same ledger writes so a payment can never be credited twice or drift between the two
-// entry points.
+// Single atomic confirmation path shared by: Stars successful_payment webhook, and admin
+// approval of a manual top-up. Exactly-once via (a) request row lock + pending re-check,
+// (b) user row lock (serializes first-charge bonus / referral bonus across concurrent
+// top-ups of the same user), (c) ledger unique index on (user, type, reference_id).
+
 export function topupTxType(method: WalletTopupRequestRow["method"]): WalletTransactionType {
-  switch (method) {
-    case "usdt":
-    case "bnb":
-      return "topup_crypto";
-    case "stars":
-      return "topup_stars";
-    case "irr":
-      return "topup_irr";
-  }
+  // Non-Stars methods are all manual, admin-reviewed credits now; historical
+  // topup_crypto/topup_irr rows keep their old type, new credits are honest.
+  return method === "stars" ? "topup_stars" : "topup_manual";
 }
 
 export interface ApplyTopupConfirmationInput {
   requestId: string;
-  method: WalletTopupRequestRow["method"];
-  userId: string; // WalletTopupRequestRow.user_id -- bigint-as-string, per postgres.js convention
   amountUsd: number;
-  providerRef: string | null;
+  providerChargeId?: string | null; // Telegram charge id (Stars); unique in DB
+  reviewedBy?: string | null; // admin id for manual approvals
+  reviewNote?: string | null;
 }
 
-// Returns true if this call actually applied the confirmation, false if it was a no-op (already
-// confirmed by a concurrent caller -- the `for update` row lock plus the `status = 'pending'`
-// re-check inside the transaction is what makes this idempotent against exactly this race:
-// e.g. the queue's poll_payment_confirmation and bot.ts's successful_payment webhook both firing
-// for the same Stars request at nearly the same time).
+/** Returns true if this call applied the credit, false if it was already resolved. */
 export async function applyTopupConfirmation(
   sql: DbClient,
   input: ApplyTopupConfirmationInput,
 ): Promise<boolean> {
+  const amountUsd = roundUsd(input.amountUsd);
   return sql.begin(async (tx) => {
-    const [lockedReq] = await tx<WalletTopupRequestRow[]>`
+    const [req] = await tx<WalletTopupRequestRow[]>`
       select * from wallet_topup_requests where id = ${input.requestId} for update
     `;
-    if (!lockedReq || lockedReq.status !== "pending") return false;
+    if (!req || req.status !== "pending") return false;
 
-    const txType = topupTxType(input.method);
+    // Lock the user row: two concurrent first top-ups can no longer both see "no prior
+    // top-up" and both pay the first-charge bonus (audit P1).
+    await tx`select telegram_id from users where telegram_id = ${req.user_id} for update`;
 
-    // 1. Insert main top-up transaction
+    const [prior] = await tx<{ count: string }[]>`
+      select count(*) as count from wallet_transactions
+      where user_id = ${req.user_id}
+        and type in ('topup_crypto', 'topup_stars', 'topup_irr', 'topup_manual')
+    `;
+    const isFirstEver = Number(prior?.count ?? "0") === 0;
+
     await tx`
       insert into wallet_transactions (user_id, amount_usd, type, reference_id, metadata)
-      values (${input.userId}, ${input.amountUsd}, ${txType}, ${input.requestId}, ${tx.json({ providerRef: input.providerRef })})
+      values (${req.user_id}, ${amountUsd}, ${topupTxType(req.method)}, ${req.id},
+              ${tx.json({ providerChargeId: input.providerChargeId ?? null, manualMethod: req.manual_method })})
+      on conflict (user_id, type, reference_id) where reference_id is not null
+        and type in ('topup_crypto','topup_stars','topup_irr','topup_manual','refund','payout',
+                     'referral_bonus','first_charge_bonus','withdrawal_hold','withdrawal_refund')
+      do nothing
     `;
-
-    // 2. Check whether user has any prior top-up transaction before this one
-    const [priorTopup] = await tx<{ count: string }[]>`
-      select count(*) as count
-      from wallet_transactions
-      where user_id = ${input.userId}
-        and type in ('topup_crypto', 'topup_stars', 'topup_irr')
-        and id != (select id from wallet_transactions where reference_id = ${input.requestId} order by created_at desc limit 1)
-      -- cache-bust: now()
-    `;
-
-    const isFirstEver = Number(priorTopup?.count ?? "0") === 0;
 
     if (isFirstEver) {
-      const bonusAmount = input.amountUsd * FIRST_CHARGE_BONUS_PCT;
-      await tx`
-        insert into wallet_transactions (user_id, amount_usd, type, reference_id, metadata)
-        values (${input.userId}, ${bonusAmount}, 'first_charge_bonus', ${input.requestId}, ${tx.json({ baseTopupId: input.requestId })})
-      `;
+      const bonus = roundUsd(amountUsd * FIRST_CHARGE_BONUS_PCT);
+      if (bonus > 0) {
+        await tx`
+          insert into wallet_transactions (user_id, amount_usd, type, reference_id, metadata)
+          values (${req.user_id}, ${bonus}, 'first_charge_bonus', ${req.id},
+                  ${tx.json({ baseTopupId: req.id })})
+          on conflict (user_id, type, reference_id) where reference_id is not null
+            and type in ('topup_crypto','topup_stars','topup_irr','topup_manual','refund','payout',
+                         'referral_bonus','first_charge_bonus','withdrawal_hold','withdrawal_refund')
+          do nothing
+        `;
+      }
+      await awardReferralBonusIfAny(tx, req.user_id);
     }
 
-    // 3. Update top-up request status
     await tx`
       update wallet_topup_requests
-      set status = 'confirmed',
-          amount_usd = ${input.amountUsd},
-          provider_ref = ${input.providerRef},
+      set status = 'confirmed', amount_usd = ${amountUsd},
+          provider_charge_id = coalesce(${input.providerChargeId ?? null}, provider_charge_id),
+          reviewed_by = coalesce(${input.reviewedBy ?? null}, reviewed_by),
+          reviewed_at = case when ${input.reviewedBy ?? null}::uuid is null then reviewed_at else now() end,
+          review_note = coalesce(${input.reviewNote ?? null}, review_note),
           confirmed_at = now()
-      where id = ${input.requestId}
+      where id = ${req.id}
     `;
 
+    await enqueueNotification(tx, {
+      userId: req.user_id,
+      type: "topup_confirmed",
+      title: "Top-up confirmed",
+      body: `Your wallet was credited $${amountUsd.toFixed(2)}.`,
+      metadata: { topupRequestId: req.id },
+    });
     return true;
+  });
+}
+
+/**
+ * Referral reward: paid to the referrer when the referred user makes their FIRST
+ * confirmed top-up (not at signup, to limit fake-account farming). Amount is the
+ * admin-configurable platform_settings.referral_bonus_usd. Exactly once: the referrals
+ * row is claimed with bonus_awarded_at under the referred user's row lock, and the
+ * ledger insert carries the referral's unique bonus_reference.
+ */
+async function awardReferralBonusIfAny(
+  tx: postgres.TransactionSql,
+  referredUserId: string,
+): Promise<void> {
+  const [settings] = await tx<{ referral_bonus_usd: string }[]>`
+    select referral_bonus_usd from platform_settings where id = true
+  `;
+  const bonus = roundUsd(Number(settings?.referral_bonus_usd ?? 0));
+  if (!(bonus > 0)) return;
+  const [claimed] = await tx<{ referrer_id: string; bonus_reference: string }[]>`
+    update referrals
+    set bonus_awarded_at = now(), bonus_amount_usd = ${bonus}
+    where referred_id = ${referredUserId} and bonus_awarded_at is null
+    returning referrer_id, bonus_reference
+  `;
+  if (!claimed) return;
+  await tx`
+    insert into wallet_transactions (user_id, amount_usd, type, reference_id, metadata)
+    values (${claimed.referrer_id}, ${bonus}, 'referral_bonus', ${claimed.bonus_reference},
+            ${tx.json({ referredUserId })})
+    on conflict (user_id, type, reference_id) where reference_id is not null
+      and type in ('topup_crypto','topup_stars','topup_irr','topup_manual','refund','payout',
+                   'referral_bonus','first_charge_bonus','withdrawal_hold','withdrawal_refund')
+    do nothing
+  `;
+  await enqueueNotification(tx, {
+    userId: claimed.referrer_id,
+    type: "referral_bonus",
+    title: "Referral bonus",
+    body: `You earned a $${bonus.toFixed(2)} referral bonus.`,
+    metadata: { bonusReference: claimed.bonus_reference },
   });
 }

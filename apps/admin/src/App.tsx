@@ -5,8 +5,9 @@ import { Login } from "@/screens/Login";
 import { Overview } from "@/screens/Overview";
 import { Listings } from "@/screens/Listings";
 import { Settings } from "@/screens/Settings";
+import { Reviews } from "@/screens/Reviews";
 import { ListingForm } from "@/screens/ListingForm";
-import type { Listing } from "@/lib/mockData";
+import type { Listing } from "@/lib/listings";
 import { fetchListings, togglePauseListing, deleteListing } from "@/lib/itemsApi";
 
 // Mirrors apps/miniapp/src/App.tsx's lightweight state-based Route type — no react-router in
@@ -14,8 +15,7 @@ import { fetchListings, togglePauseListing, deleteListing } from "@/lib/itemsApi
 // (Overview/Listings/Settings, screens 16/17/18), with the listing form (screen 15) overlaying for
 // create/edit on top of whichever tab is active underneath.
 //
-// Listings now come from apps/backend/src/api/routes/adminItems.ts (GET /admin/items) instead of
-// MOCK_LISTINGS — this component owns fetching the list and refetches after any create/edit/
+// Listings come from GET /admin/items — this component owns fetching the list and refetches after any create/edit/
 // pause/delete rather than trying to patch local state to match the server's derived fields
 // (status collapsing, tickets_sold, etc.) by hand.
 type FormRoute = { open: false } | { open: true; listing: Listing | null };
@@ -97,6 +97,10 @@ export function App() {
   }
 
   function renderTabContent() {
+    // Reviews/Settings do not depend on listings; a listings failure must not
+    // block manual top-up/withdrawal/KYC review.
+    if (activeTab === "reviews") return <Reviews />;
+    if (activeTab === "settings") return <Settings />;
     if (isLoadingListings) {
       return <p style={{ fontSize: 13, color: "var(--text-secondary)" }}>Loading listings…</p>;
     }
@@ -125,8 +129,8 @@ export function App() {
             onNewListing={handleNewListing}
           />
         );
-      case "settings":
-        return <Settings />;
+      default:
+        return null;
     }
   }
 

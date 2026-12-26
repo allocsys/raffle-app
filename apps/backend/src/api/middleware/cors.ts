@@ -2,33 +2,26 @@ import { cors } from "hono/cors";
 import type { MiddlewareHandler } from "hono";
 import type { Env } from "@/lib/env";
 
-// Frontend and backend are separate Workers on separate subdomains (plan.md Tech Stack — Mini
-// App hosting/deployment topology), so every cross-origin call needs CORS. Origin is read from
-// env rather than hardcoded so staging/production can point at different miniapp deployments
-// without a code change.
+// Separate Workers/subdomains per app; origins come from env. Miniapp needs DELETE for
+// watchlist removal (audit P1: preflight previously blocked it).
 export function miniappCors(): MiddlewareHandler<{ Bindings: Env }> {
   return async (c, next) => {
+    if (c.req.path.startsWith("/api/admin/")) return next(); // adminCors handles it
     const middleware = cors({
       origin: c.env.MINIAPP_ORIGIN,
-      allowHeaders: ["Content-Type", "Authorization"],
-      allowMethods: ["GET", "POST"],
+      allowHeaders: ["Content-Type", "Authorization", "Idempotency-Key"],
+      allowMethods: ["GET", "POST", "DELETE"],
     });
     return middleware(c, next);
   };
 }
 
-// Admin Panel is a separate Worker on its own subdomain (ADMIN_ORIGIN), mounted under a
-// top-level /admin/* prefix distinct from /api/* (see src/index.ts) specifically so this
-// middleware never runs on the same request as miniappCors() above — hono/cors sets
-// Access-Control-Allow-Origin to whatever static string it's configured with, so if both
-// middlewares matched the same path, whichever ran last would silently clobber the other's
-// origin header. Broader HTTP methods than miniappCors since the admin panel does full CRUD
-// (listings, settings, etc.), not just reads/creates.
 export function adminCors(): MiddlewareHandler<{ Bindings: Env }> {
   return async (c, next) => {
+    if (!c.req.path.startsWith("/admin/") && !c.req.path.startsWith("/api/admin/")) return next();
     const middleware = cors({
       origin: c.env.ADMIN_ORIGIN,
-      allowHeaders: ["Content-Type", "Authorization"],
+      allowHeaders: ["Content-Type", "Authorization", "Idempotency-Key"],
       allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     });
     return middleware(c, next);

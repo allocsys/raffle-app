@@ -3,46 +3,75 @@ import type { Env } from "@/lib/env";
 import { createDbClient } from "@/lib/db/client";
 import type { ItemRow } from "@/lib/db/types";
 import { requireAuth } from "@/api/middleware/auth";
+import { isUuid, isValidIdempotencyKey, parseJsonBody } from "@/lib/http";
+import { roundUsd } from "@/lib/economics";
+import { dispatchOutbox, enqueueOutbox } from "@/lib/outbox";
 
 export const ticketsRoute = new Hono<{ Bindings: Env }>();
 
-interface BuyTicketsBody {
-  quantity: number;
-}
+const MAX_QUANTITY_PER_PURCHASE = 1000;
 
-// Buys `quantity` tickets for an item, debiting the wallet ledger and inserting one row per
-// ticket. Uses `select ... for update` to lock the item row for the duration of the
-// transaction (plan.md Concurrency control) so two concurrent buyers can't both read
-// `tickets_sold = ticket_count - 1` and oversell the last ticket — the row lock serializes them.
+/**
+ * POST /api/items/:itemId/tickets { quantity, idempotencyKey }
+ * (Idempotency-Key header also accepted; one of the two is REQUIRED.)
+ *
+ * Concurrency (audit P0-4): locks the USER row first, then the item row — a consistent
+ * lock order everywhere money moves — so concurrent purchases on different items can't
+ * both spend the same balance, and the item lock still prevents overselling.
+ * Replay with the same idempotency key returns the original ticket numbers with
+ * `idempotentReplay: true` instead of buying twice. Sold-out draw jobs go through the
+ * transactional outbox, so a queue-send failure can't strand the draw (audit P1).
+ * KYC status deliberately does NOT block buying (manual KYC is optional).
+ */
 ticketsRoute.post("/:itemId/tickets", requireAuth("write"), async (c) => {
   const telegramUser = c.var.telegramUser;
   const itemId = c.req.param("itemId");
-  const body = await c.req.json<BuyTicketsBody>();
+  if (!isUuid(itemId)) return c.json({ error: "invalid_id" }, 400);
+  const body = await parseJsonBody<{ quantity?: unknown; idempotencyKey?: unknown }>(c.req);
+  if (!body) return c.json({ error: "invalid_json" }, 400);
 
-  if (!Number.isInteger(body.quantity) || body.quantity < 1) {
+  const quantity = Number(body.quantity);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY_PER_PURCHASE) {
     return c.json({ error: "invalid_quantity" }, 400);
+  }
+  const idempotencyKey = body.idempotencyKey ?? c.req.header("Idempotency-Key");
+  if (!isValidIdempotencyKey(idempotencyKey)) {
+    return c.json(
+      { error: "idempotency_key_required", message: "Send a client-generated idempotencyKey (8-128 chars)." },
+      400,
+    );
   }
 
   const sql = createDbClient(c.env);
-
   try {
     const result = await sql.begin(async (tx) => {
-      const [item] = await tx<ItemRow[]>`
-        select * from items where id = ${itemId} for update
+      await tx`select telegram_id from users where telegram_id = ${telegramUser.id} for update`;
+
+      const [prior] = await tx<{ reference_id: string | null; metadata: Record<string, unknown> }[]>`
+        select reference_id, metadata from wallet_transactions
+        where user_id = ${telegramUser.id} and idempotency_key = ${idempotencyKey}
       `;
+      if (prior) {
+        if (prior.reference_id !== itemId || prior.metadata?.quantity !== quantity) {
+          throw new RouteError(409, "idempotency_key_reused_with_different_request");
+        }
+        return {
+          ticketNumbers: (prior.metadata.ticketNumbers as number[]) ?? [],
+          replay: true,
+          soldOut: false,
+        };
+      }
+
+      const [item] = await tx<ItemRow[]>`select * from items where id = ${itemId} for update`;
       if (!item) throw new RouteError(404, "item_not_found");
       if (item.status !== "open") throw new RouteError(409, "item_not_open");
-      // is_paused (migrations/0005_items_is_paused.sql) is a separate admin-override axis from
-      // `status` -- a paused item is still status='open', so it needs its own check here or an
-      // admin pausing a listing wouldn't actually stop purchases.
       if (item.is_paused) throw new RouteError(409, "item_paused");
+      if (new Date(item.ends_at).getTime() <= Date.now()) throw new RouteError(409, "item_ended");
 
       const remaining = item.ticket_count - item.tickets_sold;
-      if (body.quantity > remaining) throw new RouteError(409, "not_enough_tickets_remaining");
+      if (quantity > remaining) throw new RouteError(409, "not_enough_tickets_remaining");
 
-      const ticketPriceUsd = Number(item.ticket_price_usd);
-      const totalCostUsd = ticketPriceUsd * body.quantity;
-
+      const totalCostUsd = roundUsd(Number(item.ticket_price_usd) * quantity);
       const [wallet] = await tx<{ balance: string }[]>`
         select coalesce(sum(amount_usd), 0) as balance
         from wallet_transactions where user_id = ${telegramUser.id}
@@ -52,8 +81,7 @@ ticketsRoute.post("/:itemId/tickets", requireAuth("write"), async (c) => {
       }
 
       const startNumber = item.tickets_sold + 1;
-      const ticketNumbers = Array.from({ length: body.quantity }, (_, i) => startNumber + i);
-
+      const ticketNumbers = Array.from({ length: quantity }, (_, i) => startNumber + i);
       await tx`
         insert into tickets ${tx(
           ticketNumbers.map((ticketNumber) => ({
@@ -63,30 +91,35 @@ ticketsRoute.post("/:itemId/tickets", requireAuth("write"), async (c) => {
           })),
         )}
       `;
-
       const [updatedItem] = await tx<ItemRow[]>`
         update items
-        set tickets_sold = tickets_sold + ${body.quantity},
-            status = case when tickets_sold + ${body.quantity} >= ticket_count then 'sold_out' else status end
+        set tickets_sold = tickets_sold + ${quantity},
+            status = case when tickets_sold + ${quantity} >= ticket_count then 'sold_out' else status end
         where id = ${itemId}
         returning *
       `;
-
       await tx`
-        insert into wallet_transactions (user_id, amount_usd, type, reference_id)
-        values (${telegramUser.id}, ${-totalCostUsd}, 'ticket_purchase', ${itemId})
+        insert into wallet_transactions (user_id, amount_usd, type, reference_id, idempotency_key, metadata)
+        values (${telegramUser.id}, ${-totalCostUsd}, 'ticket_purchase', ${itemId}, ${idempotencyKey},
+                ${tx.json({ quantity, ticketNumbers, totalCostUsd })})
       `;
-
-      return { ticketNumbers, item: updatedItem };
+      const soldOut = updatedItem?.status === "sold_out";
+      if (soldOut) await enqueueOutbox(tx, { type: "execute_draw", itemId });
+      return { ticketNumbers, replay: false, soldOut, totalCostUsd };
     });
 
-    // A newly sold-out item needs its draw executed — enqueued outside the DB transaction so a
-    // slow queue send never holds the row lock open (plan.md: Queues for draw execution).
-    if (result.item?.status === "sold_out") {
-      await c.env.DRAW_QUEUE.send({ type: "execute_draw", itemId });
+    if (result.soldOut) {
+      // Best-effort immediate dispatch; reconciler cron retries if this fails.
+      await dispatchOutbox(sql, c.env).catch((err) => console.error("outbox dispatch", err));
     }
-
-    return c.json({ ticketNumbers: result.ticketNumbers }, 201);
+    return c.json(
+      {
+        ticketNumbers: result.ticketNumbers,
+        totalCostUsd: result.totalCostUsd,
+        idempotentReplay: result.replay,
+      },
+      result.replay ? 200 : 201,
+    );
   } catch (err) {
     if (err instanceof RouteError) return c.json({ error: err.code }, err.status);
     throw err;

@@ -3,7 +3,7 @@
 // by consumer tabs on screens 9/10) — dense admin chrome gets its own, quieter tab treatment.
 import { useAuth } from "@/lib/auth";
 
-export type AdminTab = "overview" | "listings" | "settings";
+export type AdminTab = "overview" | "listings" | "reviews" | "settings";
 
 interface AdminNavProps {
   active: AdminTab;
@@ -13,6 +13,7 @@ interface AdminNavProps {
 const TABS: Array<{ key: AdminTab; label: string }> = [
   { key: "overview", label: "Overview" },
   { key: "listings", label: "Listings" },
+  { key: "reviews", label: "Reviews" },
   { key: "settings", label: "Settings" },
 ];
 

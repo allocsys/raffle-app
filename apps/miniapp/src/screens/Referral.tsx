@@ -17,33 +17,24 @@ import { useEffect, useState } from "react";
 import { IconShare } from "@tabler/icons-react";
 import { useLanguage, Ltr, Num } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
+import { normalizeReferral, type ReferralPayload } from "@/lib/contracts";
 
 interface ReferralProps {
   onBack?: () => void;
 }
 
-interface ReferredUser {
-  id: string;
-  username: string | null;
-  firstName: string | null;
-  hasActivity: boolean;
-}
+type ReferredUser = ReferralPayload["referredUsers"][number];
+type ReferralData = ReferralPayload;
 
-interface ReferralData {
-  referralLink: string;
-  referredCount: number;
-  earnedUsd: number;
-  referredUsers: ReferredUser[];
-}
-
-function displayLabel(u: ReferredUser): string {
+function displayLabel(u: ReferredUser, anonymous: string): string {
   if (u.username) return `@${u.username}`;
   if (u.firstName) return u.firstName;
-  return `#${u.id}`;
+  // Never expose a raw Telegram id (audit).
+  return anonymous;
 }
 
 function initialFor(u: ReferredUser): string {
-  const source = u.username ?? u.firstName ?? u.id;
+  const source = u.username ?? u.firstName ?? "?";
   return source.charAt(0).toUpperCase();
 }
 
@@ -61,7 +52,7 @@ export function Referral({ onBack }: ReferralProps) {
     apiFetch("/api/referral")
       .then((res) => {
         if (!res.ok) throw new Error(`referral fetch failed: ${res.status}`);
-        return res.json() as Promise<ReferralData>;
+        return res.json().then(normalizeReferral);
       })
       .then((json) => {
         if (!cancelled) setData(json);
@@ -80,13 +71,17 @@ export function Referral({ onBack }: ReferralProps) {
   async function handleCopy() {
     if (!data) return;
     try {
+      if (navigator.share) {
+        await navigator.share({ url: data.referralLink });
+        return;
+      }
       await navigator.clipboard.writeText(data.referralLink);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
     } catch {
-      // Clipboard API can be unavailable/blocked (e.g. no secure context) — the visible link
-      // text itself is still selectable/copyable by hand, so this failure is silent by design.
+      // Share sheet dismissed or clipboard blocked: do not claim "Copied".
+      // The visible link text is still selectable/copyable by hand.
     }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
   }
 
   return (
@@ -120,7 +115,7 @@ export function Referral({ onBack }: ReferralProps) {
               textAlign: "center",
             }}
           >
-            <span style={{ fontSize: 12, color: "var(--text-2)" }}>{strings.referral.linkCaption}</span>
+            <span style={{ fontSize: 12, color: "var(--text-2)" }}>{strings.referral.linkCaption}{data.referralCode ? <> · <Ltr>{data.referralCode}</Ltr></> : null}</span>
             <span style={{ fontFamily: "var(--font-mono, monospace)", fontSize: 14, color: "var(--gold)" }}>
               <Ltr>{data.referralLink}</Ltr>
             </span>
@@ -208,7 +203,7 @@ export function Referral({ onBack }: ReferralProps) {
                     >
                       {initialFor(u)}
                     </div>
-                    <span style={{ fontSize: 14, color: "var(--text-1)" }}><Ltr>{displayLabel(u)}</Ltr></span>
+                    <span style={{ fontSize: 14, color: "var(--text-1)" }}><Ltr>{displayLabel(u, strings.referral.anonymous)}</Ltr></span>
                     <span style={{ fontSize: 12, color: "var(--text-2)", marginInlineStart: "auto" }}>
                       {u.hasActivity ? strings.referral.toppedUpWord : strings.referral.joinedWord}
                     </span>
