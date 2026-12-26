@@ -7,7 +7,7 @@
   --coral: #FF6B4A;
   --text-1: #F4F2FA;
   --text-2: #9490AE;
-  --text-3: #6A6684;
+  --text-3: #8a86a3;
   --hairline: #332F49;
 
   --surface-1: #161327;
@@ -16,7 +16,7 @@
 
   --text-primary: #F4F2FA;
   --text-secondary: #9490AE;
-  --text-muted: #6A6684;
+  --text-muted: #8a86a3;
 
   --accent: #F5B935;
   --text-accent: #F5B935;
@@ -55,9 +55,22 @@ body {
 }
 
 button,
-input {
+input,
+select,
+textarea {
   font-family: inherit;
+  color: inherit;
 }
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+select option {
+  background: var(--card);
+  color: var(--text-1);
+}
+a { color: var(--gold); }
 
 .app-shell {
   display: flex;

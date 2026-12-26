@@ -243,7 +243,7 @@ export function ConfirmDialog({
             disabled={busy}
             style={{
               background: request.danger ? "var(--danger)" : "var(--accent)",
-              color: "#fff",
+              color: "var(--on-accent)",
               border: "none",
               borderRadius: "var(--radius-sm)",
               padding: "10px 18px",

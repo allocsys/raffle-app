@@ -268,7 +268,7 @@ const inputStyle: CSSProperties = {
 const buttonStyle: CSSProperties = {
   marginTop: 4,
   background: "var(--text-primary)",
-  color: "#fff",
+  color: "var(--surface-1)",
   border: "none",
   borderRadius: "var(--radius-sm)",
   padding: "12px 0",

@@ -462,7 +462,7 @@ const inputStyle: React.CSSProperties = {
 
 const primaryButtonStyle: React.CSSProperties = {
   background: "var(--accent)",
-  color: "#fff",
+  color: "var(--on-accent)",
   border: "none",
   borderRadius: "var(--radius-sm)",
   padding: "12px 20px",

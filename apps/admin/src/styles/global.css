@@ -48,9 +48,22 @@ body {
 }
 
 button,
-input {
+input,
+select,
+textarea {
   font-family: inherit;
+  color: inherit;
 }
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+select option {
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+:root { --on-accent: #ffffff; }
 
 button {
   cursor: pointer;
@@ -76,7 +89,7 @@ button {
   :root {
     --surface-1: #12101c; --surface-2: #1e1b2e; --border: #332f49;
     --text-primary: #f4f2fa; --text-secondary: #b8b3d9; --text-muted: #8a86a3;
-    --accent: #f5b935; --text-accent: #f5b935;
+    --accent: #f5b935; --text-accent: #f5b935; --on-accent: #3d2c05;
   }
 }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }

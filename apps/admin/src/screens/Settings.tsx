@@ -260,7 +260,7 @@ export function Settings() {
         disabled={isSaving}
         style={{
           background: "var(--text-primary)",
-          color: "#fff",
+          color: "var(--surface-1)",
           border: "none",
           borderRadius: "var(--radius-sm)",
           padding: "12px 0",
