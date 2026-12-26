@@ -1,7 +1,7 @@
 // Shared presentational building blocks (27 Dec 2026 upgrades):
 // skeletons, empty/error states with retry, progress ring/bar, section heads.
-import type { ReactNode } from "react";
-import { IconAlertTriangle, IconRefresh } from "@tabler/icons-react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { IconAlertTriangle, IconRefresh, IconX } from "@tabler/icons-react";
 import { useLanguage } from "@/lib/i18n";
 import { haptic } from "@/lib/telegram";
 
@@ -193,6 +193,89 @@ export function SectionHeader({ children, action }: { children: ReactNode; actio
         {children}
       </h2>
       {action}
+    </div>
+  );
+}
+
+/** Focused bottom sheet for money flows (Wallet redesign): backdrop/Esc
+ *  dismiss, focus moves in on open and is restored on close. */
+export function BottomSheet({
+  title,
+  closeLabel,
+  onClose,
+  children,
+}: {
+  title: string;
+  closeLabel: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeRef.current?.focus();
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener("keydown", onKey);
+      previouslyFocused?.focus?.();
+    };
+  }, [onClose]);
+
+  return (
+    <div
+      className="sheet-overlay"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div ref={sheetRef} className="sheet" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="sheet-handle" aria-hidden="true" />
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+          <h2
+            style={{
+              fontFamily: "var(--font-heading)",
+              fontSize: 18,
+              fontWeight: 700,
+              color: "var(--text-1)",
+              margin: 0,
+            }}
+          >
+            {title}
+          </h2>
+          <button
+            ref={closeRef}
+            onClick={() => {
+              haptic("tap");
+              onClose();
+            }}
+            aria-label={closeLabel}
+            style={{
+              width: 44,
+              height: 44,
+              flexShrink: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: "var(--surface-1)",
+              border: "1px solid var(--hairline)",
+              borderRadius: "50%",
+              color: "var(--text-1)",
+              cursor: "pointer",
+            }}
+          >
+            <IconX size={20} />
+          </button>
+        </div>
+        {children}
+      </div>
     </div>
   );
 }

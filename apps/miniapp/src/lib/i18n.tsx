@@ -178,6 +178,29 @@ export interface Strings {
     activityTitle: string;
     unreadWord: string;
     markRead: string;
+    pendingTitle: string;
+    requestsTitle: string;
+    chooseTopUpMethod: string;
+    continueWord: string;
+    backWord: string;
+    doneWord: string;
+    closeWord: string;
+    confirmWord: string;
+    editWord: string;
+    maxWord: string;
+    availableWord: string;
+    refreshWord: string;
+    withdrawZeroReason: string;
+    starsPay: string;
+    starsAmountHint: string;
+    invalidStars: string;
+    withdrawConfirmTitle: string;
+    withdrawReviewNote: string;
+    amountExceedsBalance: string;
+    destinationRequired: string;
+    amountRequired: string;
+    activityEmptyBody: string;
+    topUpRequestLabel: string;
   };
   settings: {
     verification: string;
@@ -490,6 +513,29 @@ const en: Strings = {
     activityTitle: "Activity",
     unreadWord: "new",
     markRead: "Mark read",
+    pendingTitle: "Pending",
+    requestsTitle: "Requests",
+    chooseTopUpMethod: "How do you want to top up?",
+    continueWord: "Continue",
+    backWord: "Back",
+    doneWord: "Done",
+    closeWord: "Close",
+    confirmWord: "Confirm withdrawal",
+    editWord: "Edit",
+    maxWord: "Max",
+    availableWord: "Available",
+    refreshWord: "Refresh",
+    withdrawZeroReason: "Your balance is $0 — top up first to withdraw.",
+    starsPay: "Pay with Stars",
+    starsAmountHint: "Between 1 and 100,000 Stars",
+    invalidStars: "Enter between 1 and 100,000 Stars.",
+    withdrawConfirmTitle: "Confirm withdrawal",
+    withdrawReviewNote: "Withdrawals are reviewed manually before payout.",
+    amountExceedsBalance: "That amount is more than your balance.",
+    destinationRequired: "Enter where to send the payout.",
+    amountRequired: "Enter an amount greater than 0.",
+    activityEmptyBody: "Top-ups, ticket purchases and payouts will show up here.",
+    topUpRequestLabel: "Top-up",
     starsQuote: "Quoted",
   },
   settings: {
@@ -808,6 +854,29 @@ const fa: Strings = {
     activityTitle: "فعالیت‌ها",
     unreadWord: "جدید",
     markRead: "خوانده شد",
+    pendingTitle: "در انتظار",
+    requestsTitle: "درخواست‌ها",
+    chooseTopUpMethod: "چطور می‌خواهید حساب را شارژ کنید؟",
+    continueWord: "ادامه",
+    backWord: "بازگشت",
+    doneWord: "تمام",
+    closeWord: "بستن",
+    confirmWord: "تأیید برداشت",
+    editWord: "ویرایش",
+    maxWord: "حداکثر",
+    availableWord: "موجودی قابل برداشت",
+    refreshWord: "به‌روزرسانی",
+    withdrawZeroReason: "موجودی شما صفر است — برای برداشت ابتدا حساب را شارژ کنید.",
+    starsPay: "پرداخت با استارز",
+    starsAmountHint: "بین ۱ تا ۱۰۰٬۰۰۰ استارز",
+    invalidStars: "مقداری بین ۱ تا ۱۰۰٬۰۰۰ استارز وارد کنید.",
+    withdrawConfirmTitle: "تأیید برداشت",
+    withdrawReviewNote: "درخواست‌های برداشت پیش از پرداخت به‌صورت دستی بررسی می‌شوند.",
+    amountExceedsBalance: "این مبلغ بیشتر از موجودی شماست.",
+    destinationRequired: "مقصد پرداخت را وارد کنید.",
+    amountRequired: "مبلغی بیشتر از صفر وارد کنید.",
+    activityEmptyBody: "شارژها، خرید بلیت‌ها و پرداخت‌ها اینجا نمایش داده می‌شوند.",
+    topUpRequestLabel: "شارژ",
     starsQuote: "نرخ اعلام‌شده",
   },
   settings: {
