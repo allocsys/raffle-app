@@ -16,8 +16,8 @@ services:
     plan: free
     rootDir: apps/backend
     buildCommand: npm ci
-    preDeployCommand: npm run migrate
-    startCommand: npm start
+    # Free plan has no pre-deploy command, so migrations run at boot (idempotent).
+    startCommand: npm run migrate && npm start
     healthCheckPath: /healthz
     envVars:
       - key: DATABASE_URL
