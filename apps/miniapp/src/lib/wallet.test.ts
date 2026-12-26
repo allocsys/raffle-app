@@ -70,13 +70,13 @@ describe("validateWithdrawal", () => {
       ok: false,
       error: "balance",
     });
-    expect(validateWithdrawal({ amountRaw: "1", balanceUsd: 0, destination: "x" })).toEqual({
+    expect(validateWithdrawal({ amountRaw: "10", balanceUsd: 0, destination: "x" })).toEqual({
       ok: false,
       error: "balance",
     });
   });
   it("requires a destination", () => {
-    expect(validateWithdrawal({ amountRaw: "5", balanceUsd: 20, destination: "  " })).toEqual({
+    expect(validateWithdrawal({ amountRaw: "15", balanceUsd: 20, destination: "  " })).toEqual({
       ok: false,
       error: "destination",
     });
@@ -150,12 +150,12 @@ describe("validateRialWithdrawal", () => {
       error: "balance",
     });
     expect(
-      validateRialWithdrawal({ ...base, balanceUsd: 0, amountTomanRaw: "580000" }),
+      validateRialWithdrawal({ ...base, balanceUsd: 0, amountTomanRaw: "1000000" }),
     ).toEqual({ ok: false, error: "balance" });
   });
   it("rejects zero/empty amount and missing destination", () => {
     expect(validateRialWithdrawal({ ...base, amountTomanRaw: "0" }).ok).toBe(false);
-    expect(validateRialWithdrawal({ ...base, amountTomanRaw: "580000", destination: " " })).toEqual({
+    expect(validateRialWithdrawal({ ...base, amountTomanRaw: "1000000", destination: " " })).toEqual({
       ok: false,
       error: "destination",
     });

@@ -136,7 +136,7 @@ export function validateWithdrawal(input: {
   destination: string;
 }): { ok: true; amountUsd: number } | { ok: false; error: WithdrawalValidationError } {
   const amountUsd = parseAmountInput(input.amountRaw);
-  if (!Number.isFinite(amountUsd) || amountUsd < 1) return { ok: false, error: "amount" }; // min $1
+  if (!Number.isFinite(amountUsd) || amountUsd < 10) return { ok: false, error: "amount" }; // min $10 withdrawal
   if (amountUsd > input.balanceUsd) return { ok: false, error: "balance" };
   if (!input.destination.trim()) return { ok: false, error: "destination" };
   return { ok: true, amountUsd };
@@ -220,7 +220,7 @@ export function validateRialWithdrawal(input: {
   | { ok: true; amountToman: number; amountRial: number; usdHeld: number }
   | { ok: false; error: WithdrawalValidationError } {
   const amountToman = Math.floor(parseAmountInput(input.amountTomanRaw));
-  if (!Number.isFinite(amountToman) || amountToman < 10_000) return { ok: false, error: "amount" }; // min 100,000 rials
+  if (!Number.isFinite(amountToman) || amountToman < 1_000_000) return { ok: false, error: "amount" }; // min 1,000,000 toman withdrawal
   const usdHeld = quoteUsdForToman(amountToman, input.usdToTomanRate);
   if (!Number.isFinite(usdHeld) || usdHeld <= 0) return { ok: false, error: "amount" };
   // Compare unrounded: cent-rounding must not let an over-balance toman
