@@ -2,8 +2,11 @@
 // (mounted separately from the Mini App's /api/* routes, each with its own CORS origin — see
 // apps/backend/src/index.ts and src/api/middleware/cors.ts for why they're split).
 import { KeyedCache, fetchWithTimeout } from "@/lib/queryCache";
+import { resolveApiBaseUrl } from "@/lib/apiBase";
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ""; // same-origin: one service serves API + app + /admin
+const API_BASE_URL = resolveApiBaseUrl(
+  import.meta.env.VITE_API_BASE_URL as string | undefined,
+); // validated at build time in vite.config.ts (item 21); "same-origin" -> ""
 
 interface ApiFetchOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
