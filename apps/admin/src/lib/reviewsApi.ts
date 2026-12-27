@@ -17,7 +17,7 @@
 // or snake_case fields) so minor backend naming differences do not break the
 // queues; the canonical shapes above are what the backend should implement.
 
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiErrorMessage } from "@/lib/api";
 import { normalizeTimeseries, type TimeseriesDay } from "@/lib/charts";
 
 export interface PlatformStats {
@@ -159,12 +159,7 @@ export function normalizeReviewItems(data: unknown, kind: ReviewKind): ReviewIte
 }
 
 function extractMessage(body: unknown, fallback: string): string {
-  if (body && typeof body === "object") {
-    const obj = body as Record<string, unknown>;
-    if (typeof obj.message === "string") return obj.message;
-    if (typeof obj.error === "string") return obj.error;
-  }
-  return fallback;
+  return apiErrorMessage(body, fallback);
 }
 
 export async function fetchStats(token: string): Promise<PlatformStats> {

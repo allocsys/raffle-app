@@ -6,7 +6,7 @@
 // against GET /admin/auth/me on mount, and an expired `exp` claim is dropped without a request.
 // The backend should still shorten TTL / add revocation + MFA.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { apiFetch } from "@/lib/api";
+import { apiErrorMessage, apiFetch } from "@/lib/api";
 
 const TOKEN_STORAGE_KEY = "admin_session_token";
 
@@ -47,10 +47,7 @@ export function isTokenExpired(token: string, nowMs: number = Date.now()): boole
 }
 
 function extractErrorMessage(body: unknown, fallback: string): string {
-  if (body && typeof body === "object" && typeof (body as Record<string, unknown>).message === "string") {
-    return (body as { message: string }).message;
-  }
-  return fallback;
+  return apiErrorMessage(body, fallback);
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {

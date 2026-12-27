@@ -13,7 +13,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode, type CSSProperties } from "react";
 import { IconEye, IconEyeOff, IconRefresh, IconTicket } from "@tabler/icons-react";
 import { useAuth } from "@/lib/auth";
-import { apiFetch } from "@/lib/api";
+import { apiErrorMessage, apiFetch } from "@/lib/api";
 
 type StatusCheck = { state: "checking" } | { state: "ready"; hasAdmin: boolean } | { state: "error" };
 
@@ -171,7 +171,7 @@ function SetupForm() {
       const res = await apiFetch("/api/admin/auth/setup", { method: "POST", body: { username: username.trim(), email: email.trim(), password } });
       const data = await res.json();
       if (!res.ok) {
-        setError(typeof data?.message === "string" ? data.message : "Couldn't create the account.");
+        setError(apiErrorMessage(data, "Couldn't create the account.", res.status, res.headers));
         setSubmitting(false);
         return;
       }

@@ -1,5 +1,5 @@
 // Real backend client for /admin/items, the Listings/Overview/ListingForm screens' data source.
-import { apiFetch } from "@/lib/api";
+import { apiErrorMessage, apiFetch } from "@/lib/api";
 import { rerollThresholdPct, type Listing, type ListingStatus } from "@/lib/listings";
 
 // Raw shape returned by adminItems.ts's toItemResponse -- already camelCase, but `status` is the
@@ -43,10 +43,7 @@ export interface ListingInput {
 }
 
 function extractMessage(body: unknown, fallback: string): string {
-  if (body && typeof body === "object" && typeof (body as Record<string, unknown>).message === "string") {
-    return (body as { message: string }).message;
-  }
-  return fallback;
+  return apiErrorMessage(body, fallback);
 }
 
 // Collapses the DB's 5 non-"active" lifecycle states into the admin UI's single "ended" bucket
