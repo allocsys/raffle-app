@@ -46,6 +46,11 @@ services:
       # Needed once, to create the first admin. Copy it from the Render dashboard.
       - key: ADMIN_SETUP_SECRET
         generateValue: true
+      # TON top-ups stay off until the receiving wallet address is set.
+      - key: TON_DEPOSIT_ADDRESS
+        sync: false
+      - key: TONCENTER_API_KEY
+        sync: false
 
   - type: web
     name: raffle-app

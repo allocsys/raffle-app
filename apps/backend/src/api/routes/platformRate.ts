@@ -44,5 +44,5 @@ platformRateRoute.get("/", requireAuth("read"), async (c) => {
     throw err;
   }
   c.header("Cache-Control", PRIVATE_SHORT_CACHE_CONTROL);
-  return c.json(body);
+  return c.json({ ...body, tonEnabled: Boolean(c.env.TON_DEPOSIT_ADDRESS) });
 });

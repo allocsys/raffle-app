@@ -21,6 +21,7 @@ import { enqueueNotification } from "@/lib/outbox";
 export function topupTxType(method: WalletTopupRequestRow["method"]): WalletTransactionType {
   // Non-Stars methods are all manual, admin-reviewed credits now; historical
   // topup_crypto/topup_irr rows keep their old type, new credits are honest.
+  if (method === "ton") return "topup_crypto"; // verified on-chain
   return method === "stars" ? "topup_stars" : "topup_manual";
 }
 
@@ -47,9 +48,11 @@ export async function applyTopupConfirmation(
       select ${topupColumns(tx)} from wallet_topup_requests where id = ${input.requestId} for update
     `;
     if (!req) return false;
-    // A Stars charge that lands after expiry has still been paid: credit it.
+    // A Stars or TON payment that lands after expiry has still been paid: credit it.
     const paidLate =
-      req.method === "stars" && req.status === "expired" && Boolean(input.providerChargeId);
+      (req.method === "stars" || req.method === "ton") &&
+      req.status === "expired" &&
+      Boolean(input.providerChargeId);
     if (req.status !== "pending" && !paidLate) return false;
 
     // Rial: the credited USD is derived here from amount_rial (or the admin

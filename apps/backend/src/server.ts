@@ -5,6 +5,7 @@ import { logger, reportError } from "@/lib/logger";
 import { awaitInflightDispatches, setOutboxProcessor } from "@/lib/outbox";
 import { closeDbClient, createDbClient } from "@/lib/db/client";
 import { syncUsdRate } from "@/lib/usdRate";
+import { syncTonDeposits } from "@/lib/payments/ton";
 import { checkDeadlines, processMessage } from "@/queues/consumer";
 import { Bot } from "grammy";
 import { telegramFetch } from "@/lib/telegramDelivery";
@@ -44,6 +45,19 @@ function syncRate(): void {
 syncRate();
 const rateTimer = setInterval(syncRate, 5 * 60_000);
 
+// No-op unless TON_DEPOSIT_ADDRESS is set and a TON top-up is open.
+let tonSyncing = false;
+function syncTon(): void {
+  if (tonSyncing) return;
+  tonSyncing = true;
+  void syncTonDeposits(createDbClient(env), env)
+    .catch((err) => reportError(err, { msg: "ton_sync_failed" }, env))
+    .finally(() => {
+      tonSyncing = false;
+    });
+}
+const tonTimer = setInterval(syncTon, 30_000);
+
 // Point the bot menu button at the Mini App static service (MINIAPP_ORIGIN).
 // Best effort: a placeholder/invalid token must not block boot.
 if (env.BOT_TOKEN && env.MINIAPP_ORIGIN.startsWith("https://")) {
@@ -77,6 +91,7 @@ async function shutdown(signal: string): Promise<void> {
   logger.info("shutdown_draining", { signal, budgetMs: SHUTDOWN_DRAIN_BUDGET_MS });
   clearInterval(reconcileTimer);
   clearInterval(rateTimer);
+  clearInterval(tonTimer);
   const deadline = Date.now() + SHUTDOWN_DRAIN_BUDGET_MS;
   const remaining = () => Math.max(0, deadline - Date.now());
 

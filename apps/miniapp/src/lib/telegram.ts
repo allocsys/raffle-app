@@ -134,3 +134,10 @@ export function initTelegramWebApp(): void {
   applyAll();
   webApp.onEvent("themeChanged", applyAll);
 }
+
+/** Opens an external link outside the Telegram WebView. */
+export function openExternalLink(url: string): void {
+  const webApp = window.Telegram?.WebApp as { openLink?: (url: string) => void } | undefined;
+  if (webApp?.openLink) webApp.openLink(url);
+  else window.open(url, "_blank", "noopener");
+}

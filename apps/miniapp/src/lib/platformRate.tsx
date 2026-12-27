@@ -14,22 +14,27 @@ const FALLBACK_USD_TO_TOMAN_RATE = 580_000;
 
 interface PlatformRateContextValue {
   usdToTomanRate: number;
+  tonEnabled: boolean;
 }
 
 const PlatformRateContext = createContext<PlatformRateContextValue>({
   usdToTomanRate: FALLBACK_USD_TO_TOMAN_RATE,
+  tonEnabled: false,
 });
 
 export function PlatformRateProvider({ children }: { children: ReactNode }) {
   const [usdToTomanRate, setUsdToTomanRate] = useState(FALLBACK_USD_TO_TOMAN_RATE);
+
+  const [tonEnabled, setTonEnabled] = useState(false);
 
   useEffect(() => {
     let mounted = true;
     apiFetch("/api/settings/rate", { cacheTtlMs: 60_000 })
       .then(async (res) => {
         if (!res.ok) throw new Error(`Failed to load platform rate (${res.status})`);
-        const data = (await res.json()) as { usdToTomanRate?: number };
+        const data = (await res.json()) as { usdToTomanRate?: number; tonEnabled?: boolean };
         if (!mounted) return;
+        setTonEnabled(data.tonEnabled === true);
         if (typeof data.usdToTomanRate === "number" && data.usdToTomanRate > 0) {
           setUsdToTomanRate(data.usdToTomanRate);
         }
@@ -45,10 +50,17 @@ export function PlatformRateProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const value = useMemo(() => ({ usdToTomanRate }), [usdToTomanRate]);
+  const value = useMemo(
+    () => ({ usdToTomanRate, tonEnabled }),
+    [usdToTomanRate, tonEnabled],
+  );
   return <PlatformRateContext.Provider value={value}>{children}</PlatformRateContext.Provider>;
 }
 
 export function usePlatformRate(): number {
   return useContext(PlatformRateContext).usdToTomanRate;
+}
+
+export function useTonEnabled(): boolean {
+  return useContext(PlatformRateContext).tonEnabled;
 }
