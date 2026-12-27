@@ -378,6 +378,35 @@ export async function downloadExport(token: string, kind: ExportKind): Promise<v
   }
 }
 
+// --- Full database backup ------------------------------------------------------
+
+export async function downloadBackup(
+  token: string,
+  password: string,
+): Promise<void> {
+  const res = await apiFetch("/api/admin/backup", {
+    method: "POST",
+    token,
+    body: { password },
+    timeoutMs: 120_000,
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new Error(extractMessage(data, "Couldn't create the backup.", res));
+  }
+  const url = URL.createObjectURL(await res.blob());
+  try {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `raffle-backup-${new Date().toISOString().slice(0, 10)}.json.gz`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 // --- Failed jobs (outbox DLQ) --------------------------------------------------
 // GET /api/admin/outbox?status=failed&limit=&cursor= ; POST /:id/requeue
 // (audit-logged server-side). Shapes normalized defensively like the rest.

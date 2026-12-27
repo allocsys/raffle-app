@@ -18,6 +18,7 @@ import {
 } from "@tabler/icons-react";
 import { useAuth } from "@/lib/auth";
 import {
+  downloadBackup,
   downloadExport,
   EXPORT_KINDS,
   fetchAuditPage,
@@ -132,7 +133,12 @@ export function More({
       {section === "activity" && <Activity />}
       {section === "broadcast" && <Broadcast />}
       {section === "failed" && <FailedJobs />}
-      {section === "export" && <ExportData />}
+      {section === "export" && (
+        <>
+          <ExportData />
+          <Backup />
+        </>
+      )}
       {section === "agent-tokens" && (
         <Suspense fallback={<div className="skeleton" style={{ height: 320 }} role="status" aria-label="Loading agent tokens" />}>
           <AgentTokens />
@@ -541,6 +547,48 @@ function ExportData() {
           </button>
         ))}
       </div>
+    </section>
+  );
+}
+
+function Backup() {
+  const { token } = useAuth();
+  const toast = useToast();
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function doBackup() {
+    if (!token || !password) return;
+    setBusy(true);
+    try {
+      await downloadBackup(token, password);
+      setPassword("");
+      toast("success", "Backup downloaded.");
+    } catch (err) {
+      toast("error", err instanceof Error ? err.message : "Couldn't create the backup.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card" style={{ padding: 18, marginTop: 14 }} aria-label="Database backup">
+      <h2 className="section-title" style={{ marginBottom: 6 }}>Database backup</h2>
+      <p style={{ marginTop: 0 }}>
+        Downloads all data, including personal details and password hashes. Keep the file private.
+      </p>
+      <input
+        type="password"
+        aria-label="Your password"
+        placeholder="Your password"
+        autoComplete="current-password"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        style={{ width: "100%", marginBottom: 10, padding: "10px 12px" }}
+      />
+      <button type="button" className="btn btn-gold" disabled={busy || !password} onClick={() => void doBackup()}>
+        {busy ? "Preparing…" : "Download backup"}
+      </button>
     </section>
   );
 }
