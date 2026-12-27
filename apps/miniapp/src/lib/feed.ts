@@ -4,6 +4,13 @@ import type { Item } from "@/components/ItemCard";
 
 export type FeedSort = "ending" | "priceAsc" | "priceDesc" | "popular" | "odds";
 
+/** Source filter chip: every raffle, or sponsored (channel) raffles only. */
+export type FeedSourceFilter = "all" | "sponsored";
+
+export function isSponsoredItem(item: Pick<Item, "sponsor">): boolean {
+  return item.sponsor != null;
+}
+
 export function ticketsLeft(item: Pick<Item, "ticketsSold" | "ticketsTotal">): number {
   return Math.max(0, item.ticketsTotal - item.ticketsSold);
 }
@@ -66,19 +73,27 @@ export function feedCategories(items: Item[]): string[] {
   return [...seen].sort((a, b) => a.localeCompare(b));
 }
 
+/**
+ * Search + category + source compose (all must match). `source` defaults to
+ * "all" so existing callers keep their behaviour.
+ */
 export function filterFeedItems(
   items: Item[],
   query: string,
   category: string | null,
+  source: FeedSourceFilter = "all",
 ): Item[] {
   const q = query.trim().toLowerCase();
   return items.filter((item) => {
+    if (source === "sponsored" && !isSponsoredItem(item)) return false;
     if (category && item.category !== category) return false;
     if (!q) return true;
     return (
       item.title.toLowerCase().includes(q) ||
       (item.description ?? "").toLowerCase().includes(q) ||
-      (item.category ?? "").toLowerCase().includes(q)
+      (item.category ?? "").toLowerCase().includes(q) ||
+      (item.sponsor?.channelTitle ?? "").toLowerCase().includes(q) ||
+      (item.sponsor?.username ?? "").toLowerCase().includes(q.replace(/^@/, ""))
     );
   });
 }

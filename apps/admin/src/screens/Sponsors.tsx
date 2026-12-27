@@ -4,9 +4,9 @@
 // (lib/sponsorAdmin.ts). Graceful empty state while the backend route
 // does not exist yet (404 -> unavailable).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { IconBan, IconCheck, IconRefresh, IconSearch, IconSpeakerphone, IconUserCheck, IconX } from "@tabler/icons-react";
+import { IconAlertTriangle, IconBan, IconCheck, IconRefresh, IconSearch, IconSpeakerphone, IconUserCheck, IconX } from "@tabler/icons-react";
 import { useAuth } from "@/lib/auth";
-import { formatCount, formatUsd } from "@/lib/charts";
+import { badgeText, formatCount, formatUsd } from "@/lib/charts";
 import {
   fetchSponsors,
   filterSponsors,
@@ -42,17 +42,26 @@ export function Sponsors() {
   const [search, setSearch] = useState("");
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  // True once a fetch has succeeded: a later refresh failure keeps the list
+  // (banner only), while a first-load failure gets a full error state —
+  // never the misleading "no applications yet" empty state.
+  const [hasLoaded, setHasLoaded] = useState(false);
 
   const load = useCallback(async () => {
     if (!token) return;
+    setRefreshing(true);
     try {
       const result = await fetchSponsors(token);
       setSponsors(result.items);
       setUnavailable(result.unavailable);
       setError(null);
+      setHasLoaded(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't load sponsors.");
       setSponsors((prev) => prev ?? []);
+    } finally {
+      setRefreshing(false);
     }
   }, [token]);
 
@@ -143,7 +152,17 @@ export function Sponsors() {
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div className="page-head">
         <div>
-          <h2 className="page-title" style={{ fontSize: 22 }}>Sponsors</h2>
+          <div className="queue-title-row">
+            <h2 className="page-title" style={{ fontSize: 22 }}>Sponsors</h2>
+            {/* Reserved slot: the pending badge loading in/out never shifts the header. */}
+            <span className="queue-pending-slot">
+              {badgeText(pendingCount) && (
+                <span className="pill pill-gold" aria-label={`${pendingCount} pending`}>
+                  {badgeText(pendingCount)} pending
+                </span>
+              )}
+            </span>
+          </div>
           <p className="page-sub">
             {unavailable
               ? "Channel sponsors who applied to run sponsored raffles."
@@ -152,23 +171,37 @@ export function Sponsors() {
                 : "Channel sponsors who applied to run sponsored raffles."}
           </p>
         </div>
-        <button onClick={() => void load()} className="btn">
-          <IconRefresh size={16} aria-hidden="true" /> Refresh
+        <button
+          onClick={() => void load()}
+          className="btn"
+          aria-label="Refresh sponsors"
+          aria-busy={refreshing}
+          disabled={refreshing}
+        >
+          <IconRefresh size={16} aria-hidden="true" className={refreshing ? "icon-spin" : undefined} /> Refresh
         </button>
       </div>
 
       {sponsors === null ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }} role="status" aria-label="Loading sponsors">
-          {[0, 1, 2].map((i) => <div key={i} className="skeleton" style={{ height: 84 }} />)}
+          <div className="skeleton queue-filter-skeleton" />
+          {[0, 1, 2].map((i) => <div key={i} className="skeleton" style={{ height: 128 }} />)}
         </div>
       ) : unavailable ? (
-        <div className="empty-state">
+        <div className="empty-state queue-empty" role="status">
           <IconSpeakerphone size={30} stroke={1.5} style={{ marginBottom: 8 }} aria-hidden="true" />
           <p style={{ margin: "0 0 6px", fontSize: 14, fontWeight: 700 }}>Sponsor queue isn't available yet</p>
           <p style={{ margin: "0 0 14px", fontSize: 13 }}>
             The backend endpoint (GET /api/admin/sponsors) hasn't landed. Applications will appear here once it does.
           </p>
-          <button className="btn" onClick={() => void load()}>Retry</button>
+          <button className="btn" onClick={() => void load()} disabled={refreshing} aria-busy={refreshing}>Retry</button>
+        </div>
+      ) : !hasLoaded && error ? (
+        <div className="empty-state queue-empty" role="alert">
+          <IconAlertTriangle size={30} stroke={1.5} style={{ marginBottom: 8, color: "var(--danger-text)" }} aria-hidden="true" />
+          <p style={{ margin: "0 0 6px", fontSize: 14, fontWeight: 700 }}>Couldn't load sponsors</p>
+          <p style={{ margin: "0 0 14px", fontSize: 13 }}>{error}</p>
+          <button className="btn" onClick={() => void load()} disabled={refreshing} aria-busy={refreshing}>Retry</button>
         </div>
       ) : (
         <>
@@ -181,6 +214,7 @@ export function Sponsors() {
                     key={key}
                     className="chip"
                     aria-pressed={filter === key}
+                    aria-label={`${label}, ${count} sponsor${count === 1 ? "" : "s"}`}
                     onClick={() => setFilter(key)}
                   >
                     {label} ({count})
@@ -198,6 +232,8 @@ export function Sponsors() {
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
+                type="search"
+                autoComplete="off"
                 placeholder="Search channel, username, owner…"
                 aria-label="Search sponsors"
                 className="input"
@@ -209,18 +245,30 @@ export function Sponsors() {
           {error && (
             <div className="alert-error" role="alert" style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
               <span>{error}</span>
-              <button onClick={() => void load()} className="btn">Retry</button>
+              <button onClick={() => void load()} className="btn" disabled={refreshing} aria-busy={refreshing}>Retry</button>
             </div>
           )}
+          <p className="visually-hidden" role="status">
+            {visible.length} sponsor{visible.length === 1 ? "" : "s"} shown
+          </p>
 
           {visible.length === 0 ? (
-            <div className="empty-state">
+            <div className="empty-state queue-empty" role="status">
               <IconSpeakerphone size={30} stroke={1.5} style={{ marginBottom: 8 }} aria-hidden="true" />
               <p style={{ margin: 0, fontSize: 14 }}>
                 {search || filter !== "all"
                   ? "No sponsors match this filter."
                   : "No sponsor applications yet. Channel admins apply from the Mini App's sponsor hub."}
               </p>
+              {(search || filter !== "all") && (
+                <button
+                  className="btn"
+                  style={{ marginTop: 14 }}
+                  onClick={() => { setSearch(""); setFilter("all"); }}
+                >
+                  Clear search &amp; filters
+                </button>
+              )}
             </div>
           ) : (
             <div className="row-list">
@@ -236,7 +284,11 @@ export function Sponsors() {
                       loading="lazy"
                     />
                   ) : (
-                    <span className="user-avatar" style={{ width: 44, height: 44, fontSize: 17 }} aria-hidden="true">
+                    <span
+                      className="user-avatar"
+                      style={{ width: 44, height: 44, fontSize: 17, background: "var(--bg-accent)", color: "var(--gold-text)" }}
+                      aria-hidden="true"
+                    >
                       {sponsor.channelTitle.replace(/^@/, "").slice(0, 1).toUpperCase()}
                     </span>
                   )}
@@ -275,6 +327,7 @@ export function Sponsors() {
                         <button
                           className="btn btn-teal"
                           disabled={busy}
+                          aria-label={`Approve ${sponsor.channelTitle}`}
                           onClick={() => setPending({ sponsor, action: "approve" })}
                         >
                           <IconCheck size={16} aria-hidden="true" /> Approve
@@ -284,6 +337,7 @@ export function Sponsors() {
                         <button
                           className="btn btn-danger-ghost"
                           disabled={busy}
+                          aria-label={`Reject ${sponsor.channelTitle}`}
                           onClick={() => setPending({ sponsor, action: "reject" })}
                         >
                           <IconX size={16} aria-hidden="true" /> Reject
@@ -293,6 +347,7 @@ export function Sponsors() {
                         <button
                           className="btn btn-teal"
                           disabled={busy}
+                          aria-label={`Unban ${sponsor.channelTitle}`}
                           onClick={() => setPending({ sponsor, action: "unban" })}
                         >
                           <IconUserCheck size={16} aria-hidden="true" /> Unban
@@ -301,6 +356,7 @@ export function Sponsors() {
                         <button
                           className="btn btn-danger-ghost"
                           disabled={busy}
+                          aria-label={`Ban ${sponsor.channelTitle}`}
                           onClick={() => setPending({ sponsor, action: "ban" })}
                         >
                           <IconBan size={16} aria-hidden="true" /> Ban

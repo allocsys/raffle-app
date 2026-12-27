@@ -193,7 +193,7 @@ export const ItemCard = memo(function ItemCard({ item, onSelect, onToggleWatchli
             (<Num>{item.priceToman.toLocaleString()}</Num> {strings.itemCard.toman})
           </span>
           {item.category && (
-            <span style={{ fontSize: 11, color: "var(--violet)", border: "1px solid var(--hairline)", borderRadius: 100, padding: "1px 8px" }}>
+            <span style={{ fontSize: 11, color: "var(--violet-text)", border: "1px solid var(--hairline)", borderRadius: 100, padding: "1px 8px" }}>
               {item.category}
             </span>
           )}
@@ -201,7 +201,7 @@ export const ItemCard = memo(function ItemCard({ item, onSelect, onToggleWatchli
 
         {item.sponsor && <SponsoredRow item={item} />}
 
-        <ProgressBar pct={pct} hot={hot} />
+        <ProgressBar pct={pct} hot={hot} label={strings.feed.salesProgress} />
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--text-2)", gap: 8 }}>
           <span><OddsText n={item.oddsDenominator} /></span>
@@ -279,7 +279,7 @@ function SponsoredRow({ item }: { item: Item }) {
       <span
         style={{
           background: "rgba(124,92,255,0.16)",
-          color: "var(--violet)",
+          color: "var(--violet-text)",
           fontWeight: 700,
           padding: "2px 8px",
           borderRadius: 100,

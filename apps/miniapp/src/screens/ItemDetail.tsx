@@ -5,7 +5,7 @@
 // and renders a neutral surface-1 paused state per design instructions when isPaused or status is paused.
 import { useState, useEffect, useRef, useCallback, type CSSProperties } from "react";
 import { ItemImage, SponsorAvatar, type Item } from "@/components/ItemCard";
-import { channelUrl, normalizeEscrowed, normalizeItemSponsor } from "@/lib/sponsor";
+import { channelUrl, normalizeEscrowed, normalizeItemSponsor, type ItemSponsor } from "@/lib/sponsor";
 import { IconExternalLink, IconShieldCheck } from "@tabler/icons-react";
 import { useLanguage, Ltr, Num, OddsText, Countdown, type Strings } from "@/lib/i18n";
 import { apiFetch, newIdempotencyKey } from "@/lib/api";
@@ -37,9 +37,11 @@ interface ItemDetailProps {
   // row (see outcome.ts's route comment), so it can't go through onViewDraw at all; it has to
   // land on Outcome directly.
   onViewOutcome?: (itemId: string) => void;
+  /** Tap on the sponsor card opens the public sponsor profile. */
+  onOpenSponsor?: (username: string, summary: ItemSponsor) => void;
 }
 
-export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onBack, onPurchased, onViewDraw, onViewOutcome }: ItemDetailProps) {
+export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onBack, onPurchased, onViewDraw, onViewOutcome, onOpenSponsor }: ItemDetailProps) {
   const { strings, dir } = useLanguage();
   const usdToTomanRate = usePlatformRate();
   const [qty, setQty] = useState(1);
@@ -189,7 +191,7 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
       <div style={{ display: "flex", flexDirection: "column", gap: 20, paddingTop: 16 }}>
         <button
           onClick={onBack}
-          style={{ background: "none", border: "none", color: "var(--text-2)", fontSize: 13, cursor: "pointer", padding: 0, textAlign: "start", width: "fit-content" }}
+          style={{ background: "none", border: "none", color: "var(--text-2)", fontSize: 13, cursor: "pointer", padding: "0 8px", marginInlineStart: -8, minHeight: 44, minWidth: 44, textAlign: "start", width: "fit-content" }}
         >
           {dir === "rtl" ? "→" : "←"} {strings.itemDetail.back}
         </button>
@@ -238,7 +240,7 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
     <div className="screen-enter" style={{ display: "flex", flexDirection: "column", gap: 18, paddingTop: 16, paddingBottom: 8 }}>
       <button
         onClick={onBack}
-        style={{ background: "none", border: "none", color: "var(--text-2)", fontSize: 13, cursor: "pointer", padding: 0, textAlign: "start", width: "fit-content" }}
+        style={{ background: "none", border: "none", color: "var(--text-2)", fontSize: 13, cursor: "pointer", padding: "0 8px", marginInlineStart: -8, minHeight: 44, minWidth: 44, textAlign: "start", width: "fit-content" }}
       >
         {dir === "rtl" ? "→" : "←"} {strings.itemDetail.back}
       </button>
@@ -284,7 +286,7 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
         </div>
       )}
 
-      {item.sponsor && <SponsorCard item={item} />}
+      {item.sponsor && <SponsorCard item={item} onOpenSponsor={onOpenSponsor} />}
 
       {item.description && (
         <p style={{ fontSize: 14, color: "var(--text-2)", margin: 0, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
@@ -503,9 +505,16 @@ const stepperBtn: CSSProperties = {
   justifyContent: "center",
 };
 
-/** Sponsored campaign detail: channel identity, stats, escrow badge, channel link. */
-function SponsorCard({ item }: { item: Item }) {
-  const { strings } = useLanguage();
+/** Sponsored campaign detail: channel identity (tap -> public profile),
+ *  stats, escrow badge, channel link. */
+function SponsorCard({
+  item,
+  onOpenSponsor,
+}: {
+  item: Item;
+  onOpenSponsor?: (username: string, summary: ItemSponsor) => void;
+}) {
+  const { strings, dir } = useLanguage();
   const sponsor = item.sponsor!;
   const url = channelUrl(sponsor.username);
   const stats: Array<{ label: string; value: React.ReactNode }> = [];
@@ -531,25 +540,60 @@ function SponsorCard({ item }: { item: Item }) {
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <SponsorAvatar sponsor={sponsor} size={44} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 11, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.06em", fontWeight: 700 }}>
-            {strings.sponsor.detailSponsorTitle}
-          </div>
-          <div style={{ fontFamily: "var(--font-heading)", fontSize: 16, fontWeight: 700, color: "var(--text-1)" }}>
-            {sponsor.channelTitle ?? (sponsor.username ? `@${sponsor.username}` : "")}
-          </div>
-          {sponsor.username && sponsor.channelTitle && (
-            <div style={{ fontSize: 13, color: "var(--text-2)" }}>
-              <Ltr>@{sponsor.username}</Ltr>
-            </div>
-          )}
-        </div>
+        {(() => {
+          const identity = (
+            <>
+              <SponsorAvatar sponsor={sponsor} size={44} />
+              <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
+                <span style={{ fontSize: 11, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.06em", fontWeight: 700 }}>
+                  {strings.sponsor.detailSponsorTitle}
+                </span>
+                <span style={{ fontFamily: "var(--font-heading)", fontSize: 16, fontWeight: 700, color: "var(--text-1)" }}>
+                  {sponsor.channelTitle ?? (sponsor.username ? `@${sponsor.username}` : "")}
+                </span>
+                {sponsor.username && sponsor.channelTitle && (
+                  <span style={{ fontSize: 13, color: "var(--text-2)" }}>
+                    <Ltr>@{sponsor.username}</Ltr>
+                  </span>
+                )}
+              </span>
+              {sponsor.username && onOpenSponsor && (
+                <span aria-hidden="true" style={{ color: "var(--text-3)", fontSize: 18, flexShrink: 0 }}>
+                  {dir === "rtl" ? "‹" : "›"}
+                </span>
+              )}
+            </>
+          );
+          const identityStyle: CSSProperties = {
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            flex: 1,
+            minWidth: 0,
+            minHeight: 44,
+            textAlign: "start",
+          };
+          return sponsor.username && onOpenSponsor ? (
+            <button
+              type="button"
+              aria-label={`${strings.sponsor.viewSponsorProfile}: ${sponsor.channelTitle ?? `@${sponsor.username}`}`}
+              onClick={() => {
+                haptic("tap");
+                onOpenSponsor(sponsor.username!, sponsor);
+              }}
+              style={{ ...identityStyle, background: "none", border: "none", padding: 0, cursor: "pointer", font: "inherit" }}
+            >
+              {identity}
+            </button>
+          ) : (
+            <div style={identityStyle}>{identity}</div>
+          );
+        })()}
         <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}>
           <span
             style={{
               background: "rgba(124,92,255,0.16)",
-              color: "var(--violet)",
+              color: "var(--violet-text)",
               fontSize: 11,
               fontWeight: 700,
               padding: "3px 9px",

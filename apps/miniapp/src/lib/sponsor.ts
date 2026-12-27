@@ -202,6 +202,10 @@ export interface Sponsor {
   verificationCode?: string;
   /** Reviewer/admin note (rejection reason, ban reason, ...), if exposed. */
   note?: string;
+  /** Dashboard aggregates, when the backend exposes them (win over sums). */
+  totalEarnedUsd?: number;
+  escrowLockedUsd?: number;
+  pendingShareUsd?: number;
   /** True only when the payload explicitly says a draw completed. */
   hasSuccessfulDraw?: boolean;
   verifiedAt?: number;
@@ -233,6 +237,9 @@ export function normalizeSponsor(data: unknown): Sponsor | null {
     subscriberCount: firstNum(raw, ["subscriberCount", "subscriber_count", "subscribers", "memberCount"]),
     campaignsRun: firstNum(raw, ["campaignsRun", "campaigns_run", "completedCampaigns", "campaignCount"]),
     prizesPaidUsd: firstNum(raw, ["prizesPaidUsd", "prizesPaid", "totalPrizesPaidUsd", "prizes_paid_usd"]),
+    totalEarnedUsd: firstNum(raw, ["totalEarnedUsd", "earnedUsd", "totalEarningsUsd", "earningsUsd"]),
+    escrowLockedUsd: firstNum(raw, ["escrowLockedUsd", "lockedEscrowUsd", "escrowHeldUsd"]),
+    pendingShareUsd: firstNum(raw, ["pendingShareUsd", "pendingEarningsUsd", "sharePendingUsd"]),
     verificationCode: firstStr(raw, ["verificationCode", "verifyCode", "verification_code", "code"]),
     note: firstStr(raw, ["note", "reviewNote", "adminNote", "rejectionReason", "reason", "statusNote"]),
     hasSuccessfulDraw:
@@ -310,6 +317,12 @@ export interface CampaignStats {
   revenueUsd?: number;
   /** Credited or projected sponsor share/earnings, whichever is exposed. */
   sponsorShareUsd?: number;
+  /** Share already credited/paid for a finished campaign. */
+  earnedUsd?: number;
+  /** Share earned but not yet credited (live/held). */
+  pendingShareUsd?: number;
+  /** Escrow currently locked for this campaign. */
+  escrowLockedUsd?: number;
   endsAt?: number;
 }
 
@@ -337,6 +350,9 @@ export interface SponsorCampaign {
   /** Banned-sponsor held share, when the backend exposes it. */
   shareHeld?: boolean;
   heldShareUsd?: number;
+  earnedUsd?: number;
+  pendingShareUsd?: number;
+  escrowLockedUsd?: number;
   stats?: CampaignStats;
 }
 
@@ -364,6 +380,9 @@ function normalizeStats(raw: Record<string, unknown>): CampaignStats {
       "projectedEarningsUsd",
       "sponsorEarningsUsd",
     ]),
+    earnedUsd: firstNum(raw, ["earnedUsd", "paidShareUsd", "creditedShareUsd", "sharePaidUsd"]),
+    pendingShareUsd: firstNum(raw, ["pendingShareUsd", "pendingEarningsUsd", "sharePendingUsd"]),
+    escrowLockedUsd: firstNum(raw, ["escrowLockedUsd", "lockedEscrowUsd", "escrowHeldUsd"]),
     endsAt: parseEpochMs(raw.endsAt ?? raw.ends_at ?? raw.deadline),
   };
 }
@@ -432,6 +451,12 @@ export function normalizeCampaign(data: unknown): SponsorCampaign | null {
         ? true
         : undefined,
     heldShareUsd,
+    earnedUsd: firstNum(raw, ["earnedUsd", "paidShareUsd", "creditedShareUsd"]) ?? stats.earnedUsd,
+    pendingShareUsd:
+      firstNum(raw, ["pendingShareUsd", "pendingEarningsUsd"]) ?? stats.pendingShareUsd,
+    escrowLockedUsd:
+      firstNum(raw, ["escrowLockedUsd", "lockedEscrowUsd", "escrowHeldUsd"]) ??
+      stats.escrowLockedUsd,
     stats: hasStats(stats) ? stats : undefined,
   };
 }
@@ -658,4 +683,266 @@ export function projectedShareUsd(campaign: SponsorCampaign): number | undefined
   if (sold < threshold) return 0;
   const { sponsorShare } = splitRevenue(toCents(sold * price), toCents(prize));
   return toUsd(sponsorShare);
+}
+
+// ---- Public sponsor profile (GET /api/sponsors/:username) ------------------
+
+export interface PublicSponsorProfile {
+  channelTitle?: string;
+  username?: string;
+  avatarUrl?: string;
+  subscriberCount?: number;
+  campaignsRun?: number;
+  prizesPaidUsd?: number;
+  campaigns: SponsorCampaign[];
+}
+
+/**
+ * Public profile payload, normalized defensively while the endpoint lands:
+ * { sponsor|profile: {...}, campaigns|items: [...] }, a bare sponsor object
+ * with a nested campaigns list, or stats nested under `stats`. Returns null
+ * when the body carries no sponsor identity at all (error bodies, junk) so
+ * the screen can fall back to the item payload summary.
+ */
+export function normalizeSponsorProfile(
+  data: unknown,
+  fallbackUsername?: string,
+): PublicSponsorProfile | null {
+  const root = asRecord(data);
+  const inner = asRecord(root.sponsor ?? root.profile ?? data);
+  const stats = asRecord(inner.stats ?? root.stats);
+  const merged = { ...stats, ...inner };
+  const summary = normalizeItemSponsor(merged);
+  const campaignsRaw =
+    root.campaigns ?? root.items ?? inner.campaigns ?? inner.items ?? stats.campaigns;
+  const campaigns = normalizeCampaigns(
+    Array.isArray(campaignsRaw) ? campaignsRaw : { campaigns: campaignsRaw },
+  );
+  const username =
+    summary?.username ??
+    (fallbackUsername ? (parseChannelUsername(fallbackUsername) ?? undefined) : undefined);
+  if (!summary && !username && campaigns.length === 0) return null;
+  return {
+    channelTitle: summary?.channelTitle,
+    username,
+    avatarUrl: summary?.avatarUrl,
+    subscriberCount: summary?.subscriberCount,
+    campaignsRun: summary?.campaignsRun ?? (campaigns.length > 0 ? campaigns.length : undefined),
+    prizesPaidUsd: summary?.prizesPaidUsd,
+    campaigns,
+  };
+}
+
+/** Profile-shaped view of an item payload summary (404/501 degradation). */
+export function sponsorProfileFromSummary(
+  summary: ItemSponsor | null | undefined,
+  username?: string,
+): PublicSponsorProfile {
+  return {
+    channelTitle: summary?.channelTitle,
+    username:
+      summary?.username ??
+      (username ? (parseChannelUsername(username) ?? username.replace(/^@/, "")) : undefined),
+    avatarUrl: summary?.avatarUrl,
+    subscriberCount: summary?.subscriberCount,
+    campaignsRun: summary?.campaignsRun,
+    prizesPaidUsd: summary?.prizesPaidUsd,
+    campaigns: [],
+  };
+}
+
+/** Fill gaps in a fetched profile from the item summary (never overwrite). */
+export function mergeSponsorProfile(
+  profile: PublicSponsorProfile,
+  summary: ItemSponsor | null | undefined,
+): PublicSponsorProfile {
+  if (!summary) return profile;
+  return {
+    channelTitle: profile.channelTitle ?? summary.channelTitle,
+    username: profile.username ?? summary.username,
+    avatarUrl: profile.avatarUrl ?? summary.avatarUrl,
+    subscriberCount: profile.subscriberCount ?? summary.subscriberCount,
+    campaignsRun: profile.campaignsRun ?? summary.campaignsRun,
+    prizesPaidUsd: profile.prizesPaidUsd ?? summary.prizesPaidUsd,
+    campaigns: profile.campaigns,
+  };
+}
+
+// ---- Dashboard: sales progress + earnings summary ---------------------------
+
+export interface CampaignSalesProgress {
+  sold: number;
+  total: number;
+  threshold?: number;
+  /** sold/total, 0-100. */
+  soldPct: number;
+  /** sold/threshold, 0-100 (100 once the draw threshold is met). */
+  thresholdPct?: number;
+  /** Threshold position along the sold/total bar, 0-100 (the tick). */
+  thresholdTickPct?: number;
+  thresholdMet: boolean;
+  /** Tickets still needed to reach the threshold (0 when met/unknown). */
+  toThreshold: number;
+}
+
+const clampPct = (n: number) => Math.min(100, Math.max(0, n));
+
+/** Pure sales-progress math; null when sold/total are not exposed yet. */
+export function campaignSalesProgress(
+  campaign: SponsorCampaign,
+): CampaignSalesProgress | null {
+  const sold = campaign.stats?.ticketsSold;
+  const total = campaign.stats?.ticketsTotal ?? campaign.quote?.ticketCount;
+  if (sold == null || total == null || total <= 0 || !Number.isFinite(sold)) return null;
+  const safeSold = Math.max(0, sold);
+  const threshold = campaign.stats?.threshold ?? campaign.quote?.threshold;
+  const hasThreshold = threshold != null && threshold > 0;
+  return {
+    sold: safeSold,
+    total,
+    threshold: hasThreshold ? threshold : undefined,
+    soldPct: clampPct((safeSold / total) * 100),
+    thresholdPct: hasThreshold ? clampPct((safeSold / threshold) * 100) : undefined,
+    thresholdTickPct: hasThreshold ? clampPct((threshold / total) * 100) : undefined,
+    thresholdMet: hasThreshold ? safeSold >= threshold : false,
+    toThreshold: hasThreshold ? Math.max(0, threshold - safeSold) : 0,
+  };
+}
+
+export interface SponsorEarningsSummary {
+  /** Credited share from finished campaigns. */
+  totalEarnedUsd: number;
+  /** Escrow currently locked behind live/paused campaigns. */
+  escrowLockedUsd: number;
+  /** Share projected/held but not yet credited. */
+  pendingShareUsd: number;
+}
+
+const roundUsd = (n: number) => Math.round(n * 100) / 100;
+const nonNeg = (n: number | undefined) => (n != null && Number.isFinite(n) ? Math.max(0, n) : 0);
+
+/**
+ * Dashboard earnings summary. Backend aggregates on the sponsor record win
+ * when exposed; otherwise each figure is summed defensively from campaigns:
+ * earned = finished campaigns' credited/projected share (held part excluded),
+ * escrow locked = live/paused campaigns' locked escrow (or escrow due),
+ * pending = live/paused projected share + held share. Awaiting-escrow
+ * campaigns lock nothing yet (not deposited); refunded/cancelled return
+ * escrow, so they contribute to neither locked nor pending.
+ */
+export function sponsorEarningsSummary(
+  campaigns: SponsorCampaign[],
+  sponsor?: Pick<Sponsor, "totalEarnedUsd" | "escrowLockedUsd" | "pendingShareUsd"> | null,
+): SponsorEarningsSummary {
+  let earned = 0;
+  let locked = 0;
+  let pending = 0;
+  for (const campaign of campaigns) {
+    const held = nonNeg(campaign.heldShareUsd);
+    if (campaign.status === "completed") {
+      const share =
+        campaign.earnedUsd ?? campaign.stats?.earnedUsd ?? projectedShareUsd(campaign);
+      earned += Math.max(0, nonNeg(share) - (campaign.earnedUsd != null ? 0 : held));
+      pending += campaign.pendingShareUsd ?? campaign.stats?.pendingShareUsd ?? held;
+    } else if (campaign.status === "live" || campaign.status === "paused") {
+      locked += nonNeg(
+        campaign.escrowLockedUsd ??
+          campaign.stats?.escrowLockedUsd ??
+          campaign.escrowDueUsd ??
+          campaign.prizeValueUsd,
+      );
+      pending +=
+        campaign.pendingShareUsd ??
+        campaign.stats?.pendingShareUsd ??
+        Math.max(held, nonNeg(projectedShareUsd(campaign)));
+    } else if (held > 0 || campaign.shareHeld) {
+      pending += campaign.pendingShareUsd ?? held;
+    }
+  }
+  return {
+    totalEarnedUsd: roundUsd(sponsor?.totalEarnedUsd ?? earned),
+    escrowLockedUsd: roundUsd(sponsor?.escrowLockedUsd ?? locked),
+    pendingShareUsd: roundUsd(sponsor?.pendingShareUsd ?? pending),
+  };
+}
+
+// ---- Share kit copy variants -------------------------------------------------
+
+export type ShareVariantKind = "short" | "prize" | "deadline";
+
+export interface ShareVariant {
+  kind: ShareVariantKind;
+  text: string;
+}
+
+/**
+ * Three ready-to-post variants per language: short, prize-focused (the
+ * original channel post), and deadline-urgency. `now` is injectable so the
+ * urgency copy is deterministic in tests; without an endsAt the deadline
+ * variant stays honest ("before it closes", no invented date).
+ */
+export function channelPostVariants(
+  lang: "en" | "fa",
+  campaign: {
+    title: string;
+    prizeValueUsd?: number;
+    endsAt?: number;
+    stats?: { ticketsSold?: number; ticketsTotal?: number };
+  },
+  link: string,
+  now: number = Date.now(),
+): ShareVariant[] {
+  const prize = campaign.prizeValueUsd != null ? `$${campaign.prizeValueUsd.toFixed(2)}` : "";
+  const sold = campaign.stats?.ticketsSold;
+  const total = campaign.stats?.ticketsTotal;
+  const left = sold != null && total != null ? Math.max(0, total - sold) : undefined;
+  const daysLeft =
+    campaign.endsAt != null ? Math.ceil((campaign.endsAt - now) / 86_400_000) : undefined;
+  const faNum = (n: number) => String(n).replace(/[0-9]/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+
+  if (lang === "fa") {
+    const short = [
+      `🎟 ${campaign.title}${prize ? ` — جایزه ${prize}` : ""}`,
+      `بلیت ۱ دلاری، جایزه سپرده‌شده نزد پلتفرم: ${link}`,
+    ].join("\n");
+    const deadlineLines = [
+      daysLeft != null && daysLeft <= 0
+        ? `⏳ آخرین فرصت: ${campaign.title} امروز تمام می‌شود!`
+        : daysLeft === 1
+          ? `⏳ فقط ۱ روز مانده: ${campaign.title}`
+          : daysLeft != null
+            ? `⏳ فقط ${faNum(daysLeft)} روز مانده: ${campaign.title}`
+            : `⏳ پیش از پایان شرکت کنید: ${campaign.title}`,
+    ];
+    if (prize) deadlineLines.push(`جایزه ${prize} از قبل نزد پلتفرم سپرده شده است.`);
+    if (left != null && left > 0) deadlineLines.push(`فقط ${faNum(left)} بلیت باقی مانده است.`);
+    deadlineLines.push(`همین حالا بلیت بگیرید: ${link}`);
+    return [
+      { kind: "short", text: short },
+      { kind: "prize", text: channelPostText("fa", campaign, link) },
+      { kind: "deadline", text: deadlineLines.join("\n") },
+    ];
+  }
+
+  const short = [
+    `🎟 ${campaign.title}${prize ? ` — ${prize} prize` : ""}`,
+    `$1 tickets, prize held in escrow: ${link}`,
+  ].join("\n");
+  const deadlineLines = [
+    daysLeft != null && daysLeft <= 0
+      ? `⏳ Last chance: ${campaign.title} ends today!`
+      : daysLeft === 1
+        ? `⏳ Only 1 day left: ${campaign.title}`
+        : daysLeft != null
+          ? `⏳ Only ${daysLeft} days left: ${campaign.title}`
+          : `⏳ Enter before it closes: ${campaign.title}`,
+  ];
+  if (prize) deadlineLines.push(`The ${prize} prize is already held in escrow by the platform.`);
+  if (left != null && left > 0) deadlineLines.push(`Only ${left} tickets left.`);
+  deadlineLines.push(`Grab your $1 ticket now: ${link}`);
+  return [
+    { kind: "short", text: short },
+    { kind: "prize", text: channelPostText("en", campaign, link) },
+    { kind: "deadline", text: deadlineLines.join("\n") },
+  ];
 }

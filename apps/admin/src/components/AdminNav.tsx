@@ -12,16 +12,18 @@ import {
   IconUsers,
 } from "@tabler/icons-react";
 import { useAuth } from "@/lib/auth";
+import { badgeText, sanitizePendingCount } from "@/lib/charts";
 
 export type AdminTab = "overview" | "listings" | "reviews" | "users" | "more";
 
 interface AdminNavProps {
   active: AdminTab;
   onChange: (tab: AdminTab) => void;
-  /** Pending top-ups + withdrawals + KYC; badge hidden at 0/unknown. */
-  pendingCount?: number;
+  /** Pending top-ups + withdrawals + KYC; badge hidden at 0.
+   *  null/undefined = stats not loaded yet (no badge, no pending claim). */
+  pendingCount?: number | null;
   /** Pending hub work (sponsors/campaigns/escrow) for the More badge. */
-  morePendingCount?: number;
+  morePendingCount?: number | null;
 }
 
 export const ADMIN_TABS: Array<{ key: AdminTab; label: string; icon: typeof IconChartBar }> = [
@@ -32,16 +34,17 @@ export const ADMIN_TABS: Array<{ key: AdminTab; label: string; icon: typeof Icon
   { key: "more", label: "More", icon: IconDots },
 ];
 
-export function badgeLabel(pendingCount: number): string | null {
-  if (pendingCount <= 0) return null;
-  return pendingCount > 99 ? "99+" : String(pendingCount);
+export function badgeLabel(pendingCount: number | null | undefined): string | null {
+  return badgeText(pendingCount);
 }
 
-export function AdminNav({ active, onChange, pendingCount = 0, morePendingCount = 0 }: AdminNavProps) {
+export function AdminNav({ active, onChange, pendingCount, morePendingCount }: AdminNavProps) {
   const { admin, logout } = useAuth();
   const name = admin?.username ?? admin?.email ?? "";
-  const badge = badgeLabel(pendingCount);
-  const moreBadge = badgeLabel(morePendingCount);
+  const pending = sanitizePendingCount(pendingCount);
+  const morePending = sanitizePendingCount(morePendingCount);
+  const badge = badgeLabel(pending);
+  const moreBadge = badgeLabel(morePending);
 
   const tabButton = (tab: (typeof ADMIN_TABS)[number], variant: "top" | "bottom") => {
     const Icon = tab.icon;
@@ -53,13 +56,14 @@ export function AdminNav({ active, onChange, pendingCount = 0, morePendingCount 
         aria-current={isActive ? "page" : undefined}
         aria-label={
           tab.key === "reviews" && badge
-            ? `Reviews, ${pendingCount} pending`
+            ? `Reviews, ${pending} pending`
             : tab.key === "more" && moreBadge
-              ? `More, ${morePendingCount} pending`
+              ? `More, ${morePending} pending`
               : tab.label
         }
         onClick={() => onChange(tab.key)}
       >
+        {/* Badge is absolutely positioned over the icon: appearing counts never shift the tab. */}
         <span className="tab-icon-wrap">
           <Icon size={variant === "top" ? 17 : 21} stroke={2} aria-hidden="true" />
           {tab.key === "reviews" && badge && (

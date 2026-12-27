@@ -19,6 +19,7 @@ const FirstChargeBonus = lazy(() => import("@/screens/FirstChargeBonus").then((m
 const Outcome = lazy(() => import("@/screens/Outcome").then((m) => ({ default: m.Outcome })));
 const ShareCard = lazy(() => import("@/screens/ShareCard").then((m) => ({ default: m.ShareCard })));
 const SponsorHub = lazy(() => import("@/screens/SponsorHub").then((m) => ({ default: m.SponsorHub })));
+const SponsorProfile = lazy(() => import("@/screens/SponsorProfile").then((m) => ({ default: m.SponsorProfile })));
 
 function ScreenFallback() {
   return (
@@ -32,7 +33,7 @@ function ScreenFallback() {
 import { type Item } from "@/components/ItemCard";
 import { apiFetch } from "@/lib/api";
 import { normalizeWatchlist } from "@/lib/contracts";
-import { normalizeEscrowed, normalizeItemSponsor } from "@/lib/sponsor";
+import { normalizeEscrowed, normalizeItemSponsor, type ItemSponsor } from "@/lib/sponsor";
 import { getStartParam } from "@/lib/telegram";
 import { PlatformRateProvider, usePlatformRate } from "@/lib/platformRate";
 
@@ -42,6 +43,7 @@ type Route =
   | { screen: "draw"; itemId: string }
   | { screen: "referral" }
   | { screen: "sponsor" }
+  | { screen: "sponsorProfile"; username: string; summary?: ItemSponsor | null; returnItemId?: string }
   | { screen: "kyc" }
   | { screen: "topup"; methodId: TopUpMethodId }
   | { screen: "outcome"; itemId: string }
@@ -346,6 +348,9 @@ function AppInner() {
             onPurchased={(data) =>
               setRoute({ screen: "share", variant: "purchase", itemTitle: data.itemTitle, imageUrl: data.imageUrl, oddsDenominator: data.oddsDenominator })
             }
+            onOpenSponsor={(username, summary) =>
+              setRoute({ screen: "sponsorProfile", username, summary, returnItemId: route.itemId })
+            }
             onViewDraw={(itemId) => setRoute({ screen: "draw", itemId })}
             onViewOutcome={(itemId) => setRoute({ screen: "outcome", itemId })}
           />
@@ -362,6 +367,20 @@ function AppInner() {
         )}
         {route.screen === "referral" && <Referral onBack={() => setRoute({ screen: "tabs" })} />}
         {route.screen === "sponsor" && <SponsorHub onBack={() => setRoute({ screen: "tabs" })} />}
+        {route.screen === "sponsorProfile" && (
+          <SponsorProfile
+            username={route.username}
+            summary={route.summary}
+            onBack={() =>
+              setRoute(
+                route.returnItemId
+                  ? { screen: "itemDetail", itemId: route.returnItemId }
+                  : { screen: "tabs" },
+              )
+            }
+            onSelectItem={selectItem}
+          />
+        )}
         {route.screen === "kyc" && <Kyc onBack={() => setRoute({ screen: "tabs" })} />}
         {route.screen === "topup" && (
           <TopUpDetail

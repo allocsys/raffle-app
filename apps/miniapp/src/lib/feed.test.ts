@@ -5,6 +5,7 @@ import {
   filterFeedItems,
   formatPct,
   isAlmostFull,
+  isSponsoredItem,
   progressPct,
   sortFeedItems,
   ticketsLeft,
@@ -92,5 +93,33 @@ describe("filter / sort / categories", () => {
   it("derives categories only when present", () => {
     expect(feedCategories(items)).toEqual(["Gold", "Tech"]);
     expect(feedCategories([item({})])).toEqual([]);
+  });
+});
+
+describe("sponsored source filter", () => {
+  const items = [
+    item({ id: "a", title: "iPhone 16", category: "Tech", sponsor: { channelTitle: "Tech Chan", username: "techchan" } }),
+    item({ id: "b", title: "Gold coin", category: "Gold", sponsor: null }),
+    item({ id: "c", title: "Headphones", category: "Tech" }),
+    item({ id: "d", title: "Watch", category: "Gold", sponsor: { username: "goldchan" } }),
+  ];
+  it("isSponsoredItem is sponsor != null", () => {
+    expect(items.map(isSponsoredItem)).toEqual([true, false, false, true]);
+  });
+  it("sponsored composes with category and search; all is the default", () => {
+    expect(filterFeedItems(items, "", null, "sponsored").map((i) => i.id)).toEqual(["a", "d"]);
+    expect(filterFeedItems(items, "", "Tech", "sponsored").map((i) => i.id)).toEqual(["a"]);
+    expect(filterFeedItems(items, "watch", null, "sponsored").map((i) => i.id)).toEqual(["d"]);
+    expect(filterFeedItems(items, "gold", null, "sponsored").map((i) => i.id)).toEqual(["d"]);
+    expect(filterFeedItems(items, "", null, "all")).toHaveLength(4);
+    expect(filterFeedItems(items, "", null)).toHaveLength(4);
+  });
+  it("search matches sponsor channel title and @username", () => {
+    expect(filterFeedItems(items, "tech chan", null).map((i) => i.id)).toEqual(["a"]);
+    expect(filterFeedItems(items, "@goldchan", null).map((i) => i.id)).toEqual(["d"]);
+  });
+  it("empty when no sponsored items match", () => {
+    expect(filterFeedItems(items, "zzz", null, "sponsored")).toEqual([]);
+    expect(filterFeedItems([items[1]], "", null, "sponsored")).toEqual([]);
   });
 });

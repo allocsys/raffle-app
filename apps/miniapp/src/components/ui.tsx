@@ -114,14 +114,17 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   );
 }
 
-export function ProgressBar({ pct, hot = false }: { pct: number; hot?: boolean }) {
+export function ProgressBar({ pct, hot = false, label }: { pct: number; hot?: boolean; label?: string }) {
+  const value = Math.min(100, Math.max(0, Math.round(pct)));
   return (
     <div
       className="progress-track"
       role="progressbar"
-      aria-valuenow={Math.round(pct)}
+      aria-label={label}
+      aria-valuenow={value}
       aria-valuemin={0}
       aria-valuemax={100}
+      aria-valuetext={`${value}%`}
     >
       <div className={`progress-fill${hot ? " hot" : ""}`} style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
     </div>

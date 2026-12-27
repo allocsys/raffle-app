@@ -5,9 +5,9 @@
 // price; see lib/sponsorAdmin.ts) and marks them with ≈.
 // Graceful empty state while the backend route does not exist yet.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { IconCash, IconCheck, IconPhoto, IconRefresh, IconSearch, IconTicket, IconX } from "@tabler/icons-react";
+import { IconAlertTriangle, IconCash, IconCheck, IconPhoto, IconRefresh, IconSearch, IconTicket, IconX } from "@tabler/icons-react";
 import { useAuth } from "@/lib/auth";
-import { formatCount, formatUsd } from "@/lib/charts";
+import { badgeText, formatCount, formatUsd } from "@/lib/charts";
 import {
   campaignAction,
   campaignStatusPill,
@@ -49,17 +49,26 @@ export function Campaigns() {
   const [search, setSearch] = useState("");
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  // True once a fetch has succeeded: a later refresh failure keeps the list
+  // (banner only), while a first-load failure gets a full error state —
+  // never the misleading "no campaigns yet" empty state.
+  const [hasLoaded, setHasLoaded] = useState(false);
 
   const load = useCallback(async () => {
     if (!token) return;
+    setRefreshing(true);
     try {
       const result = await fetchCampaigns(token);
       setCampaigns(result.items);
       setUnavailable(result.unavailable);
       setError(null);
+      setHasLoaded(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't load campaigns.");
       setCampaigns((prev) => prev ?? []);
+    } finally {
+      setRefreshing(false);
     }
   }, [token]);
 
@@ -73,6 +82,7 @@ export function Campaigns() {
   );
   const reviewCount = (campaigns ?? []).filter((c) => c.status === "pending_review").length;
   const escrowCount = (campaigns ?? []).filter((c) => c.status === "awaiting_escrow").length;
+  const pendingCount = reviewCount + escrowCount;
 
   async function runPending(note?: string) {
     if (!token || !pending || busy) return;
@@ -159,7 +169,20 @@ export function Campaigns() {
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div className="page-head">
         <div>
-          <h2 className="page-title" style={{ fontSize: 22 }}>Campaigns</h2>
+          <div className="queue-title-row">
+            <h2 className="page-title" style={{ fontSize: 22 }}>Campaigns</h2>
+            {/* Reserved slot: the pending badge loading in/out never shifts the header. */}
+            <span className="queue-pending-slot">
+              {badgeText(pendingCount) && (
+                <span
+                  className="pill pill-gold"
+                  aria-label={`${pendingCount} pending: ${reviewCount} to review, ${escrowCount} awaiting escrow`}
+                >
+                  {badgeText(pendingCount)} pending
+                </span>
+              )}
+            </span>
+          </div>
           <p className="page-sub">
             {unavailable
               ? "Sponsored raffle requests and escrow receipts."
@@ -168,23 +191,37 @@ export function Campaigns() {
                 : "Sponsored raffle requests and escrow receipts."}
           </p>
         </div>
-        <button onClick={() => void load()} className="btn">
-          <IconRefresh size={16} aria-hidden="true" /> Refresh
+        <button
+          onClick={() => void load()}
+          className="btn"
+          aria-label="Refresh campaigns"
+          aria-busy={refreshing}
+          disabled={refreshing}
+        >
+          <IconRefresh size={16} aria-hidden="true" className={refreshing ? "icon-spin" : undefined} /> Refresh
         </button>
       </div>
 
       {campaigns === null ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }} role="status" aria-label="Loading campaigns">
-          {[0, 1, 2].map((i) => <div key={i} className="skeleton" style={{ height: 96 }} />)}
+          <div className="skeleton queue-filter-skeleton" />
+          {[0, 1, 2].map((i) => <div key={i} className="skeleton" style={{ height: 148 }} />)}
         </div>
       ) : unavailable ? (
-        <div className="empty-state">
+        <div className="empty-state queue-empty" role="status">
           <IconTicket size={30} stroke={1.5} style={{ marginBottom: 8 }} aria-hidden="true" />
           <p style={{ margin: "0 0 6px", fontSize: 14, fontWeight: 700 }}>Campaign queue isn't available yet</p>
           <p style={{ margin: "0 0 14px", fontSize: 13 }}>
             The backend endpoint (GET /api/admin/campaigns) hasn't landed. Requests and escrow receipts will appear here once it does.
           </p>
-          <button className="btn" onClick={() => void load()}>Retry</button>
+          <button className="btn" onClick={() => void load()} disabled={refreshing} aria-busy={refreshing}>Retry</button>
+        </div>
+      ) : !hasLoaded && error ? (
+        <div className="empty-state queue-empty" role="alert">
+          <IconAlertTriangle size={30} stroke={1.5} style={{ marginBottom: 8, color: "var(--danger-text)" }} aria-hidden="true" />
+          <p style={{ margin: "0 0 6px", fontSize: 14, fontWeight: 700 }}>Couldn't load campaigns</p>
+          <p style={{ margin: "0 0 14px", fontSize: 13 }}>{error}</p>
+          <button className="btn" onClick={() => void load()} disabled={refreshing} aria-busy={refreshing}>Retry</button>
         </div>
       ) : (
         <>
@@ -198,6 +235,7 @@ export function Campaigns() {
                     key={key}
                     className="chip"
                     aria-pressed={filter === key}
+                    aria-label={`${label}, ${count} campaign${count === 1 ? "" : "s"}`}
                     onClick={() => setFilter(key)}
                   >
                     {label} ({count})
@@ -215,6 +253,8 @@ export function Campaigns() {
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
+                type="search"
+                autoComplete="off"
                 placeholder="Search title, sponsor, receipt…"
                 aria-label="Search campaigns"
                 className="input"
@@ -226,18 +266,30 @@ export function Campaigns() {
           {error && (
             <div className="alert-error" role="alert" style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
               <span>{error}</span>
-              <button onClick={() => void load()} className="btn">Retry</button>
+              <button onClick={() => void load()} className="btn" disabled={refreshing} aria-busy={refreshing}>Retry</button>
             </div>
           )}
+          <p className="visually-hidden" role="status">
+            {visible.length} campaign{visible.length === 1 ? "" : "s"} shown
+          </p>
 
           {visible.length === 0 ? (
-            <div className="empty-state">
+            <div className="empty-state queue-empty" role="status">
               <IconTicket size={30} stroke={1.5} style={{ marginBottom: 8 }} aria-hidden="true" />
               <p style={{ margin: 0, fontSize: 14 }}>
                 {search || filter !== "all"
                   ? "No campaigns match this filter."
                   : "No sponsored campaigns yet. Verified sponsors request them from the Mini App."}
               </p>
+              {(search || filter !== "all") && (
+                <button
+                  className="btn"
+                  style={{ marginTop: 14 }}
+                  onClick={() => { setSearch(""); setFilter("all"); }}
+                >
+                  Clear search &amp; filters
+                </button>
+              )}
             </div>
           ) : (
             <div className="row-list">
@@ -318,6 +370,7 @@ export function Campaigns() {
                             <button
                               className="btn btn-teal"
                               disabled={busy}
+                              aria-label={`Approve ${campaign.title}`}
                               onClick={() => setPending({ campaign, action: "approve" })}
                             >
                               <IconCheck size={16} aria-hidden="true" /> Approve
@@ -327,6 +380,7 @@ export function Campaigns() {
                             <button
                               className="btn btn-gold"
                               disabled={busy}
+                              aria-label={`Confirm escrow for ${campaign.title}`}
                               onClick={() => setPending({ campaign, action: "confirm-escrow" })}
                             >
                               <IconCash size={16} aria-hidden="true" /> Confirm escrow
@@ -335,6 +389,7 @@ export function Campaigns() {
                           <button
                             className="btn btn-danger-ghost"
                             disabled={busy}
+                            aria-label={`Reject ${campaign.title}`}
                             onClick={() => setPending({ campaign, action: "reject" })}
                           >
                             <IconX size={16} aria-hidden="true" /> Reject

@@ -26,7 +26,7 @@ function ScreenFallback() {
 import type { Listing } from "@/lib/listings";
 import { fetchListings, pauseListing, resumeListing, endListing, deleteListing, cloneListing, setListingFeatured } from "@/lib/itemsApi";
 import { fetchStats, type PlatformStats } from "@/lib/reviewsApi";
-import { hubPendingTotal, pendingTotal } from "@/lib/charts";
+import { hubPendingCounts, pendingTotal } from "@/lib/charts";
 import { ConfirmDialog, ToastProvider, useToast } from "@/components/feedback";
 
 // Mirrors apps/miniapp/src/App.tsx's lightweight state-based Route type — no react-router in
@@ -260,10 +260,14 @@ function AppInner() {
         <More
           section={moreSection}
           onSectionChange={setMoreSection}
-          hubPending={{
-            sponsors: stats?.pendingSponsors ?? 0,
-            campaigns: (stats?.pendingCampaigns ?? 0) + (stats?.pendingEscrow ?? 0),
-          }}
+          hubPending={
+            stats
+              ? {
+                  sponsors: hubPendingCounts(stats).sponsors,
+                  campaigns: hubPendingCounts(stats).campaignsTotal,
+                }
+              : null
+          }
         />
       );
     if (isLoadingListings) {
@@ -325,7 +329,7 @@ function AppInner() {
 
   return (
     <div className="admin-shell">
-      <AdminNav active={activeTab} onChange={setActiveTab} pendingCount={pendingTotal(stats)} morePendingCount={hubPendingTotal(stats)} />
+      <AdminNav active={activeTab} onChange={setActiveTab} pendingCount={stats ? pendingTotal(stats) : null} morePendingCount={stats ? hubPendingCounts(stats).total : null} />
       <main className="admin-content screen-enter" key={formRoute.open ? "form" : activeTab}>
         <Suspense fallback={<ScreenFallback />}>
         {formRoute.open ? (
