@@ -27,9 +27,9 @@ services:
           name: raffle-db
           property: connectionString
       - key: MINIAPP_ORIGIN
-        value: https://raffle-miniapp.onrender.com
+        value: https://raffle-app-8uts.onrender.com
       - key: ADMIN_ORIGIN
-        value: https://raffle-miniapp.onrender.com
+        value: https://raffle-app-8uts.onrender.com
       - key: BOT_USERNAME
         value: MadRafflebot
       - key: BOT_TOKEN
@@ -40,7 +40,7 @@ services:
         sync: false
 
   - type: web
-    name: raffle-miniapp
+    name: raffle-app
     runtime: static
     rootDir: apps/miniapp
     buildCommand: npm ci && npm run build && cd ../admin && npm ci && npm run build && mkdir -p ../miniapp/dist/admin && cp -r dist/. ../miniapp/dist/admin/
@@ -49,6 +49,9 @@ services:
       - key: VITE_API_BASE_URL
         value: https://raffle-backend-3h3i.onrender.com
     routes:
+      - type: rewrite
+        source: /admin
+        destination: /admin/index.html
       - type: rewrite
         source: /admin/*
         destination: /admin/index.html
