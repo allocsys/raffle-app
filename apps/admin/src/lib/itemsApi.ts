@@ -11,6 +11,7 @@ interface RawItem {
   description: string;
   imageUrl: string | null;
   displayImageUrl?: string | null;
+  deletable?: boolean;
   valueUsd: number;
   marginPct: number;
   ticketPriceUsd: number;
@@ -64,6 +65,7 @@ function toListing(raw: RawItem): Listing {
     description: raw.description,
     imageUrl: raw.imageUrl,
     displayImageUrl: raw.displayImageUrl,
+    deletable: raw.deletable,
     valueUsd: raw.valueUsd,
     marginPct: raw.marginPct,
     ticketPriceUsd: raw.ticketPriceUsd,

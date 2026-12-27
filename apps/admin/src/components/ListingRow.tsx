@@ -23,8 +23,8 @@ export const ListingRow = memo(function ListingRow({ listing, onEdit, onTogglePa
       : 0;
   const isEnded = listing.status === "ended";
   const isPaused = listing.status === "paused";
-  // Hard delete is only safe once nothing's sold (backend enforces too).
-  const canDelete = listing.ticketsSold === 0;
+  // The backend decides and enforces this.
+  const canDelete = listing.deletable ?? listing.ticketsSold === 0;
 
   return (
     <div className="row-item" style={{ display: "flex", gap: 14 }}>
@@ -43,14 +43,14 @@ export const ListingRow = memo(function ListingRow({ listing, onEdit, onTogglePa
       </div>
 
       <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 7, minWidth: 0 }}>
-        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
-          <span style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap", minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+          <span style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap", flex: "1 1 160px", minWidth: 0 }}>
             <span style={{ fontSize: 15, fontWeight: 700 }}>{listing.title}</span>
             <StatusPill status={listing.status} />
             {listing.isFeatured && <span className="pill pill-gold">Featured</span>}
             {listing.category && <span className="pill pill-violet">{listing.category}</span>}
           </span>
-          <span style={{ display: "flex", gap: 2, flexShrink: 0 }}>
+          <span style={{ display: "flex", flexWrap: "wrap", gap: 2, marginLeft: "auto" }}>
             {onToggleFeatured && (
               <button
                 className="icon-btn"
@@ -94,8 +94,8 @@ export const ListingRow = memo(function ListingRow({ listing, onEdit, onTogglePa
             )}
             <button
               className="icon-btn"
-              aria-label={canDelete ? "Delete listing" : "Can't delete a listing with tickets sold"}
-              title={canDelete ? "Delete" : "Can't delete — tickets sold"}
+              aria-label={canDelete ? "Delete listing" : "This listing can't be deleted"}
+              title={canDelete ? "Delete" : "Sold or sponsored listings can't be deleted"}
               disabled={!canDelete}
               onClick={() => canDelete && onDelete(listing.id)}
               style={{ color: canDelete ? "var(--danger-text)" : undefined }}
