@@ -190,7 +190,7 @@ Admin end-now claims drawing + outbox execute_draw (draw or refund by threshold)
 - Queue: outbox claim/lease/dedupe/priority lanes; Telegram classification/pacing.
 - Deployment: backend API + ONE static service (app `/`, admin `/admin`); manual
   Render deploy trigger after merge; backend build `npm ci && npm run build`,
-  NODE_VERSION=24; compiled `node dist/server.js`.
+  NODE_VERSION=26; compiled `node dist/server.js`.
 - Animations always on (ignore reduce-motion). Branches only, PRs, CI green incl.
   backend-integration before merge.
 

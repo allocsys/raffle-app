@@ -19,14 +19,14 @@ services:
     rootDir: apps/backend
     # Item 26: backend runs compiled JS (node dist/server.js via npm
     # start); the build step must compile dist/ or start has nothing to
-    # run. NODE_VERSION pins Node 24 (engines/@types/node aligned).
+    # run. NODE_VERSION pins Node 26 (engines/@types/node aligned).
     buildCommand: npm ci && npm run build
     # Free plan has no pre-deploy command, so migrations run at boot (idempotent).
     startCommand: npm run migrate && npm start
     healthCheckPath: /healthz
     envVars:
       - key: NODE_VERSION
-        value: "24"
+        value: "26"
       - key: DATABASE_URL
         fromDatabase:
           name: raffle-db
