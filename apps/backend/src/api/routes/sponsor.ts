@@ -17,7 +17,6 @@ import { parseSchemaBody, type Schema } from "@/lib/schema";
 import { RouteError, routeErrorResponse } from "@/lib/errors";
 import {
   generateVerificationCode,
-  isTelegramPageUrl,
   parseChannelInput,
   quoteCampaign,
   sponsorCaps,
@@ -279,7 +278,7 @@ sponsorRoute.get("/me", requireAuth("read"), async (c) => {
 });
 
 /**
- * POST /api/sponsor/campaigns { title, description?, imageUrl?,
+ * POST /api/sponsor/campaigns { title, description?,
  *   prizeValueUsd, durationDays, startsAt?, category?, tags? }
  * -> { campaign (with quote) } status pending_review.
  * Weekly cap counts approved/live campaigns only (scenario 2) and is
@@ -479,11 +478,7 @@ sponsorRoute.post(
         {
           title: own.campaign.title,
           description: own.campaign.description,
-          // Older campaigns may hold a channel link, which is now rejected.
-          imageUrl:
-            own.campaign.image_url && isTelegramPageUrl(own.campaign.image_url)
-              ? null
-              : own.campaign.image_url,
+          imageUrl: own.campaign.image_url,
           prizeValueUsd: Number(own.campaign.prize_value_usd),
           durationDays: own.campaign.duration_days,
           category: own.campaign.category,

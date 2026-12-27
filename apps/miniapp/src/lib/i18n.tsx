@@ -500,8 +500,6 @@ export interface Strings {
     noCampaignsBody: string;
     formTitle: string;
     formDescription: string;
-    formImageUrl: string;
-    formImageHint: string;
     formPrize: string;
     formDuration: string;
     daysWord: string;
@@ -532,7 +530,6 @@ export interface Strings {
     campaignFailed: string;
     errTitle: string;
     errDescription: string;
-    errImageUrl: string;
     errPrizeRange: string;
     errPrizeCap: string;
     errDuration: string;
@@ -1093,8 +1090,6 @@ const en: Strings = {
     noCampaignsBody: "Request your first sponsored raffle above.",
     formTitle: "Prize title",
     formDescription: "Description",
-    formImageUrl: "Prize image URL",
-    formImageHint: "Must be an https link.",
     formPrize: "Prize value (USD)",
     formDuration: "Duration",
     daysWord: "days",
@@ -1125,7 +1120,6 @@ const en: Strings = {
     campaignFailed: "Couldn't submit the campaign. Check the form and try again.",
     errTitle: "Title must be 3-100 characters.",
     errDescription: "Description is too long (max 1000 characters).",
-    errImageUrl: "Use a direct https image link, not a t.me channel link.",
     errPrizeRange: "Prize must be between $10 and $1,000.",
     errPrizeCap: "That prize is above your current sponsor cap.",
     errDuration: "Duration must be 1-14 days.",
@@ -1691,8 +1685,6 @@ const fa: Strings = {
     noCampaignsBody: "اولین قرعه‌کشی اسپانسری خود را از بالا درخواست دهید.",
     formTitle: "عنوان جایزه",
     formDescription: "توضیحات",
-    formImageUrl: "لینک تصویر جایزه",
-    formImageHint: "باید لینک https باشد.",
     formPrize: "ارزش جایزه (دلار)",
     formDuration: "مدت",
     daysWord: "روز",
@@ -1723,7 +1715,6 @@ const fa: Strings = {
     campaignFailed: "ارسال کمپین انجام نشد. فرم را بررسی و دوباره امتحان کنید.",
     errTitle: "عنوان باید بین ۳ تا ۱۰۰ نویسه باشد.",
     errDescription: "توضیحات خیلی طولانی است (حداکثر ۱۰۰۰ نویسه).",
-    errImageUrl: "لینک مستقیم https تصویر را وارد کنید، نه لینک کانال t.me.",
     errPrizeRange: "جایزه باید بین ۱۰ تا ۱۰۰۰ دلار باشد.",
     errPrizeCap: "این جایزه از سقف فعلی اسپانسری شما بالاتر است.",
     errDuration: "مدت باید بین ۱ تا ۱۴ روز باشد.",

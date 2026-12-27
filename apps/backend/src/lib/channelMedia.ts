@@ -1,19 +1,18 @@
 // Sponsor channel picture: avatar path, image fallback and lazy backfill (#113).
 import type { db } from "@/lib/db/client";
-import { isTelegramPageUrl } from "@/lib/sponsor";
 import { fetchChannelProfile, type TelegramApiFetch } from "@/lib/sponsorVerify";
 
 export function sponsorAvatarPath(username: string): string {
   return `/api/sponsors/${username}/avatar`;
 }
 
-/** The sponsor-supplied image wins; otherwise the channel picture. */
+/** Sponsored listings always show the channel picture; others their own image. */
 export function displayImageUrl(
   imageUrl: string | null | undefined,
   sponsorUsername: string | null | undefined,
 ): string | null {
-  if (imageUrl && !isTelegramPageUrl(imageUrl)) return imageUrl;
-  return sponsorUsername ? sponsorAvatarPath(sponsorUsername) : null;
+  if (sponsorUsername) return sponsorAvatarPath(sponsorUsername);
+  return imageUrl || null;
 }
 
 /**

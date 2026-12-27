@@ -360,7 +360,6 @@ describe("validateCampaignForm", () => {
   const valid: CampaignFormInput = {
     title: "iPhone 16 draw",
     description: "Win it",
-    imageUrl: "https://cdn.example/i.jpg",
     prizeUsd: 100,
     durationDays: 7,
     category: "Tech",
@@ -373,19 +372,19 @@ describe("validateCampaignForm", () => {
 
   it("optional description/image/category/tags may be empty", () => {
     expect(
-      validateCampaignForm({ ...valid, description: "", imageUrl: "", category: "", tagsRaw: "" }, 200).ok,
+      validateCampaignForm({ ...valid, description: "", category: "", tagsRaw: "" }, 200).ok,
     ).toBe(true);
   });
 
   it("flags each bad field", () => {
     const result = validateCampaignForm(
-      { title: "x", description: "y".repeat(1001), imageUrl: "http://insecure.example/i.jpg", prizeUsd: 5, durationDays: 30, category: "c".repeat(41), tagsRaw: "a,b,c,d,e,f,g,h,i" },
+      { title: "x", description: "y".repeat(1001), prizeUsd: 5, durationDays: 30, category: "c".repeat(41), tagsRaw: "a,b,c,d,e,f,g,h,i" },
       200,
     );
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.errors).toEqual(
-        expect.arrayContaining(["title", "description", "imageUrl", "prizeRange", "duration", "category", "tags"]),
+        expect.arrayContaining(["title", "description", "prizeRange", "duration", "category", "tags"]),
       );
     }
   });
