@@ -489,6 +489,14 @@ function ApplyForm({
         onUnavailable();
         return;
       }
+      if (res.status === 403) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        if (body?.error === "channel_proof_required") {
+          haptic("warning");
+          setError(t.channelProofRequired);
+          return;
+        }
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       haptic("success");
       setSubmitted(true);

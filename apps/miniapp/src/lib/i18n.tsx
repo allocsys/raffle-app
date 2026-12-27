@@ -462,6 +462,7 @@ export interface Strings {
     applyCta: string;
     applying: string;
     applyFailed: string;
+    channelProofRequired: string;
     applySubmitted: string;
     verifyTitle: string;
     verifyAdmin: string;
@@ -1044,6 +1045,7 @@ const en: Strings = {
     applyCta: "Apply as a sponsor",
     applying: "Submitting...",
     applyFailed: "Couldn't submit your application. Try again shortly.",
+    channelProofRequired: "Add our bot as an admin of your channel, then apply again. You must be an admin of the channel yourself.",
     applySubmitted: "Application submitted.",
     verifyTitle: "Verify you run the channel",
     verifyAdmin: "Add @MadRafflebot as an admin of your channel so we can confirm you're an admin.",
@@ -1631,6 +1633,7 @@ const fa: Strings = {
     applyCta: "درخواست اسپانسری",
     applying: "در حال ارسال...",
     applyFailed: "ارسال درخواست انجام نشد. کمی بعد دوباره امتحان کنید.",
+    channelProofRequired: "ربات ما را مدیر کانال خود کنید و دوباره درخواست دهید. خودتان هم باید مدیر کانال باشید.",
     applySubmitted: "درخواست ارسال شد.",
     verifyTitle: "تأیید کنید که مدیر کانال هستید",
     verifyAdmin: "ربات @MadRafflebot را به‌عنوان مدیر به کانال خود اضافه کنید تا مدیر بودن شما تأیید شود.",
