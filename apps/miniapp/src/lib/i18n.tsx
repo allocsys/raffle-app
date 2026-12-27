@@ -214,6 +214,7 @@ export interface Strings {
     withdrawConfirmTitle: string;
     withdrawReviewNote: string;
     amountExceedsBalance: string;
+    bonusLocked: string;
     destinationRequired: string;
     amountRequired: string;
     activityEmptyBody: string;
@@ -794,6 +795,7 @@ const en: Strings = {
     withdrawConfirmTitle: "Confirm withdrawal",
     withdrawReviewNote: "Withdrawals are reviewed manually before payout.",
     amountExceedsBalance: "That amount is more than your balance.",
+    bonusLocked: "Bonus credit can be spent on tickets but not withdrawn.",
     destinationRequired: "Enter where to send the payout.",
     amountRequired: "Minimum withdrawal is $10.",
     activityEmptyBody: "Top-ups, ticket purchases and payouts will show up here.",
@@ -1380,6 +1382,7 @@ const fa: Strings = {
     withdrawConfirmTitle: "تأیید برداشت",
     withdrawReviewNote: "درخواست‌های برداشت پیش از پرداخت به‌صورت دستی بررسی می‌شوند.",
     amountExceedsBalance: "این مبلغ بیشتر از موجودی شماست.",
+    bonusLocked: "اعتبار هدیه فقط برای خرید بلیت است و قابل برداشت نیست.",
     destinationRequired: "مقصد پرداخت را وارد کنید.",
     amountRequired: "حداقل برداشت ۱۰ دلار است.",
     activityEmptyBody: "شارژها، خرید بلیت‌ها و پرداخت‌ها اینجا نمایش داده می‌شوند.",

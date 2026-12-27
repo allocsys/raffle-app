@@ -155,6 +155,7 @@ type WithdrawStep = "form" | "confirm" | "done";
 // without this every open replayed skeletons and the layout jumped.
 let walletCache: {
   balanceUsd: number;
+  withdrawableUsd?: number;
   transactions: Transaction[];
   withdrawals: Withdrawal[];
   topUps: TopUpPayload[];
@@ -166,6 +167,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
   const { strings, dir, language } = useLanguage();
   const usdToTomanRate = usePlatformRate();
   const [balanceUsd, setBalanceUsd] = useState(walletCache?.balanceUsd ?? 0);
+  const [withdrawableUsd, setWithdrawableUsd] = useState(walletCache?.withdrawableUsd ?? walletCache?.balanceUsd ?? 0);
   const [transactions, setTransactions] = useState<Transaction[]>(walletCache?.transactions ?? []);
   const [loading, setLoading] = useState(!walletCache);
   const [error, setError] = useState(false);
@@ -218,11 +220,12 @@ export function Wallet({ onStarsComplete }: WalletProps) {
     try {
       const res = await apiFetch("/api/wallet");
       if (!res.ok) throw new Error(`Failed to load wallet (${res.status})`);
-      const data = (await res.json()) as { balanceUsd: number; transactions: Transaction[] };
+      const data = (await res.json()) as { balanceUsd: number; withdrawableUsd?: number; transactions: Transaction[] };
       if (!mountedRef.current) return;
       setBalanceUsd(data.balanceUsd);
+      setWithdrawableUsd(data.withdrawableUsd ?? data.balanceUsd);
       setTransactions(data.transactions ?? []);
-      walletCache = { ...(walletCache ?? { withdrawals: [], topUps: [], notifications: [], unreadCount: 0 }), balanceUsd: data.balanceUsd, transactions: data.transactions ?? [] };
+      walletCache = { ...(walletCache ?? { withdrawals: [], topUps: [], notifications: [], unreadCount: 0 }), balanceUsd: data.balanceUsd, withdrawableUsd: data.withdrawableUsd, transactions: data.transactions ?? [] };
       setError(false);
     } catch {
       if (mountedRef.current && initial) setError(true);
@@ -478,13 +481,13 @@ export function Wallet({ onStarsComplete }: WalletProps) {
       withdrawCurrency === "IRR"
         ? validateRialWithdrawal({
             amountTomanRaw: withdrawTomanAmount,
-            balanceUsd,
+            balanceUsd: withdrawableUsd,
             usdToTomanRate,
             destination: withdrawDestination,
           })
         : validateWithdrawal({
             amountRaw: withdrawAmount,
-            balanceUsd,
+            balanceUsd: withdrawableUsd,
             destination: withdrawDestination,
           });
     if (!validated.ok) {
@@ -502,7 +505,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
     const rial = isRial
       ? validateRialWithdrawal({
           amountTomanRaw: withdrawTomanAmount,
-          balanceUsd,
+          balanceUsd: withdrawableUsd,
           usdToTomanRate,
           destination: withdrawDestination,
         })
@@ -511,7 +514,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
       ? null
       : validateWithdrawal({
           amountRaw: withdrawAmount,
-          balanceUsd,
+          balanceUsd: withdrawableUsd,
           destination: withdrawDestination,
         });
     if ((rial && !rial.ok) || (usd && !usd.ok)) {
@@ -1209,10 +1212,13 @@ export function Wallet({ onStarsComplete }: WalletProps) {
               >
                 <span>{strings.wallet.availableWord}</span>
                 <span style={{ fontWeight: 700, color: "var(--text-1)" }}>
-                  <Num>${balanceUsd.toFixed(2)}</Num> ·{" "}
-                  {formatGrouped(usdToToman(balanceUsd, usdToTomanRate), language)} {strings.wallet.toman}
+                  <Num>${withdrawableUsd.toFixed(2)}</Num> ·{" "}
+                  {formatGrouped(usdToToman(withdrawableUsd, usdToTomanRate), language)} {strings.wallet.toman}
                 </span>
               </div>
+              {withdrawableUsd < balanceUsd && (
+                <p style={{ fontSize: 12, color: "var(--text-2)", margin: 0 }}>{strings.wallet.bonusLocked}</p>
+              )}
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <span style={fieldLabel}>{strings.wallet.withdrawCurrencyLabel}</span>
                 <div style={{ display: "flex", gap: 8 }} role="group" aria-label={strings.wallet.withdrawCurrencyLabel}>

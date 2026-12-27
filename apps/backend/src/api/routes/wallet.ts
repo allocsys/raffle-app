@@ -1,3 +1,4 @@
+import { loadWithdrawableBalance } from "@/lib/withdrawable";
 import { Hono } from "hono";
 import { reportError } from "@/lib/logger";
 import type { AppEnv } from "@/lib/appEnv";
@@ -100,15 +101,17 @@ walletRoute.get("/", requireAuth("read"), async (c) => {
   // Balance (ledger-derived, covering index, never cached) and the activity
   // page are independent reads: fetch in parallel (item 30). They were
   // separate snapshots when sequential too; no money decision uses this.
-  const [[balanceRow], { rows, nextCursor }] = await Promise.all([
+  const [[balanceRow], { rows, nextCursor }, withdrawable] = await Promise.all([
     sql<{ balance: string }[]>`
       select coalesce(sum(amount_usd), 0) as balance
       from wallet_transactions where user_id = ${telegramUser.id}
     `,
     fetchActivity(sql, telegramUser.id, parsed.value),
+    loadWithdrawableBalance(sql, telegramUser.id),
   ]);
   return c.json({
     balanceUsd: Number(balanceRow?.balance ?? 0),
+    withdrawableUsd: Number(withdrawable),
     transactions: rows.map(toActivityResponse),
     nextCursor,
   });
@@ -515,11 +518,8 @@ walletRoute.post("/withdrawals", requireAuth("write"), walletWriteLimit, async (
         if (!rate) throw new RouteError(500, "invalid_rate");
         const hold = holdRialWithdrawal(v.amountRial, rate);
         if (hold.usdCents > MAX_USD_CENTS) throw new RouteError(400, "invalid_amount");
-        const [wallet] = await tx<{ balance: string }[]>`
-          select coalesce(sum(amount_usd), 0) as balance
-          from wallet_transactions where user_id = ${telegramUser.id}
-        `;
-        const balanceCents = wallet ? usdStringToCents(String(wallet.balance)) : null;
+        const withdrawable = await loadWithdrawableBalance(tx, telegramUser.id);
+        const balanceCents = usdStringToCents(withdrawable);
         if (balanceCents === null || balanceCents < hold.usdCents) {
           throw new RouteError(402, "insufficient_balance");
         }
@@ -574,11 +574,8 @@ walletRoute.post("/withdrawals", requireAuth("write"), walletWriteLimit, async (
         if (prior) return { row: prior, replay: true };
       }
       if (actor?.banned_at) throw new RouteError(403, "account_suspended");
-      const [wallet] = await tx<{ balance: string }[]>`
-        select coalesce(sum(amount_usd), 0) as balance
-        from wallet_transactions where user_id = ${telegramUser.id}
-      `;
-      if (!wallet || Number(wallet.balance) < v.amountUsd) {
+      const withdrawable = await loadWithdrawableBalance(tx, telegramUser.id);
+      if (Number(withdrawable) < v.amountUsd) {
         throw new RouteError(402, "insufficient_balance");
       }
       const [row] = await tx<WithdrawalRequestRow[]>`
