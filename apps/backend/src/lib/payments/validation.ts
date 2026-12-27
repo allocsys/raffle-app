@@ -43,21 +43,40 @@ export function validateManualTopup(
   body: Record<string, unknown>,
   legacyMethod?: string,
 ): { ok: true; value: ManualTopupInput } | { ok: false; error: string } {
+  if (
+    (body.manualMethod !== undefined &&
+      body.manualMethod !== null &&
+      typeof body.manualMethod !== "string") ||
+    (body.method !== undefined && body.method !== null && typeof body.method !== "string")
+  ) {
+    return { ok: false, error: "invalid_manual_method" };
+  }
   const rawMethod =
     typeof body.manualMethod === "string"
       ? body.manualMethod
       : typeof body.method === "string" && body.method !== "manual"
         ? body.method
         : (legacyMethod ?? "other");
+  const currency = typeof body.currency === "string" ? body.currency.toUpperCase() : null;
+  if (body.currency !== undefined && body.currency !== null && currency !== "USD") {
+    return { ok: false, error: "invalid_currency" };
+  }
   const manualMethod = MANUAL_TOPUP_METHOD_ALIASES[rawMethod];
   if (!manualMethod) {
     return { ok: false, error: "invalid_manual_method" };
   }
-  const rawAmount = Number(body.amountUsd ?? body.requestedAmountUsd);
+  // Item 16: no coercion -- "10"/true/"0x10" are not amounts.
+  const rawAmount =
+    typeof (body.amountUsd ?? body.requestedAmountUsd) === "number"
+      ? ((body.amountUsd ?? body.requestedAmountUsd) as number)
+      : NaN;
   if (!Number.isFinite(rawAmount) || rawAmount < MIN_TOPUP_USD || rawAmount > MAX_TOPUP_USD) {
     return { ok: false, error: "invalid_amount" };
   }
-  const reference = boundedString(body.receiptReference ?? body.reference ?? body.referenceNote, 200);
+  const reference = boundedString(
+    body.receiptReference ?? body.reference ?? body.referenceNote,
+    200,
+  );
   if (!reference) return { ok: false, error: "reference_required" };
   let receiptUrl: string | null = null;
   if (body.receiptUrl !== undefined && body.receiptUrl !== null && body.receiptUrl !== "") {
@@ -66,14 +85,26 @@ export function validateManualTopup(
     }
     receiptUrl = body.receiptUrl;
   }
+  if (
+    body.note !== undefined &&
+    body.note !== null &&
+    body.note !== "" &&
+    !boundedString(body.note, 500)
+  ) {
+    return { ok: false, error: "invalid_note" };
+  }
   return {
     ok: true,
     value: { manualMethod, amountUsd: roundUsd(rawAmount), reference, receiptUrl },
   };
 }
 
-export function validateStarsAmount(raw: unknown): { ok: true; stars: number } | { ok: false; error: string } {
-  const stars = raw === undefined || raw === null ? 100 : Number(raw);
+export function validateStarsAmount(
+  raw: unknown,
+): { ok: true; stars: number } | { ok: false; error: string } {
+  // Item 16: amount is required (no silent 100-star fallback) and must be a
+  // JSON integer number, never a coerced string/boolean.
+  const stars = typeof raw === "number" ? raw : NaN;
   if (!Number.isInteger(stars) || stars < MIN_STARS || stars > MAX_STARS) {
     return { ok: false, error: "invalid_stars_amount" };
   }
@@ -117,9 +148,20 @@ export interface WithdrawalInput {
 export function validateWithdrawal(
   body: Record<string, unknown>,
 ): { ok: true; value: WithdrawalInput } | { ok: false; error: string } {
-  const rawAmount = Number(body.amountUsd);
-  if (!Number.isFinite(rawAmount) || rawAmount < MIN_WITHDRAWAL_USD || rawAmount > MAX_WITHDRAWAL_USD) {
+  const rawAmount = typeof body.amountUsd === "number" ? body.amountUsd : NaN;
+  if (
+    !Number.isFinite(rawAmount) ||
+    rawAmount < MIN_WITHDRAWAL_USD ||
+    rawAmount > MAX_WITHDRAWAL_USD
+  ) {
     return { ok: false, error: "invalid_amount" };
+  }
+  const currency = typeof body.currency === "string" ? body.currency.toUpperCase() : null;
+  if (body.currency !== undefined && body.currency !== null && currency !== "USD") {
+    return { ok: false, error: "invalid_currency" };
+  }
+  if (body.method !== undefined && body.method !== null && typeof body.method !== "string") {
+    return { ok: false, error: "invalid_method" };
   }
   const method = typeof body.method === "string" ? body.method : "manual";
   if (!(WITHDRAWAL_METHODS as readonly string[]).includes(method)) {
@@ -158,7 +200,10 @@ export function validateRialTopup(
   }
   const amount = parseRialAmount(body);
   if (!amount.ok) return amount;
-  const reference = boundedString(body.receiptReference ?? body.reference ?? body.referenceNote, 200);
+  const reference = boundedString(
+    body.receiptReference ?? body.reference ?? body.referenceNote,
+    200,
+  );
   if (!reference) return { ok: false, error: "reference_required" };
   let receiptUrl: string | null = null;
   if (body.receiptUrl !== undefined && body.receiptUrl !== null && body.receiptUrl !== "") {
@@ -209,6 +254,9 @@ export function canTransitionWithdrawal(from: string, to: "paid" | "rejected"): 
 }
 
 /** Manual top-up state machine: pending -> confirmed | rejected | expired. */
-export function canTransitionTopup(from: string, to: "confirmed" | "rejected" | "expired"): boolean {
+export function canTransitionTopup(
+  from: string,
+  to: "confirmed" | "rejected" | "expired",
+): boolean {
   return from === "pending" && ["confirmed", "rejected", "expired"].includes(to);
 }

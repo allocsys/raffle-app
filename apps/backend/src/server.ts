@@ -1,6 +1,7 @@
 import { serve } from "@hono/node-server";
 import { app } from "@/index";
-import { envFromProcess } from "@/lib/env";
+import { envFromProcess, parsePort } from "@/lib/env";
+import { logger, reportError } from "@/lib/logger";
 import { awaitInflightDispatches, setOutboxProcessor } from "@/lib/outbox";
 import { closeDbClient } from "@/lib/db/client";
 import { checkDeadlines, processMessage } from "@/queues/consumer";
@@ -13,9 +14,9 @@ import { telegramFetch } from "@/lib/telegramDelivery";
 const env = envFromProcess();
 setOutboxProcessor(processMessage);
 
-const port = Number(process.env.PORT ?? 10000);
+const port = parsePort(process.env.PORT); // item 21: validated, default 10000
 const server = serve({ fetch: (req) => app.fetch(req, env), port }, (info) => {
-  console.log(`raffle backend listening on :${info.port}`);
+  logger.info("listening", { port: info.port });
 });
 
 let reconciling: Promise<void> | null = null;
@@ -24,7 +25,7 @@ function reconcile(): Promise<void> {
     try {
       await checkDeadlines(env);
     } catch (err) {
-      console.error("reconciler failed", err);
+      reportError(err, { msg: "reconciler_failed" }, env);
     } finally {
       reconciling = null;
     }
@@ -44,7 +45,7 @@ if (env.BOT_TOKEN && env.MINIAPP_ORIGIN.startsWith("https://")) {
         web_app: { url: env.MINIAPP_ORIGIN },
       },
     })
-    .catch((err) => console.error("menu button update failed", err));
+    .catch((err) => logger.error("menu_button_update_failed", { err }));
 }
 const reconcileTimer = setInterval(() => void reconcile(), 60_000);
 
@@ -59,11 +60,11 @@ const SHUTDOWN_DRAIN_BUDGET_MS = 20_000;
 let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) {
-    console.error(`second ${signal}; forcing exit`);
+    logger.error("shutdown_forced", { signal });
     process.exit(1);
   }
   shuttingDown = true;
-  console.log(`${signal} received; draining (budget ${SHUTDOWN_DRAIN_BUDGET_MS}ms)`);
+  logger.info("shutdown_draining", { signal, budgetMs: SHUTDOWN_DRAIN_BUDGET_MS });
   clearInterval(reconcileTimer);
   const deadline = Date.now() + SHUTDOWN_DRAIN_BUDGET_MS;
   const remaining = () => Math.max(0, deadline - Date.now());
@@ -71,21 +72,15 @@ async function shutdown(signal: string): Promise<void> {
   // Stop accepting; resolves when open connections finish. Bounded by the
   // same deadline so a hung keep-alive socket cannot block shutdown.
   const serverClosed = new Promise<void>((resolve) => server.close(() => resolve()));
-  await Promise.race([
-    serverClosed,
-    new Promise((resolve) => setTimeout(resolve, remaining())),
-  ]);
+  await Promise.race([serverClosed, new Promise((resolve) => setTimeout(resolve, remaining()))]);
   // Drain background work: current reconciler tick (incl. its dispatch
   // budget) and any fire-and-forget inline dispatches.
   if (reconciling) {
-    await Promise.race([
-      reconciling,
-      new Promise((resolve) => setTimeout(resolve, remaining())),
-    ]);
+    await Promise.race([reconciling, new Promise((resolve) => setTimeout(resolve, remaining()))]);
   }
   await awaitInflightDispatches(remaining());
   await closeDbClient(5);
-  console.log("shutdown complete");
+  logger.info("shutdown_complete");
   process.exit(0);
 }
 process.on("SIGTERM", () => void shutdown("SIGTERM"));

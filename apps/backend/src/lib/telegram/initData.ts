@@ -14,14 +14,29 @@ export type InitDataValidationResult =
   | { ok: true; user: TelegramWebAppUser; authDate: Date }
   | {
       ok: false;
-      reason: "missing_hash" | "missing_user" | "bad_signature" | "stale" | "future_auth_date" | "malformed_user";
+      reason:
+        | "missing_hash"
+        | "missing_user"
+        | "bad_signature"
+        | "stale"
+        | "future_auth_date"
+        | "malformed_user";
     };
 
 const encoder = new TextEncoder();
 const FUTURE_SKEW_SECONDS = 60;
 
-async function hmacSha256(key: ArrayBuffer | Uint8Array<ArrayBuffer>, message: string): Promise<ArrayBuffer> {
-  const cryptoKey = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+async function hmacSha256(
+  key: ArrayBuffer | Uint8Array<ArrayBuffer>,
+  message: string,
+): Promise<ArrayBuffer> {
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw",
+    key,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
   return crypto.subtle.sign("HMAC", cryptoKey, encoder.encode(message));
 }
 

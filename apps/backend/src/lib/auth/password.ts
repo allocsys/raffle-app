@@ -21,7 +21,11 @@ function fromBase64(b64: string): Uint8Array {
   return bytes;
 }
 
-async function deriveBits(password: string, salt: Uint8Array, iterations: number): Promise<ArrayBuffer> {
+async function deriveBits(
+  password: string,
+  salt: Uint8Array,
+  iterations: number,
+): Promise<ArrayBuffer> {
   const keyMaterial = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(password),

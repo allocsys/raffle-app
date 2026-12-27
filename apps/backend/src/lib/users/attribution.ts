@@ -1,9 +1,7 @@
 import type { DbClient } from "@/lib/db/client";
 import { isAttributionEligible, parseReferralParam } from "@/lib/referral";
 
-export type AttributionResult =
-  | { attributed: true }
-  | { attributed: false; reason: string };
+export type AttributionResult = { attributed: true } | { attributed: false; reason: string };
 
 /**
  * Attribute a new user to a referrer from a startapp/start param (opaque code preferred,

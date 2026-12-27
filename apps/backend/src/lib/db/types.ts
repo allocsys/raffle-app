@@ -39,7 +39,9 @@ export interface ItemRow {
   starts_at: Date | null;
   view_count: string; // bigint comes back as string
   draw_seed_hash: string | null;
-  draw_seed_secret: string | null;
+  /** Only selected by the draw executor (ITEM_COLUMNS_WITH_SECRET, item 22);
+   *  undefined on every other item read. Never serialised. */
+  draw_seed_secret?: string | null;
   ends_at: Date;
   created_at: Date;
 }
@@ -211,4 +213,7 @@ export interface NotificationRow {
   read_at: Date | null;
   created_at: Date;
   sent_at: Date | null;
+  /** Migration 0016 delivery staleness deadline (item 24); null only on
+   *  pre-0016 rows (delivery falls back to created_at + per-type TTL). */
+  expires_at: Date | null;
 }

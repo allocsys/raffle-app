@@ -171,6 +171,17 @@ suite("wave1 group B (Postgres integration)", () => {
       insert into notifications (user_id, type, title, body, metadata, status)
       values (${start}, 'announcement', ${tag + " resume"}, 'resume body',
               jsonb_build_object('broadcastId', ${broadcastId}::text), 'skipped')`;
+    // The resume scan is global (telegram_id > cursor), so any other
+    // suite's user above the fixture range is legitimately included.
+    // Count them up front and assert exact totals relative to that,
+    // instead of assuming an otherwise-empty users table (file order
+    // differs between local runs and CI).
+    const [others] = await sql<{ total: string; deliverable: string }[]>`
+      select count(*) as total,
+             count(*) filter (where coalesce(p.marketing, false)) as deliverable
+      from users u
+      left join notification_preferences p on p.user_id = u.telegram_id
+      where u.telegram_id > ${start + 3}`;
 
     const result = await runBroadcast(sql, {
       adminId,
@@ -181,12 +192,15 @@ suite("wave1 group B (Postgres integration)", () => {
     });
     if ("error" in result) throw new Error("resume rate-limited");
     expect(result.resumed).toBe(true);
-    expect(result.totalUsers).toBe(4);
-    expect(result.recipients).toBe(1); // only user+2 has marketing on
+    expect(result.totalUsers).toBe(4 + Number(others?.total ?? 0));
+    // Only user+2 of the fixture has marketing on.
+    expect(result.recipients).toBe(1 + Number(others?.deliverable ?? 0));
 
     const notes = await sql<{ user_id: string; title: string; status: string }[]>`
       select user_id, title, status from notifications
-      where metadata->>'broadcastId' = ${broadcastId} order by user_id`;
+      where metadata->>'broadcastId' = ${broadcastId}
+        and user_id >= ${start} and user_id < ${start + 4}
+      order by user_id`;
     expect(notes).toHaveLength(4); // first user not duplicated
     expect(notes.every((n) => n.title === `${tag} resume`)).toBe(true);
     expect(notes[2]?.status).toBe("pending");
@@ -324,20 +338,33 @@ suite("wave1 group B (Postgres integration)", () => {
       on conflict (user_id) do update set draw_results = false`;
     const now = new Date();
     const endingSoon = await seedItem({
-      status: "open", ticketsSold: 0, ticketCount: 200, rerollThreshold: 100,
+      status: "open",
+      ticketsSold: 0,
+      ticketCount: 200,
+      rerollThreshold: 100,
       endsAt: new Date(now.getTime() + 30 * 60_000),
     });
     const almostFull = await seedItem({
-      status: "open", ticketsSold: 95, ticketCount: 200, rerollThreshold: 100,
+      status: "open",
+      ticketsSold: 95,
+      ticketCount: 200,
+      rerollThreshold: 100,
       endsAt: new Date(now.getTime() + 2 * 24 * 3600_000),
     });
     const both = await seedItem({
-      status: "open", ticketsSold: 95, ticketCount: 200, rerollThreshold: 100,
+      status: "open",
+      ticketsSold: 95,
+      ticketCount: 200,
+      rerollThreshold: 100,
       endsAt: new Date(now.getTime() + 30 * 60_000),
     });
     const paused = await seedItem({
-      status: "open", ticketsSold: 0, ticketCount: 200, rerollThreshold: 100,
-      endsAt: new Date(now.getTime() + 30 * 60_000), isPaused: true,
+      status: "open",
+      ticketsSold: 0,
+      ticketCount: 200,
+      rerollThreshold: 100,
+      endsAt: new Date(now.getTime() + 30 * 60_000),
+      isPaused: true,
     });
     for (const itemId of [endingSoon, almostFull, both, paused]) {
       await sql`insert into watchlist_items (user_id, item_id)
@@ -357,7 +384,9 @@ suite("wave1 group B (Postgres integration)", () => {
       select user_id, type, status, body from notifications
       where user_id >= ${start} and user_id < ${start + 3} and type like 'watchlist_%'`;
     expect(notes).toHaveLength(11);
-    expect(notes.filter((n) => n.user_id === String(start + 2)).every((n) => n.status === "skipped")).toBe(true);
+    expect(
+      notes.filter((n) => n.user_id === String(start + 2)).every((n) => n.status === "skipped"),
+    ).toBe(true);
     expect(notes.some((n) => n.body.includes("almost full (95/100 tickets needed)"))).toBe(true);
     expect(notes.some((n) => n.body.includes("ends within the hour"))).toBe(true);
 
@@ -447,9 +476,14 @@ suite("wave1 group B (Postgres integration)", () => {
       first_name = 'Player' || (telegram_id - ${start}::bigint)
       where telegram_id in (${start}, ${start + 1}, ${start + 2})`;
     const referred: [number, number][] = [
-      [start, start + 3], [start, start + 4], [start, start + 5],
-      [start + 1, start + 6], [start + 1, start + 7], [start + 1, start + 8],
-      [start + 1, start + 9], [start + 1, start + 10],
+      [start, start + 3],
+      [start, start + 4],
+      [start, start + 5],
+      [start + 1, start + 6],
+      [start + 1, start + 7],
+      [start + 1, start + 8],
+      [start + 1, start + 9],
+      [start + 1, start + 10],
       [start + 2, start + 11],
     ];
     for (const [referrer, user] of referred) {
@@ -461,10 +495,7 @@ suite("wave1 group B (Postgres integration)", () => {
 
     const app = new Hono<{ Bindings: Env }>();
     app.route("/api/referral", referralRoute);
-    const { token } = await issueSessionToken(
-      { id: start, first_name: "Player0" },
-      env.BOT_TOKEN,
-    );
+    const { token } = await issueSessionToken({ id: start, first_name: "Player0" }, env.BOT_TOKEN);
     const headers = { Authorization: `Bearer ${token}` };
     const mine = await app.request("/api/referral", { headers }, env);
     expect(mine.status).toBe(200);

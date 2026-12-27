@@ -1,17 +1,15 @@
 import { Bot, webhookCallback } from "grammy";
+import { logger, reportError } from "@/lib/logger";
 import type { Env } from "@/lib/env";
 import { createDbClient } from "@/lib/db/client";
 import type { WalletTopupRequestRow } from "@/lib/db/types";
+import { topupColumns } from "@/lib/db/columns";
 import { applyTopupConfirmation } from "@/lib/payments/confirmation";
 import { validateStarsBinding } from "@/lib/payments/validation";
 import { upsertTelegramUser } from "@/lib/users/upsert";
 import { attributeReferral } from "@/lib/users/attribution";
 import { dispatchOutboxSoon } from "@/lib/outbox";
-import {
-  classifyTelegramError,
-  telegramFetch,
-  telegramPacer,
-} from "@/lib/telegramDelivery";
+import { classifyTelegramError, telegramFetch, telegramPacer } from "@/lib/telegramDelivery";
 
 // Thin bot: /start (+ referral attribution), Stars pre-checkout + successful_payment.
 // Webhook authenticity: Telegram secret_token header, validated by grammy
@@ -41,7 +39,7 @@ export function createBot(env: Env) {
       return await prev(method, payload, signal);
     } catch (err) {
       const classified = classifyTelegramError(err);
-      console.error("telegram bot api call failed", {
+      logger.error("telegram_bot_api_failed", {
         method,
         kind: classified.kind,
         status: classified.status,
@@ -84,9 +82,8 @@ export function createBot(env: Env) {
     const query = ctx.preCheckoutQuery;
     const sql = createDbClient(env);
     const [request] = await sql<WalletTopupRequestRow[]>`
-      select * from wallet_topup_requests
+      select ${topupColumns(sql)} from wallet_topup_requests
       where provider_ref = ${query.invoice_payload} and method = 'stars'
-      -- cache-bust: now()
     `;
     if (!request) {
       await ctx.answerPreCheckoutQuery(false, "This top-up request is no longer valid.");
@@ -105,7 +102,10 @@ export function createBot(env: Env) {
       return;
     }
     if (request.expires_at && new Date(request.expires_at).getTime() <= Date.now()) {
-      await ctx.answerPreCheckoutQuery(false, "This invoice has expired. Please create a new top-up.");
+      await ctx.answerPreCheckoutQuery(
+        false,
+        "This invoice has expired. Please create a new top-up.",
+      );
       return;
     }
     await ctx.answerPreCheckoutQuery(true);
@@ -115,9 +115,8 @@ export function createBot(env: Env) {
     const payment = ctx.message.successful_payment;
     const sql = createDbClient(env);
     const [request] = await sql<WalletTopupRequestRow[]>`
-      select * from wallet_topup_requests
+      select ${topupColumns(sql)} from wallet_topup_requests
       where provider_ref = ${payment.invoice_payload} and method = 'stars'
-      -- cache-bust: now()
     `;
     if (!request || request.status !== "pending") return;
 
@@ -137,10 +136,9 @@ export function createBot(env: Env) {
       },
     );
     if (!binding.ok) {
-      console.error("stars payment binding mismatch", {
-        requestId: request.id,
+      logger.error("stars_payment_binding_mismatch", {
+        topupRequestId: request.id,
         reason: binding.error,
-        chargeId: payment.telegram_payment_charge_id,
       });
       return;
     }
@@ -151,7 +149,6 @@ export function createBot(env: Env) {
     if (amountUsd === null) {
       const [rateRow] = await sql<{ stars_to_usd_rate: string }[]>`
         select stars_to_usd_rate from platform_settings where id = true
-        -- cache-bust: now()
       `;
       amountUsd = payment.total_amount * Number(rateRow?.stars_to_usd_rate ?? 0.015);
     }
@@ -164,7 +161,7 @@ export function createBot(env: Env) {
       });
     } catch (err) {
       // Unique charge-id violation = this charge already credited another request.
-      console.error("stars confirmation failed", request.id, err);
+      reportError(err, { msg: "stars_confirmation_failed", topupRequestId: request.id }, env);
       return;
     }
     dispatchOutboxSoon(sql, env);

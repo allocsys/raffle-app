@@ -37,7 +37,10 @@ describe("KYC date of birth / 18+ gate", () => {
     expect(validateDateOfBirth("2008-02-29", new Date("2026-03-01T00:00:00Z")).ok).toBe(true);
   });
   it("rejects future, impossible, malformed and >120 DOBs", () => {
-    expect(validateDateOfBirth("2026-12-28", now)).toEqual({ ok: false, error: "invalid_date_of_birth" });
+    expect(validateDateOfBirth("2026-12-28", now)).toEqual({
+      ok: false,
+      error: "invalid_date_of_birth",
+    });
     expect(validateDateOfBirth("2026-02-30", now).ok).toBe(false);
     expect(validateDateOfBirth("27-12-2008", now).ok).toBe(false);
     expect(validateDateOfBirth(20081227, now).ok).toBe(false);
@@ -65,7 +68,7 @@ describe("Stars quote-only", () => {
     expect(validateStarsAmount(1.5).ok).toBe(false);
     expect(validateStarsAmount(100_001).ok).toBe(false);
     expect(validateStarsAmount(100_000)).toEqual({ ok: true, stars: 100_000 });
-    expect(validateStarsAmount(undefined)).toEqual({ ok: true, stars: 100 });
+    expect(validateStarsAmount(undefined).ok).toBe(false); // item 16: required, no fallback
   });
 });
 
@@ -120,13 +123,30 @@ describe("payment/support config", () => {
     }
   });
   it("rejects unknown methods/keys, long instructions, bad URLs/usernames", () => {
-    expect(parsePaymentConfigUpdate({ paymentInstructions: { paypal: "x" } }, EMPTY_PAYMENT_CONFIG).ok).toBe(false);
-    expect(parsePaymentConfigUpdate({ paymentInstructions: { irr: "x".repeat(2001) } }, EMPTY_PAYMENT_CONFIG).ok).toBe(false);
-    expect(parsePaymentConfigUpdate({ paymentInstructions: {} }, EMPTY_PAYMENT_CONFIG).ok).toBe(false);
-    expect(parsePaymentConfigUpdate({ supportUrl: "http://example.com" }, EMPTY_PAYMENT_CONFIG).ok).toBe(false);
-    expect(parsePaymentConfigUpdate({ termsUrl: "javascript:alert(1)" }, EMPTY_PAYMENT_CONFIG).ok).toBe(false);
-    expect(parsePaymentConfigUpdate({ supportUsername: "no spaces!" }, EMPTY_PAYMENT_CONFIG).ok).toBe(false);
-    expect(parsePaymentConfigUpdate({ supportUsername: "abc" }, EMPTY_PAYMENT_CONFIG).ok).toBe(false);
+    expect(
+      parsePaymentConfigUpdate({ paymentInstructions: { paypal: "x" } }, EMPTY_PAYMENT_CONFIG).ok,
+    ).toBe(false);
+    expect(
+      parsePaymentConfigUpdate(
+        { paymentInstructions: { irr: "x".repeat(2001) } },
+        EMPTY_PAYMENT_CONFIG,
+      ).ok,
+    ).toBe(false);
+    expect(parsePaymentConfigUpdate({ paymentInstructions: {} }, EMPTY_PAYMENT_CONFIG).ok).toBe(
+      false,
+    );
+    expect(
+      parsePaymentConfigUpdate({ supportUrl: "http://example.com" }, EMPTY_PAYMENT_CONFIG).ok,
+    ).toBe(false);
+    expect(
+      parsePaymentConfigUpdate({ termsUrl: "javascript:alert(1)" }, EMPTY_PAYMENT_CONFIG).ok,
+    ).toBe(false);
+    expect(
+      parsePaymentConfigUpdate({ supportUsername: "no spaces!" }, EMPTY_PAYMENT_CONFIG).ok,
+    ).toBe(false);
+    expect(parsePaymentConfigUpdate({ supportUsername: "abc" }, EMPTY_PAYMENT_CONFIG).ok).toBe(
+      false,
+    );
     expect(parsePaymentConfigUpdate({ bogus: 1 }, EMPTY_PAYMENT_CONFIG).ok).toBe(false);
     expect(parsePaymentConfigUpdate({}, EMPTY_PAYMENT_CONFIG).ok).toBe(false);
   });
@@ -137,7 +157,9 @@ describe("payment/support config", () => {
     expect(parseSupportUsername(undefined)).toEqual({ ok: true, value: undefined });
   });
   it("stored junk instructions are dropped on read", () => {
-    expect(normalizePaymentInstructions({ irr: " ok ", evil: "x", crypto: 42, other: "  " })).toEqual({
+    expect(
+      normalizePaymentInstructions({ irr: " ok ", evil: "x", crypto: 42, other: "  " }),
+    ).toEqual({
       irr: "ok",
     });
     expect(normalizePaymentInstructions(null)).toEqual({});
@@ -157,10 +179,14 @@ describe("responsible-play limits", () => {
       value: { dailyDepositLimitUsd: null, dailyTicketSpendLimitUsd: null },
     });
     expect(parseLimitsUpdate({ dailyTicketSpendLimitUsd: null }, current).ok).toBe(true);
-    expect(parseLimitsUpdate({ dailyTicketSpendLimitUsd: "25.555" }, current)).toEqual({
+    expect(parseLimitsUpdate({ dailyTicketSpendLimitUsd: 25.555 }, current)).toEqual({
       ok: true,
       value: { dailyDepositLimitUsd: 100, dailyTicketSpendLimitUsd: 25.56 },
     });
+    // Item 16: string limits are coercion, rejected.
+    expect(parseLimitsUpdate({ dailyTicketSpendLimitUsd: "25.555" }, current).ok).toBe(false);
+    expect(parseLimitsUpdate({ dailyDepositLimitUsd: "0" }, current).ok).toBe(false);
+    expect(parseLimitsUpdate({ dailyDepositLimitUsd: true }, current).ok).toBe(false);
   });
   it("rejects negative, over-max, non-numeric, empty and unknown-key updates", () => {
     expect(parseLimitsUpdate({ dailyDepositLimitUsd: -1 }, current).ok).toBe(false);
@@ -197,14 +223,18 @@ describe("watchlist alerts", () => {
     rerollThreshold: 100,
   };
   it("ending_soon only inside the final hour of a live item", () => {
-    expect(watchlistAlertKinds({ ...base, endsAt: new Date("2026-12-27T12:59:00Z") }, now)).toEqual([
-      "ending_soon",
-    ]);
-    expect(watchlistAlertKinds({ ...base, endsAt: new Date("2026-12-27T13:00:00Z") }, now)).toEqual([
-      "ending_soon",
-    ]);
-    expect(watchlistAlertKinds({ ...base, endsAt: new Date("2026-12-27T13:00:01Z") }, now)).toEqual([]);
-    expect(watchlistAlertKinds({ ...base, endsAt: new Date("2026-12-27T11:59:00Z") }, now)).toEqual([]);
+    expect(watchlistAlertKinds({ ...base, endsAt: new Date("2026-12-27T12:59:00Z") }, now)).toEqual(
+      ["ending_soon"],
+    );
+    expect(watchlistAlertKinds({ ...base, endsAt: new Date("2026-12-27T13:00:00Z") }, now)).toEqual(
+      ["ending_soon"],
+    );
+    expect(watchlistAlertKinds({ ...base, endsAt: new Date("2026-12-27T13:00:01Z") }, now)).toEqual(
+      [],
+    );
+    expect(watchlistAlertKinds({ ...base, endsAt: new Date("2026-12-27T11:59:00Z") }, now)).toEqual(
+      [],
+    );
   });
   it("almost_full at >=90% of reroll threshold, stops at the threshold", () => {
     expect(watchlistAlertKinds({ ...base, ticketsSold: 89 }, now)).toEqual([]);

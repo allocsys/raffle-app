@@ -1,7 +1,13 @@
 // Discovery query parsing/validation (feed search, category/tags, sort) and
 // category/tag normalisation shared by the feed and admin item writes. Pure + tested.
 
-export const FEED_SORTS = ["ending_soon", "newest", "most_popular", "price_asc", "price_desc"] as const;
+export const FEED_SORTS = [
+  "ending_soon",
+  "newest",
+  "most_popular",
+  "price_asc",
+  "price_desc",
+] as const;
 export type FeedSort = (typeof FEED_SORTS)[number];
 
 export interface FeedQuery {

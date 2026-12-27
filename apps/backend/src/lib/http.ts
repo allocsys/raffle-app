@@ -6,9 +6,9 @@ export function isUuid(value: string | undefined | null): value is string {
 }
 
 /** Parse a JSON body; returns null on malformed/empty/non-object bodies. */
-export async function parseJsonBody<T extends Record<string, unknown>>(
-  req: { json: () => Promise<unknown> },
-): Promise<T | null> {
+export async function parseJsonBody<T extends Record<string, unknown>>(req: {
+  json: () => Promise<unknown>;
+}): Promise<T | null> {
   try {
     const body = await req.json();
     if (body === null || typeof body !== "object" || Array.isArray(body)) return null;

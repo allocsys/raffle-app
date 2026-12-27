@@ -12,15 +12,15 @@ describe("dedupeKeyForMessage", () => {
     expect(dedupeKeyForMessage({ type: "execute_draw", itemId: "item-1" })).toBe(
       "execute_draw:item-1",
     );
-    expect(
-      dedupeKeyForMessage({ type: "send_notification", notificationId: "n-1" }),
-    ).toBe("send_notification:n-1");
+    expect(dedupeKeyForMessage({ type: "send_notification", notificationId: "n-1" })).toBe(
+      "send_notification:n-1",
+    );
   });
 
   it("stars poll keys carry the generation so the chain cannot self-conflict", () => {
-    expect(
-      dedupeKeyForMessage({ type: "poll_payment_confirmation", topupRequestId: "t-1" }),
-    ).toBe("poll_stars_topup:t-1:0");
+    expect(dedupeKeyForMessage({ type: "poll_payment_confirmation", topupRequestId: "t-1" })).toBe(
+      "poll_stars_topup:t-1:0",
+    );
     expect(
       dedupeKeyForMessage({
         type: "poll_payment_confirmation",
@@ -93,7 +93,9 @@ describe("truncateError", () => {
   it("truncates and redacts bot tokens", () => {
     expect(truncateError(new Error("x".repeat(600)))).toHaveLength(500);
     expect(
-      truncateError(new Error("fetch https://api.telegram.org/bot123456:AAE-secret_token/sendMessage failed")),
+      truncateError(
+        new Error("fetch https://api.telegram.org/bot123456:AAE-secret_token/sendMessage failed"),
+      ),
     ).toBe("fetch https://api.telegram.org/bot<redacted>/sendMessage failed");
     expect(truncateError("plain")).toBe("plain");
   });

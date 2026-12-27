@@ -13,7 +13,11 @@ export function roundUsd(amount: number): number {
  * e.g. value $999, margin 15%, price $1 -> ceil(1148.85) = 1149.
  *      value $999, margin 15%, price $5 -> ceil(229.77) = 230.
  */
-export function deriveTicketCount(valueUsd: number, marginPct: number, ticketPriceUsd: number): number {
+export function deriveTicketCount(
+  valueUsd: number,
+  marginPct: number,
+  ticketPriceUsd: number,
+): number {
   return Math.ceil((valueUsd * (1 + marginPct / 100)) / ticketPriceUsd);
 }
 

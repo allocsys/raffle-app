@@ -1,10 +1,21 @@
 import { Hono } from "hono";
-import type { Env } from "@/lib/env";
-import { createDbClient } from "@/lib/db/client";
+import type { AppEnv } from "@/lib/appEnv";
+import { db, type DbClient } from "@/lib/db/client";
 import type { ItemRow, NotificationPreferencesRow, WalletTransactionRow } from "@/lib/db/types";
+import {
+  itemColumns,
+  notificationPreferenceColumns,
+  walletTransactionColumns,
+} from "@/lib/db/columns";
 import { requireAuth } from "@/api/middleware/auth";
-import { parseJsonBody } from "@/lib/http";
-import { isIsoDateString, pageResult, parsePageParams } from "@/lib/pagination";
+import { parseSchemaBody } from "@/lib/schema";
+import {
+  cursorTimestamp,
+  isCursorTimestamp,
+  isIsoDateString,
+  pageResult,
+  parsePageParams,
+} from "@/lib/pagination";
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   parsePreferencesUpdate,
@@ -14,12 +25,21 @@ import { toItemResponse } from "@/api/routes/items";
 import { parseLimitsUpdate } from "@/lib/gapfill";
 import { limitsResponse, loadDailyUsage, loadUserLimits } from "@/lib/limits";
 
-export const activityRoute = new Hono<{ Bindings: Env }>();
+export const activityRoute = new Hono<AppEnv>();
 
 const TX_TYPES = [
-  "topup_crypto", "topup_stars", "topup_irr", "topup_manual", "ticket_purchase",
-  "refund", "payout", "referral_bonus", "first_charge_bonus",
-  "withdrawal_hold", "withdrawal_refund", "admin_adjustment",
+  "topup_crypto",
+  "topup_stars",
+  "topup_irr",
+  "topup_manual",
+  "ticket_purchase",
+  "refund",
+  "payout",
+  "referral_bonus",
+  "first_charge_bonus",
+  "withdrawal_hold",
+  "withdrawal_refund",
+  "admin_adjustment",
 ] as const;
 
 /**
@@ -37,11 +57,11 @@ activityRoute.get("/tickets", requireAuth("read"), async (c) => {
   const page = parsePageParams((k) => c.req.query(k), 20, 100);
   if (!page) return c.json({ error: "invalid_pagination" }, 400);
   const k = page.cursor;
-  if (k && !(k.length === 2 && isIsoDateString(k[0]) && typeof k[1] === "string")) {
+  if (k && !(k.length === 2 && isCursorTimestamp(k[0]) && typeof k[1] === "string")) {
     return c.json({ error: "invalid_cursor" }, 400);
   }
   const me = c.var.telegramUser.id;
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   type Row = ItemRow & {
     quantity: string;
     ticket_numbers: number[];
@@ -49,12 +69,14 @@ activityRoute.get("/tickets", requireAuth("read"), async (c) => {
     last_purchased_at: Date;
     draw_status: string | null;
     winner_user_id: string | null;
+    cursor_ts: string;
   };
   const rows = await sql<Row[]>`
-    select i.*, count(t.id) as quantity,
+    select ${itemColumns(sql, "i")}, count(t.id) as quantity,
       array_agg(t.ticket_number order by t.ticket_number) as ticket_numbers,
       min(t.created_at) as first_purchased_at, max(t.created_at) as last_purchased_at,
-      d.status as draw_status, d.winner_user_id
+      d.status as draw_status, d.winner_user_id,
+      to_char(max(t.created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
     from tickets t
     join items i on i.id = t.item_id
     left join draws d on d.item_id = i.id
@@ -67,10 +89,9 @@ activityRoute.get("/tickets", requireAuth("read"), async (c) => {
     ${k ? sql`having (max(t.created_at), i.id) < (${k[0] as string}::timestamptz, ${k[1] as string}::uuid)` : sql``}
     order by max(t.created_at) desc, i.id desc
     limit ${page.limit + 1}
-    -- cache-bust: now()
   `;
   const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
-    new Date(r.last_purchased_at).toISOString(),
+    cursorTimestamp(r, r.last_purchased_at),
     r.id,
   ]);
   return c.json({
@@ -102,7 +123,7 @@ activityRoute.get("/tickets", requireAuth("read"), async (c) => {
 activityRoute.get("/activity", requireAuth("read"), async (c) => {
   const parsed = parseActivityQuery((key) => c.req.query(key));
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const { rows, nextCursor } = await fetchActivity(sql, c.var.telegramUser.id, parsed.value);
   return c.json({ activity: rows.map(toActivityResponse), nextCursor });
 });
@@ -134,25 +155,38 @@ export function parseActivityQuery(
   const page = parsePageParams(query, 50, 100);
   if (!page) return { ok: false, error: "invalid_pagination" };
   const k = page.cursor;
-  if (k && !(k.length === 2 && isIsoDateString(k[0]) && typeof k[1] === "string")) {
+  if (k && !(k.length === 2 && isCursorTimestamp(k[0]) && typeof k[1] === "string")) {
     return { ok: false, error: "invalid_cursor" };
   }
-  return { ok: true, value: { type, direction: direction as "credit" | "debit" | null, from, to, limit: page.limit, cursor: k } };
+  return {
+    ok: true,
+    value: {
+      type,
+      direction: direction as "credit" | "debit" | null,
+      from,
+      to,
+      limit: page.limit,
+      cursor: k,
+    },
+  };
 }
 
 export type ActivityRow = WalletTransactionRow & {
   item_title: string | null;
   item_ticket_price: string | null;
+  cursor_ts: string;
 };
 
 export async function fetchActivity(
-  sql: ReturnType<typeof createDbClient>,
+  sql: DbClient,
   userId: number,
   q: ActivityQuery,
 ): Promise<{ rows: ActivityRow[]; nextCursor: string | null }> {
   const k = q.cursor;
   const rows = await sql<ActivityRow[]>`
-    select t.*, i.title as item_title, i.ticket_price_usd as item_ticket_price
+    select ${walletTransactionColumns(sql, "t")}, i.title as item_title,
+      i.ticket_price_usd as item_ticket_price,
+      to_char(t.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
     from wallet_transactions t
     left join items i on i.id = t.reference_id
     where t.user_id = ${userId}
@@ -164,10 +198,9 @@ export async function fetchActivity(
       ${k ? sql`and (t.created_at, t.id) < (${k[0] as string}::timestamptz, ${k[1] as string}::uuid)` : sql``}
     order by t.created_at desc, t.id desc
     limit ${q.limit + 1}
-    -- cache-bust: now()
   `;
   const { page, nextCursor } = pageResult(rows, q.limit, (r) => [
-    new Date(r.created_at).toISOString(),
+    cursorTimestamp(r, r.created_at),
     r.id,
   ]);
   return { rows: page, nextCursor };
@@ -190,15 +223,17 @@ export function toActivityResponse(t: ActivityRow) {
     amountUsd: Number(t.amount_usd),
     currency: typeof meta.currency === "string" ? meta.currency : "USD",
     amountRial: metaNumber("amountRial"),
-    amountToman: metaNumber("amountRial") === null ? null : (metaNumber("amountRial") as number) / 10,
+    amountToman:
+      metaNumber("amountRial") === null ? null : (metaNumber("amountRial") as number) / 10,
     lockedRateTomanPerUsd: metaNumber("lockedRateTomanPerUsd"),
     quotedAmountUsd: metaNumber("quotedAmountUsd"),
     usdHeld: metaNumber("usdHeld"),
     type: t.type,
     createdAt: new Date(t.created_at).getTime(),
-    itemId: t.type === "ticket_purchase" || t.type === "refund" || t.type === "payout"
-      ? t.reference_id
-      : undefined,
+    itemId:
+      t.type === "ticket_purchase" || t.type === "refund" || t.type === "payout"
+        ? t.reference_id
+        : undefined,
     itemTitle: t.item_title ?? undefined,
     quantity,
   };
@@ -215,10 +250,9 @@ function prefsResponse(row: NotificationPreferencesRow | undefined): Notificatio
 
 // GET /api/me/notification-preferences -> { preferences: {drawResults, walletActivity, marketing} }
 activityRoute.get("/notification-preferences", requireAuth("read"), async (c) => {
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const [row] = await sql<NotificationPreferencesRow[]>`
-    select * from notification_preferences where user_id = ${c.var.telegramUser.id}
-    -- cache-bust: now()
+    select ${notificationPreferenceColumns(sql)} from notification_preferences where user_id = ${c.var.telegramUser.id}
   `;
   return c.json({ preferences: prefsResponse(row) });
 });
@@ -226,13 +260,17 @@ activityRoute.get("/notification-preferences", requireAuth("read"), async (c) =>
 // PUT /api/me/notification-preferences { drawResults?, walletActivity?, marketing? }
 // Partial update; at least one boolean required. Honoured by the Telegram notifier.
 activityRoute.put("/notification-preferences", requireAuth("write"), async (c) => {
-  const body = await parseJsonBody<Record<string, unknown>>(c.req);
-  if (!body) return c.json({ error: "invalid_json" }, 400);
-  const parsed = parsePreferencesUpdate(body);
+  const parsedBody = await parseSchemaBody(c.req, {
+    drawResults: { type: "boolean", error: "invalid_preferences" },
+    walletActivity: { type: "boolean", error: "invalid_preferences" },
+    marketing: { type: "boolean", error: "invalid_preferences" },
+  });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const parsed = parsePreferencesUpdate(parsedBody.body);
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const [existing] = await sql<NotificationPreferencesRow[]>`
-    select * from notification_preferences where user_id = ${c.var.telegramUser.id}
+    select ${notificationPreferenceColumns(sql)} from notification_preferences where user_id = ${c.var.telegramUser.id}
   `;
   const merged = { ...prefsResponse(existing), ...parsed.value };
   const [row] = await sql<NotificationPreferencesRow[]>`
@@ -243,7 +281,7 @@ activityRoute.put("/notification-preferences", requireAuth("write"), async (c) =
           wallet_activity = excluded.wallet_activity,
           marketing = excluded.marketing,
           updated_at = now()
-    returning *
+    returning ${notificationPreferenceColumns(sql)}
   `;
   return c.json({ preferences: prefsResponse(row) });
 });
@@ -253,7 +291,7 @@ activityRoute.put("/notification-preferences", requireAuth("write"), async (c) =
 //           ticketSpendRemainingTodayUsd, dayStartUtc, resetsAt} }
 // Null limit = no limit. Usage is per UTC day (see lib/limits.ts for what counts).
 activityRoute.get("/limits", requireAuth("read"), async (c) => {
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const [limits, usage] = await Promise.all([
     loadUserLimits(sql, c.var.telegramUser.id),
     loadDailyUsage(sql, c.var.telegramUser.id),
@@ -265,11 +303,17 @@ activityRoute.get("/limits", requireAuth("read"), async (c) => {
 // Partial update; 0/null clears a limit. Lowering below today's usage is allowed
 // and blocks further deposits/purchases until UTC midnight. Same response as GET.
 activityRoute.put("/limits", requireAuth("write"), async (c) => {
-  const body = await parseJsonBody<Record<string, unknown>>(c.req);
-  if (!body) return c.json({ error: "invalid_json" }, 400);
-  const sql = createDbClient(c.env);
+  const limitField = { type: "number", nullable: true } as const;
+  const parsedBody = await parseSchemaBody(c.req, {
+    dailyDepositLimitUsd: { ...limitField, error: "invalid_deposit_limit" },
+    dailyTicketSpendLimitUsd: { ...limitField, error: "invalid_ticket_spend_limit" },
+    depositLimitUsd: { ...limitField, error: "invalid_deposit_limit" },
+    ticketSpendLimitUsd: { ...limitField, error: "invalid_ticket_spend_limit" },
+  });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const sql = db(c);
   const current = await loadUserLimits(sql, c.var.telegramUser.id);
-  const parsed = parseLimitsUpdate(body, current);
+  const parsed = parseLimitsUpdate(parsedBody.body, current);
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   await sql`
     update users

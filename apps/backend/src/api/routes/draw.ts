@@ -1,10 +1,10 @@
 import { Hono } from "hono";
-import type { Env } from "@/lib/env";
-import { createDbClient } from "@/lib/db/client";
+import type { AppEnv } from "@/lib/appEnv";
+import { db } from "@/lib/db/client";
 import { requireAuth } from "@/api/middleware/auth";
 import { isUuid } from "@/lib/http";
 
-export const drawRoute = new Hono<{ Bindings: Env }>();
+export const drawRoute = new Hono<AppEnv>();
 
 interface DrawWithContextRow {
   status: "pending" | "completed" | "rerolled";
@@ -24,7 +24,7 @@ interface DrawWithContextRow {
 drawRoute.get("/:itemId/draw", requireAuth("read"), async (c) => {
   const itemId = c.req.param("itemId");
   if (!isUuid(itemId)) return c.json({ error: "invalid_id" }, 400);
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const [draw] = await sql<DrawWithContextRow[]>`
     select d.status, d.winning_ticket_number, d.seed, d.seed_hash, d.transcript,
       i.title as item_title, i.ticket_count as total_tickets, i.tickets_sold,
@@ -33,7 +33,6 @@ drawRoute.get("/:itemId/draw", requireAuth("read"), async (c) => {
     join items i on i.id = d.item_id
     left join users u on u.telegram_id = d.winner_user_id
     where d.item_id = ${itemId}
-    -- cache-bust: now()
   `;
   if (!draw) return c.json({ error: "not_found" }, 404);
   const resolved = draw.status === "completed" || draw.status === "rerolled";

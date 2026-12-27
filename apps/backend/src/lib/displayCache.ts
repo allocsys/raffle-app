@@ -25,8 +25,7 @@ export const WINNERS_CACHE_TTL_MS = 20_000;
 //  - payment-config is public and identical for everyone.
 //  - winners/categories/rate are authenticated reads: private, short.
 //  - everything else defaults to no-store (middleware in index.ts).
-export const PAYMENT_CONFIG_CACHE_CONTROL =
-  "public, max-age=30, stale-while-revalidate=60";
+export const PAYMENT_CONFIG_CACHE_CONTROL = "public, max-age=30, stale-while-revalidate=60";
 export const PRIVATE_SHORT_CACHE_CONTROL = "private, max-age=15";
 export const NO_STORE_CACHE_CONTROL = "no-store";
 
@@ -65,11 +64,7 @@ function ifNoneMatchMatches(header: string | undefined, etag: string): boolean {
  * JSON response with Cache-Control + ETag; honours If-None-Match with a
  * bodyless 304 carrying the same validators.
  */
-export function jsonWithEtag(
-  c: Context,
-  body: unknown,
-  cacheControl: string,
-): Response {
+export function jsonWithEtag(c: Context, body: unknown, cacheControl: string): Response {
   const etag = etagForBody(body);
   c.header("Cache-Control", cacheControl);
   c.header("ETag", etag);

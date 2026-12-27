@@ -52,7 +52,11 @@ export interface StarsQuote {
   expiresAt: number;
 }
 
-export function quoteStars(amountStars: number, starsToUsdRate: number, now: number = Date.now()): StarsQuote {
+export function quoteStars(
+  amountStars: number,
+  starsToUsdRate: number,
+  now: number = Date.now(),
+): StarsQuote {
   return {
     amountStars,
     quotedAmountUsd: roundUsd(amountStars * starsToUsdRate),
@@ -214,7 +218,11 @@ export function parsePaymentConfigUpdate(
       if (!method) return { ok: false, error: "invalid_payment_method" };
       if (value === null || value === "") {
         delete next.paymentInstructions[method];
-      } else if (typeof value === "string" && value.trim().length <= MAX_PAYMENT_INSTRUCTION_LENGTH && value.trim()) {
+      } else if (
+        typeof value === "string" &&
+        value.trim().length <= MAX_PAYMENT_INSTRUCTION_LENGTH &&
+        value.trim()
+      ) {
         next.paymentInstructions[method] = value.trim();
       } else {
         return { ok: false, error: "invalid_payment_instructions" };
@@ -264,8 +272,9 @@ function parseLimitValue(
   raw: unknown,
 ): { ok: true; value: number | null | undefined } | { ok: false } {
   if (raw === undefined) return { ok: true, value: undefined };
-  if (raw === null || raw === 0 || raw === "0") return { ok: true, value: null };
-  const amount = typeof raw === "number" || typeof raw === "string" ? Number(raw) : NaN;
+  if (raw === null || raw === 0) return { ok: true, value: null };
+  // Item 16: limits are JSON numbers; "25"/true are rejected, not coerced.
+  const amount = typeof raw === "number" ? raw : NaN;
   if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_DAILY_LIMIT_USD) return { ok: false };
   const rounded = roundUsd(amount);
   if (rounded <= 0) return { ok: false };
@@ -303,7 +312,8 @@ export function parseLimitsUpdate(
   return {
     ok: true,
     value: {
-      dailyDepositLimitUsd: deposit.value === undefined ? current.dailyDepositLimitUsd : deposit.value,
+      dailyDepositLimitUsd:
+        deposit.value === undefined ? current.dailyDepositLimitUsd : deposit.value,
       dailyTicketSpendLimitUsd:
         spend.value === undefined ? current.dailyTicketSpendLimitUsd : spend.value,
     },
@@ -392,6 +402,11 @@ export function watchlistAlertNotification(
     type: "watchlist_almost_full",
     title: "Almost full",
     body: `"${item.title}" on your watchlist is almost full (${item.ticketsSold}/${item.rerollThreshold} tickets needed).`,
-    metadata: { itemId: item.id, kind, ticketsSold: item.ticketsSold, rerollThreshold: item.rerollThreshold },
+    metadata: {
+      itemId: item.id,
+      kind,
+      ticketsSold: item.ticketsSold,
+      rerollThreshold: item.rerollThreshold,
+    },
   };
 }

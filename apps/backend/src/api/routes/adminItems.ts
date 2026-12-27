@@ -1,18 +1,22 @@
 import { Hono } from "hono";
 import type { Env } from "@/lib/env";
-import { createDbClient } from "@/lib/db/client";
+import type { AppEnv } from "@/lib/appEnv";
+import { db } from "@/lib/db/client";
 import type { ItemRow } from "@/lib/db/types";
+import { itemColumns } from "@/lib/db/columns";
 import { requireAdminAuth } from "@/api/middleware/adminAuth";
 import { deriveTicketCount, requiredTicketCount, roundUsd } from "@/lib/economics";
 import { generateDrawSeed, sha256Hex } from "@/lib/draw/fairness";
-import { isHttpsUrl, isUuid, parseJsonBody } from "@/lib/http";
+import { isHttpsUrl, isUuid } from "@/lib/http";
+import { EMPTY_BODY_SCHEMA, parseSchemaBody, type Schema } from "@/lib/schema";
+import { cursorTimestamp, isCursorTimestamp, pageResult, parsePageParams } from "@/lib/pagination";
 import { writeAdminAudit } from "@/lib/audit";
 import { normalizeSlug, normalizeTags } from "@/lib/discovery";
 import { decideEnd, decidePause, decideResume } from "@/lib/adminControl";
 import { dispatchOutboxSoon, enqueueOutbox } from "@/lib/outbox";
 import { invalidateCategoriesCache } from "@/lib/displayCache";
 
-export const adminItemsRoute = new Hono<{ Bindings: Env }>();
+export const adminItemsRoute = new Hono<AppEnv>();
 
 // Item 14: any successful admin item write (create/update incl. category/
 // tags, pause/resume/end, featured, clone, delete) invalidates the cached
@@ -91,7 +95,27 @@ class ValidationError extends Error {
   }
 }
 
-function validateItemFields(body: ItemWriteBody | null, opts: { requireFutureEndsAt: boolean }): ValidatedItemFields {
+// Item 16 wire schema for item create/update (Beta ListingInput shape,
+// incl. null imageUrl/ticketCountOverride/category/startsAt).
+export const ITEM_WRITE_SCHEMA: Schema = {
+  title: { type: "string", error: "invalid_title" },
+  description: { type: "string", nullable: true, error: "invalid_description" },
+  imageUrl: { type: "string", nullable: true, error: "invalid_image_url" },
+  valueUsd: { type: "number", error: "invalid_value" },
+  marginPct: { type: "number", error: "invalid_margin" },
+  ticketPriceUsd: { type: "number", error: "invalid_ticket_price" },
+  ticketCountOverride: { type: "integer", nullable: true, error: "invalid_ticket_count" },
+  endsAt: { type: "string", error: "invalid_ends_at" },
+  category: { type: "string", nullable: true, error: "invalid_category" },
+  tags: { type: "array", nullable: true, error: "invalid_tags" },
+  isFeatured: { type: "boolean", error: "invalid_is_featured" },
+  startsAt: { type: "string", nullable: true, error: "invalid_starts_at" },
+};
+
+function validateItemFields(
+  body: ItemWriteBody | null,
+  opts: { requireFutureEndsAt: boolean },
+): ValidatedItemFields {
   const title = typeof body?.title === "string" ? body.title.trim() : "";
   if (!title || title.length > 200) {
     throw new ValidationError("invalid_title", "Title is required (max 200 chars).");
@@ -106,17 +130,20 @@ function validateItemFields(body: ItemWriteBody | null, opts: { requireFutureEnd
   }
   const imageUrl = trimmedImageUrl ? trimmedImageUrl : null;
 
-  const valueUsd = Number(body?.valueUsd);
+  const valueUsd = typeof body?.valueUsd === "number" ? body.valueUsd : NaN;
   if (!Number.isFinite(valueUsd) || valueUsd <= 0 || valueUsd > 1_000_000) {
     throw new ValidationError("invalid_value", "Item value must be between $0 and $1,000,000.");
   }
-  const marginPct = Number(body?.marginPct);
+  const marginPct = typeof body?.marginPct === "number" ? body.marginPct : NaN;
   if (!Number.isFinite(marginPct) || marginPct < 0 || marginPct > 200) {
     throw new ValidationError("invalid_margin", "Margin must be between 0% and 200%.");
   }
-  const ticketPriceUsd = Number(body?.ticketPriceUsd);
+  const ticketPriceUsd = typeof body?.ticketPriceUsd === "number" ? body.ticketPriceUsd : NaN;
   if (!Number.isFinite(ticketPriceUsd) || ticketPriceUsd < 0.01 || ticketPriceUsd > 10_000) {
-    throw new ValidationError("invalid_ticket_price", "Ticket price must be between $0.01 and $10,000.");
+    throw new ValidationError(
+      "invalid_ticket_price",
+      "Ticket price must be between $0.01 and $10,000.",
+    );
   }
 
   // Canonical economics (audit P0-1): counts divide by ticket price; threshold is the
@@ -125,9 +152,12 @@ function validateItemFields(body: ItemWriteBody | null, opts: { requireFutureEnd
   let ticketCount = deriveTicketCount(valueUsd, marginPct, ticketPriceUsd);
   const override = body?.ticketCountOverride;
   if (override !== undefined && override !== null) {
-    const parsed = Number(override);
+    const parsed = typeof override === "number" ? override : NaN;
     if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 1_000_000) {
-      throw new ValidationError("invalid_ticket_count", "Ticket count must be a positive whole number (max 1,000,000).");
+      throw new ValidationError(
+        "invalid_ticket_count",
+        "Ticket count must be a positive whole number (max 1,000,000).",
+      );
     }
     ticketCount = parsed;
   }
@@ -143,7 +173,10 @@ function validateItemFields(body: ItemWriteBody | null, opts: { requireFutureEnd
     throw new ValidationError("invalid_ends_at", "A valid end date/time is required.");
   }
   if (endsAt.getTime() > Date.now() + 2 * 365 * 24 * 60 * 60 * 1000) {
-    throw new ValidationError("invalid_ends_at", "End date is too far in the future (max 2 years).");
+    throw new ValidationError(
+      "invalid_ends_at",
+      "End date is too far in the future (max 2 years).",
+    );
   }
   if (opts.requireFutureEndsAt && endsAt.getTime() <= Date.now()) {
     throw new ValidationError("invalid_ends_at", "End date must be in the future.");
@@ -153,7 +186,10 @@ function validateItemFields(body: ItemWriteBody | null, opts: { requireFutureEnd
   if (body?.category !== undefined && body.category !== null && body.category !== "") {
     category = normalizeSlug(body.category);
     if (!category) {
-      throw new ValidationError("invalid_category", "Category must be a slug (a-z, 0-9, -, _; max 64).");
+      throw new ValidationError(
+        "invalid_category",
+        "Category must be a slug (a-z, 0-9, -, _; max 64).",
+      );
     }
   }
   const tags = normalizeTags(body?.tags);
@@ -192,10 +228,17 @@ function validateItemFields(body: ItemWriteBody | null, opts: { requireFutureEnd
   };
 }
 
-// GET /admin/items?q=&status=&category=&featured=true&limit= (default 200, max 500)
+// GET /admin/items?q=&status=&category=&featured=true&limit=&cursor=
+// (default limit 200, max 500; invalid limit/featured/status are 400s, no
+// silent fallback/clamp). Featured first, then newest, id tiebreaker;
+// keyset cursor [featuredRank, createdAtMicroseconds, id] (item 23).
+// -> { items, nextCursor } (nextCursor additive).
 adminItemsRoute.get("/", requireAdminAuth(), async (c) => {
   const status = c.req.query("status");
-  if (status && !["open","drawing","sold_out","completed","rerolled","refunded"].includes(status)) {
+  if (
+    status &&
+    !["open", "drawing", "sold_out", "completed", "rerolled", "refunded"].includes(status)
+  ) {
     return c.json({ error: "invalid_status" }, 400);
   }
   const rawCategory = c.req.query("category");
@@ -203,51 +246,82 @@ adminItemsRoute.get("/", requireAdminAuth(), async (c) => {
   if (rawCategory && !category) return c.json({ error: "invalid_category" }, 400);
   const q = c.req.query("q")?.trim() ?? "";
   if (q.length > 100) return c.json({ error: "invalid_query" }, 400);
-  const parsedLimit = parseInt(c.req.query("limit") ?? "", 10);
-  const limit = Number.isNaN(parsedLimit) || parsedLimit <= 0 ? 200 : Math.min(parsedLimit, 500);
-  const sql = createDbClient(c.env);
+  const rawFeatured = c.req.query("featured");
+  if (rawFeatured !== undefined && !["true", "false", "1", "0"].includes(rawFeatured)) {
+    return c.json({ error: "invalid_featured" }, 400);
+  }
+  const featuredOnly = rawFeatured === "true" || rawFeatured === "1";
+  const page = parsePageParams((k) => c.req.query(k), 200, 500);
+  if (!page) return c.json({ error: "invalid_pagination" }, 400);
+  const k = page.cursor;
+  if (
+    k &&
+    !(
+      k.length === 3 &&
+      (k[0] === 0 || k[0] === 1) &&
+      isCursorTimestamp(k[1]) &&
+      isUuid(k[2] as string)
+    )
+  ) {
+    return c.json({ error: "invalid_cursor" }, 400);
+  }
+  const sql = db(c);
   const pattern = q ? `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%` : null;
-  const items = await sql<ItemRow[]>`
-    select * from items
+  const items = await sql<(ItemRow & { cursor_ts: string })[]>`
+    select ${itemColumns(sql)},
+           to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
+    from items
     where true
       ${status ? sql`and status = ${status}` : sql``}
       ${category ? sql`and category = ${category}` : sql``}
-      ${c.req.query("featured") === "true" ? sql`and is_featured = true` : sql``}
+      ${featuredOnly ? sql`and is_featured = true` : sql``}
       ${pattern ? sql`and (title ilike ${pattern} escape '\\' or description ilike ${pattern} escape '\\')` : sql``}
-    order by is_featured desc, created_at desc
-    limit ${limit}
-    -- cache-bust: now()
+      ${
+        k
+          ? sql`and ((case when is_featured then 0 else 1 end) > ${k[0] as number}
+          or ((case when is_featured then 0 else 1 end) = ${k[0] as number}
+              and (created_at, id) < (${k[1] as string}::timestamptz, ${k[2] as string}::uuid)))`
+          : sql``
+      }
+    order by is_featured desc, created_at desc, id desc
+    limit ${page.limit + 1}
   `;
-  return c.json({ items: items.map(toItemResponse) });
+  const { page: pageRows, nextCursor } = pageResult(items, page.limit, (r) => [
+    r.is_featured ? 0 : 1,
+    cursorTimestamp(r, r.created_at),
+    r.id,
+  ]);
+  return c.json({ items: pageRows.map(toItemResponse), nextCursor });
 });
 
 adminItemsRoute.get("/:id", requireAdminAuth(), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const [item] = await sql<ItemRow[]>`
-    select * from items where id = ${id}
-    -- cache-bust: now()
+    select ${itemColumns(sql)} from items where id = ${id}
   `;
   if (!item) return c.json({ error: "not_found" }, 404);
   return c.json({ item: toItemResponse(item) });
 });
 
 adminItemsRoute.post("/", requireAdminAuth(), async (c) => {
-  const body = await parseJsonBody<ItemWriteBody & Record<string, unknown>>(c.req);
-  if (!body) return c.json({ error: "invalid_json" }, 400);
+  const parsedBody = await parseSchemaBody(c.req, ITEM_WRITE_SCHEMA);
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const body = parsedBody.body as ItemWriteBody & Record<string, unknown>;
   let fields: ValidatedItemFields;
   try {
     fields = validateItemFields(body, { requireFutureEndsAt: true });
   } catch (err) {
-    if (err instanceof ValidationError) return c.json({ error: err.code, message: err.message }, 400);
+    if (err instanceof ValidationError)
+      return c.json({ error: err.code, message: err.message }, 400);
     throw err;
   }
 
   // Commit-reveal: generate the draw seed now, publish only its hash.
   const seed = generateDrawSeed();
   const seedHash = await sha256Hex(seed);
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const item = await sql.begin(async (tx) => {
     const [created] = await tx<ItemRow[]>`
       insert into items (
@@ -258,10 +332,10 @@ adminItemsRoute.post("/", requireAdminAuth(), async (c) => {
         ${fields.title}, ${fields.description}, ${fields.imageUrl}, ${fields.valueUsd},
         ${fields.ticketPriceUsd}, ${fields.marginPct / FRACTION_TO_PERCENT},
         ${fields.ticketCount}, ${fields.rerollThreshold}, ${fields.endsAt}, ${seedHash}, ${seed},
-        ${fields.category}, ${tx.array(fields.tags)}, ${fields.isFeatured},
+        ${fields.category}, ${fields.tags}::text[], ${fields.isFeatured},
         ${fields.isFeatured ? new Date() : null}, ${fields.startsAt}
       )
-      returning *
+      returning ${itemColumns(tx)}
     `;
     if (created) {
       await writeAdminAudit(tx, {
@@ -269,7 +343,12 @@ adminItemsRoute.post("/", requireAdminAuth(), async (c) => {
         action: "item.create",
         entityType: "item",
         entityId: created.id,
-        metadata: { title: fields.title, valueUsd: fields.valueUsd, ticketCount: fields.ticketCount, rerollThreshold: fields.rerollThreshold },
+        metadata: {
+          title: fields.title,
+          valueUsd: fields.valueUsd,
+          ticketCount: fields.ticketCount,
+          rerollThreshold: fields.rerollThreshold,
+        },
       });
     }
     return created ?? null;
@@ -284,19 +363,23 @@ adminItemsRoute.post("/", requireAdminAuth(), async (c) => {
 adminItemsRoute.put("/:id", requireAdminAuth(), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
-  const body = await parseJsonBody<ItemWriteBody & Record<string, unknown>>(c.req);
-  if (!body) return c.json({ error: "invalid_json" }, 400);
+  const parsedBody = await parseSchemaBody(c.req, ITEM_WRITE_SCHEMA);
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const body = parsedBody.body as ItemWriteBody & Record<string, unknown>;
   let fields: ValidatedItemFields;
   try {
     fields = validateItemFields(body, { requireFutureEndsAt: false });
   } catch (err) {
-    if (err instanceof ValidationError) return c.json({ error: err.code, message: err.message }, 400);
+    if (err instanceof ValidationError)
+      return c.json({ error: err.code, message: err.message }, 400);
     throw err;
   }
 
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const result = await sql.begin(async (tx) => {
-    const [existing] = await tx<ItemRow[]>`select * from items where id = ${id} for update`;
+    const [existing] = await tx<
+      ItemRow[]
+    >`select ${itemColumns(tx)} from items where id = ${id} for update`;
     if (!existing) return { error: "not_found" as const, status: 404 as const };
 
     const economicsChanged =
@@ -357,13 +440,13 @@ adminItemsRoute.put("/:id", requireAdminAuth(), async (c) => {
           value_usd = ${fields.valueUsd}, ticket_price_usd = ${fields.ticketPriceUsd},
           margin_pct = ${fields.marginPct / FRACTION_TO_PERCENT},
           ticket_count = ${fields.ticketCount}, reroll_threshold = ${fields.rerollThreshold},
-          ends_at = ${fields.endsAt}, category = ${category}, tags = ${tx.array(tags)},
+          ends_at = ${fields.endsAt}, category = ${category}, tags = ${tags}::text[],
           is_featured = ${isFeatured},
           featured_at = case when ${isFeatured} and not is_featured then now()
                              when not ${isFeatured} then null else featured_at end,
           starts_at = ${startsAt}
       where id = ${id}
-      returning *
+      returning ${itemColumns(tx)}
     `;
     if (!item) return { error: "not_found" as const, status: 404 as const };
     await writeAdminAudit(tx, {
@@ -385,15 +468,19 @@ adminItemsRoute.put("/:id", requireAdminAuth(), async (c) => {
 adminItemsRoute.patch("/:id/pause", requireAdminAuth(), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
-  const sql = createDbClient(c.env);
+  const parsedBody = await parseSchemaBody(c.req, EMPTY_BODY_SCHEMA, { allowEmpty: true });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const sql = db(c);
   const result = await sql.begin(async (tx) => {
-    const [existing] = await tx<ItemRow[]>`select * from items where id = ${id} for update`;
+    const [existing] = await tx<
+      ItemRow[]
+    >`select ${itemColumns(tx)} from items where id = ${id} for update`;
     if (!existing) return { error: "not_found" as const, status: 404 as const };
     if (existing.status !== "open") {
       return { error: "cannot_pause_non_open_item" as const, status: 409 as const };
     }
     const [item] = await tx<ItemRow[]>`
-      update items set is_paused = not is_paused where id = ${id} returning *
+      update items set is_paused = not is_paused where id = ${id} returning ${itemColumns(tx)}
     `;
     if (!item) return { error: "not_found" as const, status: 404 as const };
     await writeAdminAudit(tx, {
@@ -411,9 +498,13 @@ adminItemsRoute.patch("/:id/pause", requireAdminAuth(), async (c) => {
 adminItemsRoute.delete("/:id", requireAdminAuth(), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
-  const sql = createDbClient(c.env);
+  const parsedBody = await parseSchemaBody(c.req, EMPTY_BODY_SCHEMA, { allowEmpty: true });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const sql = db(c);
   const result = await sql.begin(async (tx) => {
-    const [existing] = await tx<ItemRow[]>`select * from items where id = ${id} for update`;
+    const [existing] = await tx<
+      ItemRow[]
+    >`select ${itemColumns(tx)} from items where id = ${id} for update`;
     if (!existing) return { error: "not_found" as const, status: 404 as const };
     if (existing.tickets_sold > 0) {
       return { error: "cannot_delete_item_with_sales" as const, status: 409 as const };
@@ -437,21 +528,26 @@ adminItemsRoute.delete("/:id", requireAdminAuth(), async (c) => {
 adminItemsRoute.patch("/:id/featured", requireAdminAuth(), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
-  const body = await parseJsonBody<{ isFeatured?: unknown }>(c.req);
-  if (!body || typeof body.isFeatured !== "boolean") {
+  const parsedBody = await parseSchemaBody(c.req, {
+    isFeatured: { type: "boolean", error: "invalid_is_featured" },
+  });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  if (typeof parsedBody.body.isFeatured !== "boolean") {
     return c.json({ error: "invalid_is_featured" }, 400);
   }
-  const isFeatured = body.isFeatured;
-  const sql = createDbClient(c.env);
+  const isFeatured = parsedBody.body.isFeatured;
+  const sql = db(c);
   const result = await sql.begin(async (tx) => {
-    const [existing] = await tx<ItemRow[]>`select * from items where id = ${id} for update`;
+    const [existing] = await tx<
+      ItemRow[]
+    >`select ${itemColumns(tx)} from items where id = ${id} for update`;
     if (!existing) return { error: "not_found" as const, status: 404 as const };
     const [item] = await tx<ItemRow[]>`
       update items
       set is_featured = ${isFeatured},
           featured_at = case when ${isFeatured} then coalesce(featured_at, now()) else null end
       where id = ${id}
-      returning *
+      returning ${itemColumns(tx)}
     `;
     if (!item) return { error: "not_found" as const, status: 404 as const };
     await writeAdminAudit(tx, {
@@ -476,9 +572,20 @@ adminItemsRoute.patch("/:id/featured", requireAdminAuth(), async (c) => {
 adminItemsRoute.post("/:id/clone", requireAdminAuth(), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
-  const body = (await parseJsonBody<Record<string, unknown>>(c.req)) ?? {};
-  const sql = createDbClient(c.env);
-  const [source] = await sql<ItemRow[]>`select * from items where id = ${id}`;
+  const parsedBody = await parseSchemaBody(
+    c.req,
+    {
+      title: { type: "string", nullable: true, error: "invalid_title" },
+      endsAt: { type: "string", nullable: true, error: "invalid_ends_at" },
+      startsAt: { type: "string", nullable: true, error: "invalid_starts_at" },
+      isFeatured: { type: "boolean", error: "invalid_is_featured" },
+    },
+    { allowEmpty: true },
+  );
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const body = parsedBody.body;
+  const sql = db(c);
+  const [source] = await sql<ItemRow[]>`select ${itemColumns(sql)} from items where id = ${id}`;
   if (!source) return c.json({ error: "not_found" }, 404);
 
   const title =
@@ -521,10 +628,10 @@ adminItemsRoute.post("/:id/clone", requireAdminAuth(), async (c) => {
         ${title}, ${source.description}, ${source.image_url}, ${source.value_usd},
         ${source.ticket_price_usd}, ${source.margin_pct},
         ${source.ticket_count}, ${source.reroll_threshold}, ${endsAt}, ${seedHash}, ${seed},
-        ${source.category}, ${tx.array(source.tags ?? [])}, ${isFeatured},
+        ${source.category}, ${source.tags ?? []}::text[], ${isFeatured},
         ${isFeatured ? new Date() : null}, ${startsAt}
       )
-      returning *
+      returning ${itemColumns(tx)}
     `;
     if (created) {
       await writeAdminAudit(tx, {
@@ -550,16 +657,20 @@ adminItemsRoute.post("/:id/clone", requireAdminAuth(), async (c) => {
  */
 function pauseResumeHandler(action: "pause" | "resume") {
   return async (c: {
-    req: { param: (k: string) => string };
+    req: { param: (k: string) => string; text: () => Promise<string> };
     env: Env;
     var: { admin: { sub: string } };
     json: (body: unknown, status?: number) => Response;
   }) => {
     const id = c.req.param("id");
     if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
-    const sql = createDbClient(c.env);
+    const parsedBody = await parseSchemaBody(c.req, EMPTY_BODY_SCHEMA, { allowEmpty: true });
+    if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+    const sql = db(c);
     const result = await sql.begin(async (tx) => {
-      const [existing] = await tx<ItemRow[]>`select * from items where id = ${id} for update`;
+      const [existing] = await tx<
+        ItemRow[]
+      >`select ${itemColumns(tx)} from items where id = ${id} for update`;
       if (!existing) return { error: "not_found" as const, status: 404 as const };
       const decision = action === "pause" ? decidePause(existing) : decideResume(existing);
       if (decision.action === "conflict") {
@@ -568,7 +679,7 @@ function pauseResumeHandler(action: "pause" | "resume") {
       let item = existing;
       if (decision.action !== "noop") {
         const [updated] = await tx<ItemRow[]>`
-          update items set is_paused = ${action === "pause"} where id = ${id} returning *
+          update items set is_paused = ${action === "pause"} where id = ${id} returning ${itemColumns(tx)}
         `;
         if (!updated) return { error: "not_found" as const, status: 404 as const };
         item = updated;
@@ -604,9 +715,13 @@ adminItemsRoute.post("/:id/resume", requireAdminAuth(), pauseResumeHandler("resu
 adminItemsRoute.post("/:id/end", requireAdminAuth(), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
-  const sql = createDbClient(c.env);
+  const parsedBody = await parseSchemaBody(c.req, EMPTY_BODY_SCHEMA, { allowEmpty: true });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const sql = db(c);
   const result = await sql.begin(async (tx) => {
-    const [existing] = await tx<ItemRow[]>`select * from items where id = ${id} for update`;
+    const [existing] = await tx<
+      ItemRow[]
+    >`select ${itemColumns(tx)} from items where id = ${id} for update`;
     if (!existing) return { error: "not_found" as const, status: 404 as const };
     const decision = decideEnd(existing);
     let item = existing;
@@ -615,7 +730,7 @@ adminItemsRoute.post("/:id/end", requireAdminAuth(), async (c) => {
         update items
         set status = 'drawing', is_paused = false, ends_at = least(ends_at, now())
         where id = ${id} and status = 'open'
-        returning *
+        returning ${itemColumns(tx)}
       `;
       if (!updated) return { error: "not_found" as const, status: 404 as const };
       item = updated;
@@ -644,7 +759,7 @@ adminItemsRoute.post("/:id/end", requireAdminAuth(), async (c) => {
   if ("error" in result) return c.json({ error: result.error }, result.status);
   if (result.ended) {
     dispatchOutboxSoon(sql, c.env);
-    const [fresh] = await sql<ItemRow[]>`select * from items where id = ${id} -- cache-bust: now()`;
+    const [fresh] = await sql<ItemRow[]>`select ${itemColumns(sql)} from items where id = ${id}`;
     if (fresh) return c.json({ item: toItemResponse(fresh) });
   }
   return c.json({ item: toItemResponse(result.item) });

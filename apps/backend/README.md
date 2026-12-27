@@ -14,7 +14,7 @@ a 60s reconciler interval claims deadlines and retries pending outbox events
    - Before applying `0009` on a database with history, check for duplicate ledger rows
      that would violate the new exactly-once unique index:
      `select user_id, type, reference_id, count(*) from wallet_transactions
-      where reference_id is not null group by 1,2,3 having count(*) > 1;`
+ where reference_id is not null group by 1,2,3 having count(*) > 1;`
      Resolve duplicates manually first if any exist.
 3. Env vars (Render dashboard, never committed): `DATABASE_URL` (from the
    database), `BOT_TOKEN`, `ADMIN_JWT_SECRET` (long random),
@@ -54,7 +54,7 @@ a 60s reconciler interval claims deadlines and retries pending outbox events
     admin approval. Admin may correct `amountRial` on approve; USD is recalculated
     with the same locked rate. Duplicate receipt reference -> 409.
   - Withdrawal: `POST /api/wallet/withdrawals {currency:"IRR", amountRial,
-    method:"irr", destination, note?, idempotencyKey?}`. USD hold =
+method:"irr", destination, note?, idempotencyKey?}`. USD hold =
     `ceil(amountRial/10/rate)` to the cent, debited immediately under the user row
     lock. Mark-paid pays the exact rial out-of-band; reject refunds the exact USD
     hold exactly once. Idempotency-key replay never double-holds.
@@ -108,7 +108,7 @@ commitment (`seedHash: null` in the transcript).
   categories/tags 45s, winners 20s (admin stats/leaderboard from group B)
   — invalidated on admin settings/payment-config/item writes and draw
   resolution. HTTP: payment-config `public, max-age=30,
-  stale-while-revalidate=60` + ETag; winners/categories
+stale-while-revalidate=60` + ETag; winners/categories
   `private, max-age=15` + ETag; rate `private, max-age=15`; everything
   else `Cache-Control: no-store` by default.
 - Pool: `DB_POOL_MAX` ~5, connect_timeout 10s, idle_timeout 30s,
@@ -214,7 +214,7 @@ mutations + exports audit-logged; same handlers at `/admin/*` and `/api/admin/*`
   `PATCH /admin/items/:id/pause` toggle still works.
 - `GET /api/admin/audit?limit=&cursor=` — newest first keyset pagination
   (default 50, max 200): `{entries:[{id,adminId,action,targetType,targetId,
-  details,createdAt}],nextCursor}`.
+details,createdAt}],nextCursor}`.
 - `POST /api/admin/broadcast {title,body}` — announcement to all users.
   `announcement` is marketing-category: Telegram delivery only for
   marketing-opted-in users, others get the in-app record as `skipped`.
@@ -226,3 +226,175 @@ mutations + exports audit-logged; same handlers at `/admin/*` and `/api/admin/*`
   keyset-batched and capped at 10,000 rows (`X-Export-Truncated` header when
   capped). No KYC document data, password hashes, session tokens, or provider
   charge IDs; withdrawal destinations included (admin-queue parity).
+
+## Observability / errors / env (wave-2 group A, items 15/20/21/27)
+
+- **Logger** (`src/lib/logger.ts`): one structured JSON line per event
+  (`{ts, level, msg, requestId, ...}`); `LOG_LEVEL` / `LOG_REQUESTS=0`
+  tune it. Logged paths redact ids (`/api/items/:id/tickets`), query
+  strings/headers/bodies/Telegram ids are never logged, and
+  secret/PII-shaped fields are dropped by the logger itself. Every request
+  gets a `requestId` (safe client `X-Request-Id` honoured, else UUID),
+  echoed in the `X-Request-Id` response header and in error bodies.
+- **Error tracking / alerts**: unhandled errors and every 5xx emit a
+  structured `level:"error"` line (`msg:"unhandled_error"|"http_5xx"`,
+  with requestId/method/redacted path/status) — alert on that in the log
+  drain. Optionally set `ERROR_WEBHOOK_URL` (https; treat as a secret if
+  it embeds a token) to also POST the same scrubbed payload to a collector
+  (Sentry tunnel, Better Stack, Telegram-alert relay, ...); delivery is
+  fire-and-forget with a 3s timeout and never blocks requests. Outbox
+  age/failed and readiness alerting: poll `GET /readyz` (below).
+- **Readiness**: `GET /readyz` (alias `/api/health`) is public-minimal
+  (`{status, requestId}`); detail (`checks`, `outbox`
+  pending/processing/failed/`oldestPendingAgeSeconds`, uptime) requires an
+  enabled admin's Bearer JWT or `X-Internal-Token: $INTERNAL_HEALTH_TOKEN`
+  (`?detail=1` alone does not unlock it). The DB probe is cached 5s.
+  Ready (200) requires DB **and** `TELEGRAM_WEBHOOK_SECRET`; otherwise 503.
+  `/healthz` remains the plain liveness probe Render health-checks.
+- **Error envelope** (`src/lib/errors.ts`): every JSON error is
+  `{error: <code>, message, requestId, details?, ...extras}` — `error`
+  stays the machine code Beta reads, historical top-level extras
+  (`retryAfterSeconds`, `limitUsd`, `status`, ...) are preserved **and**
+  mirrored under `details`. `ERROR_CODES` is the catalogue; add new codes
+  there first. One shared `RouteError` (was duplicated in tickets/wallet).
+- **Env validation** (`src/lib/env.ts`, at boot): fails only on missing
+  `DATABASE_URL`/`BOT_TOKEN`/`ADMIN_JWT_SECRET`, non-Postgres
+  `DATABASE_URL`, or missing/invalid/non-https `MINIAPP_ORIGIN`/
+  `ADMIN_ORIGIN` in production (render.yaml sets both). Warns (no values
+  logged) on `ADMIN_JWT_SECRET` < 32 chars (rotate when convenient — not
+  boot-fatal, so the live secret cannot brick deploys), missing/short
+  `TELEGRAM_WEBHOOK_SECRET`, malformed bot token/username, non-integer
+  pool/proxy knobs, short `INTERNAL_HEALTH_TOKEN`, invalid
+  `ERROR_WEBHOOK_URL`. `PORT` must be an integer 1..65535 (default 10000).
+  Frontend `VITE_API_BASE_URL` (no silent `""` fallback) is a frontend
+  concern, noted only.
+- **Dedupe (27)**: `db(c)` request-context helper replaces the repeated
+  `createDbClient(c.env)` in routes/middleware (same shared pool;
+  bot/queues keep `createDbClient(env)`); fire-and-forget outbox dispatch
+  already had one helper (`dispatchOutboxSoon`, 14 call sites) and now
+  reports through the error hook; 57 dead Hyperdrive cache-bust comments
+  removed (direct Postgres on Render — no query cache); alias mounts
+  (`/admin/*` + `/api/admin/*`) reviewed and **kept** (both are live
+  client contracts, same handlers — see `src/index.ts`); shared types are
+  exported from `src/lib/sharedTypes.ts` (no new package inside backend
+  scope — move to a workspace package when one is approved).
+
+## Schema validation (wave-2 group B, item 16)
+
+- **Helper** (`src/lib/schema.ts`, no new dependency): every write route
+  declares a per-route wire schema (allowlists matching the Beta contracts,
+  including aliases `note`/`reason`, `idempotencyKey`,
+  `receiptReference`/`reference`/`referenceNote`, `amountToman`,
+  `supportTelegramUsername`, limits aliases). Unknown fields are `400`
+  (`validation_failed` + `field`, or the field's historical error code).
+- **No coercion**: numeric fields must be JSON numbers (`"10"`, `"0x10"`,
+  `true` -> 400), booleans JSON booleans, integers JSON integers.
+  Deliberate exception: `amountRial`/`amountToman` also accept
+  digit/decimal strings (bigint-safe wire format) — never hex/boolean.
+  Query integers (`limit`, `days`, cursors) are decimal-digits only.
+- **Malformed JSON is always `400 invalid_json`** — in particular admin
+  review approve/reject (`reviewBody`): empty body/`{}` still means
+  approve-with-defaults, but a malformed body no longer approves.
+  Optional-body action routes (pause/resume/end/clone/featured-adjacent,
+  watchlist, view, notification read, outbox requeue) accept empty/`{}`
+  (plus optional `note`/`reason`) and reject anything else.
+- **Fallbacks removed**: Stars top-up/quote now requires
+  `amountStars`/`requestedAmount` (no silent 100-star default); invalid
+  admin queue `status`/`limit` and admin items `limit`/`featured` are
+  400s instead of silent defaults/clamps (see pagination section).
+- **Rial approve**: Beta `{amountRial, amountUsd}` is accepted;
+  `amountUsd` is ignored and USD is recalculated from `amountRial` at the
+  locked rate. `amountUsd` alone on a rial row is still
+  `400 rial_amount_correction_required` (rate never goes fluid).
+- Body `idempotencyKey` is honoured as an alias for the
+  `Idempotency-Key` header on broadcast and adjust-balance.
+
+## Explicit column lists (wave-2 group B, item 22)
+
+- Recount at group-B start: **56** star-projection sites in `src`
+  (audit said 55); after: **0** in `src` outside tests
+  (`grep -rnE '\b(select|returning) ([a-z_]+\.)?\*' src`, excluding
+  `*.test.ts`; the 4 remaining test-file sites are EXPLAIN probes in
+  `wave1-group-c.integration.test.ts`, exempt). `count(*)` aggregates
+  are not projections and remain.
+- Shared lists live in `src/lib/db/columns.ts` (`itemColumns`,
+  `topupColumns`, `withdrawalColumns`, `kycColumns`, `adminColumns`,
+  `platformSettingsColumns`, `notificationPreferenceColumns`,
+  `walletTransactionColumns`), mirroring `lib/db/types.ts`. Response
+  shapes are unchanged.
+- The shared item list excludes `draw_seed_secret`; only the draw
+  executor selects it (`ITEM_COLUMNS_WITH_SECRET`). Public/admin item
+  reads no longer fetch the commit-reveal secret at all.
+
+## Pagination leftovers + cursor precision (wave-2 group B, item 23)
+
+- **Watchlist**: per-user cap **200** (`MAX_WATCHLIST_PER_USER`).
+  `GET /api/watchlist` defaults to a 200 page (existing one-shot client
+  seeding unchanged at/under the cap), accepts `?limit=&cursor=`, and
+  returns additive `nextCursor`. Adding a new item at/over the cap is
+  `400 watchlist_full` (+`limit`); re-adding an existing item stays
+  idempotent, and pre-cap rows are never deleted.
+- **Admin queues** (topups/withdrawals/KYC): cursor pagination,
+  oldest-first `(created_at, id)` keyset, default 50/max 200, additive
+  `nextCursor`. Invalid `status`/`limit`/`cursor` are 400s (previously
+  status silently fell back to `pending` and limit was clamped).
+  Admin audit-log (`/api/admin/stats/audit-log`) likewise.
+- **Admin items**: cursor pagination (featured, then newest, `id`
+  tiebreaker), default 200/max 500, additive `nextCursor`; invalid
+  `limit`/`featured` are 400s instead of fallback/clamp/ignore.
+- **Categories** facet is bounded (`limit 100`, like tags already was).
+- **Cursor microsecond fix** (wave-1 leftover): timestamptz has
+  microsecond precision, JS `Date` only milliseconds — cursors minted
+  from `toISOString()` skipped same-millisecond rows. Paginated queries
+  now select `to_char(ts at time zone 'UTC', '...SS.US"Z"') as cursor_ts`
+  and mint cursors from that exact text (`lib/pagination.ts`
+  `cursorTimestamp`). Cursor shape is unchanged, so old millisecond
+  cursors still validate. Bigint/numeric sort keys (view_count,
+  ticket_price_usd, leaderboard counts/earnings) are carried as exact
+  decimal text, never JS numbers. Same-ms no-skip/no-dupe is unit-tested
+  (`pagination.test.ts`) and integration-tested against Postgres.
+
+## Notification staleness + paused deadlines (wave-2 group B, item 24)
+
+- **Per-type delivery TTL** (`lib/notificationStaleness.ts`, migration
+  `0016_wave2_group_b.sql` adds `notifications.expires_at`, set at
+  enqueue on every path: single, draw/refund/watchlist fan-out,
+  broadcast): watchlist ending-soon 1h, almost-full 6h,
+  announcement/marketing 24h, draw results 7d, money/account notices
+  (topup/withdrawal/kyc/referral/admin-adjustment/account) 30d,
+  unknown types 7d. Pending rows are backfilled by the same TTLs.
+- **Delivery check**: the consumer re-checks staleness under its claim
+  before any Telegram call; expired notifications are marked
+  `skipped` (in-app record kept, no push). Watchlist alerts are also
+  skipped when the item has ended/resolved/been paused (or, for
+  almost-full, reached its threshold) even inside the TTL. The
+  reconciler bulk-expires up to 1000 pending expired rows per tick.
+  An explicit admin outbox requeue extends `expires_at` by the type
+  TTL (admin intent overrides staleness).
+- **Paused-item deadline semantics (audited, confirmed, tested)**:
+  pausing halts ticket sales (`409 item_paused`), feed visibility, and
+  watchlist alerts, but does **not** stop or extend the deadline.
+  When `ends_at` passes, an open item is claimed for draw/refund
+  whether or not it is paused — buyers are never stranded by a
+  forgotten pause. Admin "end now" likewise works paused-or-not and
+  clears the pause. To keep an item open longer, resume it and/or move
+  `ends_at` before the deadline.
+
+## View counter + rial rate lock (wave-2 group B, item 25)
+
+- **View counter insert-first**: `POST /api/items/:id/view` no longer
+  takes `SELECT ... FOR UPDATE` on the item row (which serialized all
+  concurrent viewers). The `item_views` insert (unique per
+  item+user+day, `INSERT..SELECT` so unknown items still 404) is the
+  claim; only the claimer atomically increments `view_count`.
+  Response `{viewCount, counted}` unchanged.
+- **Rial settings row `FOR SHARE`**: rial top-up and rial withdrawal
+  read `usd_to_toman_rate` with `FOR SHARE` instead of `FOR UPDATE`.
+  Rate-lock semantics are preserved: a share lock conflicts with the
+  admin settings UPDATE's row lock, so a submission either reads the
+  old rate before the admin commits (holding the share to commit, so
+  the locked rate stored on the request is the one quoted) or blocks
+  until the admin commits and READ COMMITTED re-reads the new rate.
+  Concurrent rial submissions now share instead of serializing against
+  each other on the singleton settings row. Integration-tested:
+  second share reader proceeds, admin UPDATE waits.

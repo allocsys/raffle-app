@@ -1,10 +1,11 @@
 import { Hono } from "hono";
-import type { Env } from "@/lib/env";
-import { createDbClient } from "@/lib/db/client";
+import type { AppEnv } from "@/lib/appEnv";
+import { db, type DbClient } from "@/lib/db/client";
 import { requireAdminAuth } from "@/api/middleware/adminAuth";
 import { escapeLike } from "@/lib/discovery";
-import { isIsoDateString, pageResult, parsePageParams } from "@/lib/pagination";
-import { isValidIdempotencyKey, parseJsonBody } from "@/lib/http";
+import { cursorTimestamp, isCursorTimestamp, pageResult, parsePageParams } from "@/lib/pagination";
+import { isValidIdempotencyKey } from "@/lib/http";
+import { parseSchemaBody } from "@/lib/schema";
 import {
   adjustmentIdempotencyKey,
   applyAdjustment,
@@ -14,7 +15,7 @@ import {
 import { writeAdminAudit } from "@/lib/audit";
 import { dispatchOutboxSoon, enqueueNotification } from "@/lib/outbox";
 
-export const adminUsersRoute = new Hono<{ Bindings: Env }>();
+export const adminUsersRoute = new Hono<AppEnv>();
 
 interface AdminUserRow {
   telegram_id: string;
@@ -30,9 +31,10 @@ interface AdminUserRow {
   balance_usd: string;
   tickets_count: string;
   referred_count: string;
+  cursor_ts?: string;
 }
 
-type Sql = ReturnType<typeof createDbClient>;
+type Sql = DbClient;
 // Balance/ticket/referral aggregates as LATERAL joins (item 13) over the
 // covering ledger index — balance is always ledger-derived at read time,
 // never cached. Callers page/filter users FIRST (see list route) so the
@@ -94,10 +96,10 @@ adminUsersRoute.get("/", requireAdminAuth(), async (c) => {
   const page = parsePageParams((k) => c.req.query(k), 50, 200);
   if (!page) return c.json({ error: "invalid_pagination" }, 400);
   const k = page.cursor;
-  if (k && !(k.length === 2 && isIsoDateString(k[0]) && typeof k[1] === "string")) {
+  if (k && !(k.length === 2 && isCursorTimestamp(k[0]) && typeof k[1] === "string")) {
     return c.json({ error: "invalid_cursor" }, 400);
   }
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const pattern = q ? `%${escapeLike(q)}%` : null;
   const exactId = /^\d{1,19}$/.test(q) ? q : null;
   const rows = await sql<AdminUserRow[]>`
@@ -119,13 +121,14 @@ adminUsersRoute.get("/", requireAdminAuth(), async (c) => {
       order by u.created_at desc, u.telegram_id desc
       limit ${page.limit + 1}
     )
-    select ${userColumns(sql)} from page u
+    select ${userColumns(sql)},
+           to_char(u.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
+    from page u
     ${userAggregates(sql)}
     order by u.created_at desc, u.telegram_id desc
-    -- cache-bust: now()
   `;
   const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
-    new Date(r.created_at).toISOString(),
+    cursorTimestamp(r, r.created_at),
     String(r.telegram_id),
   ]);
   return c.json({ users: pageRows.map(toAdminUser), nextCursor });
@@ -139,10 +142,8 @@ adminUsersRoute.get("/", requireAdminAuth(), async (c) => {
 adminUsersRoute.get("/:telegramId", requireAdminAuth(), async (c) => {
   const id = c.req.param("telegramId");
   if (!/^\d{1,19}$/.test(id)) return c.json({ error: "invalid_id" }, 400);
-  const sql = createDbClient(c.env);
-  const [row] = await sql<
-    (AdminUserRow & Record<string, string>)[]
-  >`
+  const sql = db(c);
+  const [row] = await sql<(AdminUserRow & Record<string, string>)[]>`
     select ${userColumns(sql)},
       coalesce(tu.pending_topups, 0) as pending_topups,
       coalesce(tu.confirmed_topups, 0) as confirmed_topups,
@@ -174,7 +175,6 @@ adminUsersRoute.get("/:telegramId", requireAdminAuth(), async (c) => {
       from wallet_transactions where user_id = u.telegram_id
     ) led on true
     where u.telegram_id = ${id}::bigint
-    -- cache-bust: now()
   `;
   if (!row) return c.json({ error: "not_found" }, 404);
   const extra = row;
@@ -208,29 +208,35 @@ adminUsersRoute.get("/:telegramId", requireAdminAuth(), async (c) => {
 adminUsersRoute.post("/:id/adjust-balance", requireAdminAuth(), async (c) => {
   const id = c.req.param("id");
   if (!/^\d{1,19}$/.test(id)) return c.json({ error: "invalid_id" }, 400);
-  const body = await parseJsonBody<Record<string, unknown>>(c.req);
-  if (!body) return c.json({ error: "invalid_json" }, 400);
+  const parsedBody = await parseSchemaBody(c.req, {
+    amountUsd: { type: "number", error: "invalid_amount" },
+    reason: { type: "string", error: "invalid_reason" },
+    idempotencyKey: { type: "string", nullable: true, error: "invalid_idempotency_key" },
+  });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const body = parsedBody.body;
   const parsed = parseAdjustBalance(body);
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
-  const clientKey = c.req.header("Idempotency-Key");
+  const clientKey = c.req.header("Idempotency-Key") ?? (body.idempotencyKey as string | undefined);
   if (!isValidIdempotencyKey(clientKey)) {
     return c.json(
-      { error: "idempotency_key_required", message: "Send an Idempotency-Key header (8-128 chars)." },
+      {
+        error: "idempotency_key_required",
+        message: "Send an Idempotency-Key header (8-128 chars).",
+      },
       400,
     );
   }
   const { amountUsd, reason } = parsed.value;
   const ledgerKey = adjustmentIdempotencyKey(clientKey);
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const result = await sql.begin(async (tx) => {
     const [user] = await tx<{ telegram_id: string }[]>`
       select telegram_id from users where telegram_id = ${id}::bigint for update
     `;
     if (!user) return { error: "not_found" as const, status: 404 as const };
 
-    const [prior] = await tx<
-      { amount_usd: string; metadata: Record<string, unknown> }[]
-    >`
+    const [prior] = await tx<{ amount_usd: string; metadata: Record<string, unknown> }[]>`
       select amount_usd, metadata from wallet_transactions
       where user_id = ${id}::bigint and idempotency_key = ${ledgerKey}
     `;
@@ -314,12 +320,16 @@ adminUsersRoute.post("/:id/adjust-balance", requireAdminAuth(), async (c) => {
 adminUsersRoute.post("/:id/ban", requireAdminAuth(), async (c) => {
   const id = c.req.param("id");
   if (!/^\d{1,19}$/.test(id)) return c.json({ error: "invalid_id" }, 400);
-  const body = await parseJsonBody<Record<string, unknown>>(c.req);
-  if (!body) return c.json({ error: "invalid_json" }, 400);
-  const parsed = parseBan(body);
+  const parsedBody = await parseSchemaBody(c.req, {
+    banned: { type: "boolean", error: "invalid_banned" },
+    reason: { type: "string", nullable: true, error: "invalid_reason" },
+    note: { type: "string", nullable: true, error: "invalid_reason" },
+  });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const parsed = parseBan(parsedBody.body);
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   const { banned, reason } = parsed.value;
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const result = await sql.begin(async (tx) => {
     const [user] = await tx<{ telegram_id: string; banned_at: Date | null }[]>`
       select telegram_id, banned_at from users where telegram_id = ${id}::bigint for update

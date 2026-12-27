@@ -1,13 +1,15 @@
 import { Hono } from "hono";
-import type { Env } from "@/lib/env";
-import { createDbClient } from "@/lib/db/client";
+import type { AppEnv } from "@/lib/appEnv";
+import { db } from "@/lib/db/client";
 import type { KycSubmissionRow } from "@/lib/db/types";
+import { kycColumns } from "@/lib/db/columns";
 import { requireAuth } from "@/api/middleware/auth";
-import { boundedString, isHttpsUrl, parseJsonBody } from "@/lib/http";
+import { boundedString, isHttpsUrl } from "@/lib/http";
+import { parseSchemaBody } from "@/lib/schema";
 import { sha256Hex } from "@/lib/draw/fairness";
 import { validateDateOfBirth } from "@/lib/gapfill";
 
-export const kycRoute = new Hono<{ Bindings: Env }>();
+export const kycRoute = new Hono<AppEnv>();
 
 // Optional manual KYC: submit -> admin approve/reject. It does NOT block buying or any
 // other wallet action (product rule); it only maintains users.kyc_status.
@@ -21,9 +23,7 @@ function toResponse(row: KycSubmissionRow) {
   return {
     id: row.id,
     fullName: row.full_name,
-    dateOfBirth: row.date_of_birth
-      ? new Date(row.date_of_birth).toISOString().slice(0, 10)
-      : null,
+    dateOfBirth: row.date_of_birth ? new Date(row.date_of_birth).toISOString().slice(0, 10) : null,
     idType: row.document_type,
     documentType: row.document_type,
     documentUrl: row.document_url,
@@ -38,13 +38,12 @@ function toResponse(row: KycSubmissionRow) {
 }
 
 kycRoute.get("/", requireAuth("read"), async (c) => {
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   // Request-context user row (item 14); KYC queue/status never TTL-cached.
   const user = await c.var.loadUserRow();
   const [latest] = await sql<KycSubmissionRow[]>`
-    select * from kyc_submissions where user_id = ${c.var.telegramUser.id}
+    select ${kycColumns(sql)} from kyc_submissions where user_id = ${c.var.telegramUser.id}
     order by created_at desc limit 1
-    -- cache-bust: now()
   `;
   return c.json({
     kycStatus: user?.kyc_status ?? "none",
@@ -55,8 +54,20 @@ kycRoute.get("/", requireAuth("read"), async (c) => {
 // POST /api/kyc { dateOfBirth, idType, documentReference?, documentFileName?,
 //                 documentDataUrl?, fullName?, documentUrl?, note? }
 kycRoute.post("/", requireAuth("write"), async (c) => {
-  const body = await parseJsonBody<Record<string, unknown>>(c.req);
-  if (!body) return c.json({ error: "invalid_json" }, 400);
+  const str = (error: string) => ({ type: "string", nullable: true, error }) as const;
+  const parsedBody = await parseSchemaBody(c.req, {
+    fullName: str("invalid_full_name"),
+    dateOfBirth: str("invalid_date_of_birth"),
+    idType: str("id_type_required"),
+    documentType: str("id_type_required"),
+    documentReference: str("invalid_document_reference"),
+    documentFileName: str("invalid_document_file_name"),
+    documentDataUrl: str("invalid_document_data_url"),
+    documentUrl: str("invalid_document_url"),
+    note: str("invalid_note"),
+  });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const body = parsedBody.body;
 
   const fullName =
     body.fullName === undefined || body.fullName === null || body.fullName === ""
@@ -75,14 +86,18 @@ kycRoute.post("/", requireAuth("write"), async (c) => {
   const dateOfBirth = dobResult.dateOfBirth;
 
   const documentReference =
-    body.documentReference === undefined || body.documentReference === null || body.documentReference === ""
+    body.documentReference === undefined ||
+    body.documentReference === null ||
+    body.documentReference === ""
       ? null
       : boundedString(body.documentReference, 200);
   if (body.documentReference && !documentReference) {
     return c.json({ error: "invalid_document_reference" }, 400);
   }
   const documentFileName =
-    body.documentFileName === undefined || body.documentFileName === null || body.documentFileName === ""
+    body.documentFileName === undefined ||
+    body.documentFileName === null ||
+    body.documentFileName === ""
       ? null
       : boundedString(body.documentFileName, 255);
   if (body.documentFileName && !documentFileName) {
@@ -91,7 +106,11 @@ kycRoute.post("/", requireAuth("write"), async (c) => {
 
   // Hash only; raw bytes are discarded after this request.
   let documentSha256: string | null = null;
-  if (body.documentDataUrl !== undefined && body.documentDataUrl !== null && body.documentDataUrl !== "") {
+  if (
+    body.documentDataUrl !== undefined &&
+    body.documentDataUrl !== null &&
+    body.documentDataUrl !== ""
+  ) {
     if (typeof body.documentDataUrl !== "string" || body.documentDataUrl.length > 2_000_000) {
       return c.json({ error: "invalid_document_data_url" }, 400);
     }
@@ -111,7 +130,7 @@ kycRoute.post("/", requireAuth("write"), async (c) => {
       : boundedString(body.note, 500);
   if (body.note && !note) return c.json({ error: "invalid_note" }, 400);
 
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const row = await sql.begin(async (tx) => {
     await tx`select telegram_id from users where telegram_id = ${c.var.telegramUser.id} for update`;
     const [pending] = await tx<{ id: string }[]>`
@@ -125,7 +144,7 @@ kycRoute.post("/", requireAuth("write"), async (c) => {
          document_reference, document_file_name, document_sha256, note)
       values (${c.var.telegramUser.id}, ${fullName}, ${dateOfBirth}, ${idType}, ${documentUrl},
               ${documentReference}, ${documentFileName}, ${documentSha256}, ${note})
-      returning *
+      returning ${kycColumns(tx)}
     `;
     await tx`
       update users set kyc_status = 'pending'

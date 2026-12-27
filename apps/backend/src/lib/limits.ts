@@ -126,9 +126,7 @@ export async function loadLimitsAndUsage(
       dailyDepositLimitUsd:
         row?.daily_deposit_limit_usd != null ? Number(row.daily_deposit_limit_usd) : null,
       dailyTicketSpendLimitUsd:
-        row?.daily_ticket_spend_limit_usd != null
-          ? Number(row.daily_ticket_spend_limit_usd)
-          : null,
+        row?.daily_ticket_spend_limit_usd != null ? Number(row.daily_ticket_spend_limit_usd) : null,
     },
     usage: {
       depositUsedTodayUsd: roundUsd(Number(row?.deposit_total ?? 0)),
@@ -175,7 +173,9 @@ export async function checkTicketSpendLimit(
 ): Promise<LimitBreach | null> {
   const { limits, usage } = await loadLimitsAndUsage(sql, userId);
   if (limits.dailyTicketSpendLimitUsd === null) return null;
-  if (!exceedsDailyLimit(limits.dailyTicketSpendLimitUsd, usage.ticketSpendUsedTodayUsd, amountUsd)) {
+  if (
+    !exceedsDailyLimit(limits.dailyTicketSpendLimitUsd, usage.ticketSpendUsedTodayUsd, amountUsd)
+  ) {
     return null;
   }
   return {

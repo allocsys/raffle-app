@@ -1,6 +1,7 @@
 import type postgres from "postgres";
 import type { DbClient } from "@/lib/db/client";
 import type { WalletTopupRequestRow, WalletTransactionType } from "@/lib/db/types";
+import { topupColumns } from "@/lib/db/columns";
 import { FIRST_CHARGE_BONUS_PCT } from "@/lib/payments/providers";
 import {
   centsToUsdNumber,
@@ -40,7 +41,7 @@ export async function applyTopupConfirmation(
 ): Promise<boolean> {
   return sql.begin(async (tx) => {
     const [req] = await tx<WalletTopupRequestRow[]>`
-      select * from wallet_topup_requests where id = ${input.requestId} for update
+      select ${topupColumns(tx)} from wallet_topup_requests where id = ${input.requestId} for update
     `;
     if (!req || req.status !== "pending") return false;
 

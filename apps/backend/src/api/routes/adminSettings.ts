@@ -1,9 +1,10 @@
 import { Hono } from "hono";
-import type { Env } from "@/lib/env";
-import { createDbClient } from "@/lib/db/client";
+import type { AppEnv } from "@/lib/appEnv";
+import { db, type DbClient } from "@/lib/db/client";
 import type { PlatformSettingsRow } from "@/lib/db/types";
+import { platformSettingsColumns } from "@/lib/db/columns";
 import { requireAdminAuth } from "@/api/middleware/adminAuth";
-import { parseJsonBody } from "@/lib/http";
+import { parseSchemaBody } from "@/lib/schema";
 import { writeAdminAudit } from "@/lib/audit";
 import { invalidateSettingsDisplayCache } from "@/lib/displayCache";
 import {
@@ -13,7 +14,7 @@ import {
   type PaymentConfig,
 } from "@/lib/gapfill";
 
-export const adminSettingsRoute = new Hono<{ Bindings: Env }>();
+export const adminSettingsRoute = new Hono<AppEnv>();
 
 // Item 14: any successful settings/payment-config write invalidates the
 // display rate + payment-config caches immediately (TTL is only the
@@ -33,24 +34,14 @@ const FRACTION_TO_PERCENT = 100;
 // Row is seeded once by migrations/0004_platform_settings_updated_by.sql, so this select should
 // always find exactly one -- there is no "create if missing" path here by design (the
 // `id boolean primary key default true check (id)` shape only ever allows a single row anyway).
-async function loadSettingsWithUpdaterName(sql: ReturnType<typeof createDbClient>) {
-  // NOTE: this query must ALWAYS reflect the most recent write -- it's read right after a PUT
-  // updates the same row, and the admin Settings screen depends on that being fresh, not a
-  // ~60s-old cached copy. Hyperdrive caches read-only queries by default and, critically, does
-  // NOT invalidate that cache when a write happens elsewhere -- so without the comment below,
-  // this exact query text getting cached (e.g. by the GET route loading the screen) would then
-  // serve stale pre-write data to a PUT's read-back, or to a refresh shortly after saving. Per
-  // Cloudflare's Hyperdrive docs, referencing a STABLE/VOLATILE function's name anywhere in the
-  // query text -- including inside a comment -- makes Hyperdrive classify the whole query as
-  // uncacheable. `now()` below is DELIBERATE and load-bearing: it does nothing functionally
-  // (it's a comment, never executed), it exists purely to defeat caching for this query. Do not
-  // remove it as "dead code" -- see git history (fixed a real "settings revert after save" bug).
+async function loadSettingsWithUpdaterName(sql: DbClient) {
+  // Must reflect the most recent write (read right after a PUT). Direct
+  // Postgres on Render — no query cache — so a plain select is fresh.
   const [row] = await sql<(PlatformSettingsRow & { updated_by_username: string | null })[]>`
-    select s.*, a.username as updated_by_username
+    select ${platformSettingsColumns(sql, "s")}, a.username as updated_by_username
     from platform_settings s
     left join admins a on a.id = s.updated_by
     where s.id = true
-    -- cache-bust: now() -- forces Hyperdrive to treat this query as uncacheable, see note above
   `;
   return row;
 }
@@ -69,7 +60,7 @@ function toSettingsResponse(row: PlatformSettingsRow & { updated_by_username: st
 }
 
 adminSettingsRoute.get("/", requireAdminAuth(), async (c) => {
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const row = await loadSettingsWithUpdaterName(sql);
   // Should be unreachable outside a broken/rolled-back migration, but fail loudly rather than
   // let the frontend crash on a null settings object if it ever is.
@@ -78,39 +69,86 @@ adminSettingsRoute.get("/", requireAdminAuth(), async (c) => {
 });
 
 adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
-  const body = await parseJsonBody<Record<string, unknown>>(c.req);
-  if (!body) return c.json({ error: "invalid_json" }, 400);
-  const usdToTomanRate = Number(body.usdToTomanRate);
-  const defaultTicketPriceUsd = Number(body.defaultTicketPriceUsd);
-  const defaultMarginPct = Number(body.defaultMarginPct);
-  const starsToUsdRate = Number(body.starsToUsdRate);
-  // Optional for backward compatibility with the existing admin UI payload.
+  const parsedBody = await parseSchemaBody(c.req, {
+    usdToTomanRate: { type: "number", error: "invalid_rate" },
+    defaultTicketPriceUsd: { type: "number", error: "invalid_ticket_price" },
+    defaultMarginPct: { type: "number", error: "invalid_margin" },
+    starsToUsdRate: { type: "number", error: "invalid_stars_rate" },
+    referralBonusUsd: { type: "number", nullable: true, error: "invalid_referral_bonus" },
+    paymentInstructions: { type: "object", error: "invalid_payment_instructions" },
+    supportUrl: { type: "string", nullable: true, error: "invalid_support_url" },
+    supportUsername: { type: "string", nullable: true, error: "invalid_support_username" },
+    supportTelegramUsername: { type: "string", nullable: true, error: "invalid_support_username" },
+    termsUrl: { type: "string", nullable: true, error: "invalid_terms_url" },
+  });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const body = parsedBody.body;
+  const num = (v: unknown) => (typeof v === "number" ? v : NaN);
+  const usdToTomanRate = num(body.usdToTomanRate);
+  const defaultTicketPriceUsd = num(body.defaultTicketPriceUsd);
+  const defaultMarginPct = num(body.defaultMarginPct);
+  const starsToUsdRate = num(body.starsToUsdRate);
+  // Optional for backward compatibility with the existing admin UI payload;
+  // absent/null keeps the stored value (coalesce in the UPDATE below).
   const referralBonusUsd =
-    body.referralBonusUsd === undefined ? null : Number(body.referralBonusUsd);
+    body.referralBonusUsd === undefined || body.referralBonusUsd === null
+      ? null
+      : num(body.referralBonusUsd);
 
   if (!Number.isFinite(usdToTomanRate) || usdToTomanRate <= 0 || usdToTomanRate > 100_000_000) {
-    return c.json({ error: "invalid_rate", message: "Exchange rate must be a positive number." }, 400);
+    return c.json(
+      { error: "invalid_rate", message: "Exchange rate must be a positive number." },
+      400,
+    );
   }
-  if (!Number.isFinite(defaultTicketPriceUsd) || defaultTicketPriceUsd < 0.01 || defaultTicketPriceUsd > 10_000) {
-    return c.json({ error: "invalid_ticket_price", message: "Default ticket price must be between $0.01 and $10,000." }, 400);
+  if (
+    !Number.isFinite(defaultTicketPriceUsd) ||
+    defaultTicketPriceUsd < 0.01 ||
+    defaultTicketPriceUsd > 10_000
+  ) {
+    return c.json(
+      {
+        error: "invalid_ticket_price",
+        message: "Default ticket price must be between $0.01 and $10,000.",
+      },
+      400,
+    );
   }
   if (!Number.isFinite(defaultMarginPct) || defaultMarginPct < 0 || defaultMarginPct > 200) {
-    return c.json({ error: "invalid_margin", message: "Default margin must be between 0% and 200%." }, 400);
+    return c.json(
+      { error: "invalid_margin", message: "Default margin must be between 0% and 200%." },
+      400,
+    );
   }
   if (!Number.isFinite(starsToUsdRate) || starsToUsdRate <= 0 || starsToUsdRate > 1) {
-    return c.json({ error: "invalid_stars_rate", message: "Stars-to-USD rate must be between 0 and 1." }, 400);
+    return c.json(
+      { error: "invalid_stars_rate", message: "Stars-to-USD rate must be between 0 and 1." },
+      400,
+    );
   }
-  if (referralBonusUsd !== null && (!Number.isFinite(referralBonusUsd) || referralBonusUsd < 0 || referralBonusUsd > 1000)) {
-    return c.json({ error: "invalid_referral_bonus", message: "Referral bonus must be between $0 and $1,000." }, 400);
+  if (
+    referralBonusUsd !== null &&
+    (!Number.isFinite(referralBonusUsd) || referralBonusUsd < 0 || referralBonusUsd > 1000)
+  ) {
+    return c.json(
+      { error: "invalid_referral_bonus", message: "Referral bonus must be between $0 and $1,000." },
+      400,
+    );
   }
 
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const admin = c.var.admin;
   // Optional payment/support config fields ride along with the settings save when
   // the admin UI sends them; the dedicated PUT /payment-config does partial updates.
   let paymentConfig: PaymentConfig | null = null;
   let paymentConfigChanged: string[] = [];
-  const configKeys = ["paymentInstructions", "supportUrl", "supportUsername", "supportTelegramUsername", "termsUrl"];
+  const configKeys = [
+    "paymentInstructions",
+    "supportUrl",
+    "supportUsername",
+    "supportTelegramUsername",
+    "termsUrl",
+  ];
   if (configKeys.some((k) => body[k] !== undefined)) {
     const current = await loadSettingsWithUpdaterName(sql);
     if (!current) return c.json({ error: "settings_not_seeded" }, 500);
@@ -141,7 +179,14 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
       adminId: admin.sub,
       action: "settings.update",
       entityType: "platform_settings",
-      metadata: { usdToTomanRate, defaultTicketPriceUsd, defaultMarginPct, starsToUsdRate, referralBonusUsd, paymentConfigChanged },
+      metadata: {
+        usdToTomanRate,
+        defaultTicketPriceUsd,
+        defaultMarginPct,
+        starsToUsdRate,
+        referralBonusUsd,
+        paymentConfigChanged,
+      },
     });
   });
 
@@ -153,7 +198,7 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
 // GET /api/admin/settings/payment-config (also /admin/settings/payment-config)
 // -> same shape as the public GET /api/settings/payment-config.
 adminSettingsRoute.get("/payment-config", requireAdminAuth(), async (c) => {
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const row = await loadSettingsWithUpdaterName(sql);
   if (!row) return c.json({ error: "settings_not_seeded" }, 500);
   return c.json(toPaymentConfigResponse(paymentConfigFromRow(row)));
@@ -167,9 +212,16 @@ adminSettingsRoute.get("/payment-config", requireAdminAuth(), async (c) => {
 // Empty string/null clears. Instructions capped at 2000 chars per method.
 // Audit-logged (changed field names only, not the instruction text itself).
 adminSettingsRoute.put("/payment-config", requireAdminAuth(), async (c) => {
-  const body = await parseJsonBody<Record<string, unknown>>(c.req);
-  if (!body) return c.json({ error: "invalid_json" }, 400);
-  const sql = createDbClient(c.env);
+  const parsedBody = await parseSchemaBody(c.req, {
+    paymentInstructions: { type: "object", error: "invalid_payment_instructions" },
+    supportUrl: { type: "string", nullable: true, error: "invalid_support_url" },
+    supportUsername: { type: "string", nullable: true, error: "invalid_support_username" },
+    supportTelegramUsername: { type: "string", nullable: true, error: "invalid_support_username" },
+    termsUrl: { type: "string", nullable: true, error: "invalid_terms_url" },
+  });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const body = parsedBody.body;
+  const sql = db(c);
   const admin = c.var.admin;
   const current = await loadSettingsWithUpdaterName(sql);
   if (!current) return c.json({ error: "settings_not_seeded" }, 500);

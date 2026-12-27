@@ -37,7 +37,10 @@ export async function selectWinningTicket(
   const limit = (1n << 64n) - ((1n << 64n) % n);
   for (let counter = 0; ; counter++) {
     const digest = new Uint8Array(
-      await crypto.subtle.digest("SHA-256", encoder.encode(`${seed}:${itemId}:${ticketsSold}:${counter}`)),
+      await crypto.subtle.digest(
+        "SHA-256",
+        encoder.encode(`${seed}:${itemId}:${ticketsSold}:${counter}`),
+      ),
     );
     for (let offset = 0; offset + 8 <= digest.length; offset += 8) {
       let chunk = 0n;

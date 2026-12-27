@@ -23,7 +23,7 @@ suite("money paths (Postgres integration)", () => {
       insert into items (title, value_usd, ticket_price_usd, ticket_count, reroll_threshold,
         ends_at, category, tags, is_featured, starts_at)
       values ('integration item', 100, 1, 115, 100, now() + interval '1 day',
-        'test', ${sql.array(["integration"])}, true, now() - interval '1 hour')
+        'test', ${["integration"]}::text[], true, now() - interval '1 hour')
       returning id`;
     itemId = item?.id ?? "";
   });
@@ -42,7 +42,9 @@ suite("money paths (Postgres integration)", () => {
   });
 
   it("migration 0010 columns exist with safe defaults", async () => {
-    const [row] = await sql<{ category: string; tags: string[]; is_featured: boolean; view_count: string }[]>`
+    const [row] = await sql<
+      { category: string; tags: string[]; is_featured: boolean; view_count: string }[]
+    >`
       select category, tags, is_featured, view_count from items where id = ${itemId}`;
     expect(row?.category).toBe("test");
     expect(row?.tags).toEqual(["integration"]);
@@ -103,10 +105,10 @@ suite("money paths (Postgres integration)", () => {
     expect(n?.read_at).toBeNull();
     const [first] = await sql<{ read_at: Date }[]>`
       update notifications set read_at = coalesce(read_at, now())
-      where id = ${n?.id ?? ''} and user_id = ${userId} returning read_at`;
+      where id = ${n?.id ?? ""} and user_id = ${userId} returning read_at`;
     const [second] = await sql<{ read_at: Date }[]>`
       update notifications set read_at = coalesce(read_at, now() + interval '1 hour')
-      where id = ${n?.id ?? ''} and user_id = ${userId} returning read_at`;
+      where id = ${n?.id ?? ""} and user_id = ${userId} returning read_at`;
     expect(new Date(second?.read_at as Date).getTime()).toBe(
       new Date(first?.read_at as Date).getTime(),
     );

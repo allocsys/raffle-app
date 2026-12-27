@@ -480,34 +480,34 @@ Payment instructions <=30s TTL + invalidate on admin change.
       payment-config public max-age=30 swr=60; winners/categories/rate private max-age=15;
       authenticated default no-store. Request-context user row; Promise.all independent reads;
       fix upsert cache key (name/language) + wholesale clear.
-- [ ] 15. Observability: shared structured logger + requestId everywhere (incl. errors),
+- [x] 15. Observability: shared structured logger + requestId everywhere (incl. errors),
       no PII in paths, error tracking, alerts (5xx, outbox age, readiness), cache/auth-gate
       readyz detail.
-- [ ] 16. Schema validation per route: reject coercion (`"10"`, `true`->1, `"0x10"`), unknown
+- [x] 16. Schema validation per route: reject coercion (`"10"`, `true`->1, `"0x10"`), unknown
       fields, fallbacks->400; malformed JSON in reviewBody must 400, not approve with defaults.
-- [ ] 17. CI Postgres + migrations so money-path integration tests run; route-level test
+- [x] 17. CI Postgres + migrations so money-path integration tests run; route-level test
       harness; coverage floor; eslint/format; Dependabot.
 - [x] 18. Frontend data layer: React Query or keyed cache + AbortController timeout in both
       api wrappers; dedupe beyond session/payment-config; no out-of-order overwrite.
 
 ### Nice-to-have (still do, after fix-now)
 - [x] 19. Code-splitting: lazy non-feed screens, lazy images + srcSet/resize-proxy, private sourcemaps.
-- [ ] 20. Error envelope: always message+requestId, extras under details, catalogue of codes.
-- [ ] 21. Env validation at boot: formats/lengths (JWT secret >=32), require origins in prod,
+- [x] 20. Error envelope: always message+requestId, extras under details, catalogue of codes.
+- [x] 21. Env validation at boot: formats/lengths (JWT secret >=32), require origins in prod,
       PORT validated, readiness fails without webhook secret, FE API base no silent "" fallback.
-- [ ] 22. Explicit column lists, kill 55 star-projection sites (shared item column list).
-- [ ] 23. Pagination leftovers: watchlist GET capped + per-user cap, admin queues/items cursor
+- [x] 22. Explicit column lists, kill 55 star-projection sites (shared item column list).
+- [x] 23. Pagination leftovers: watchlist GET capped + per-user cap, admin queues/items cursor
       + id tiebreaker, categories bounded.
-- [ ] 24. Delivery staleness TTL per notification type; confirm paused-item deadline semantics.
-- [ ] 25. View counter insert-first on conflict (no for-update serialization); rial settings
+- [x] 24. Delivery staleness TTL per notification type; confirm paused-item deadline semantics.
+- [x] 25. View counter insert-first on conflict (no for-update serialization); rial settings
       row `for share` not `for update`.
-- [ ] 26. Dep majors (React/Vite/Vitest), compile backend JS (no tsx in prod), align
+- [x] 26. Dep majors (React/Vite/Vitest), compile backend JS (no tsx in prod), align
       @types/node with CI Node, consider workspace dedupe of FE deps.
-- [ ] 27. Dedupe helpers (RouteError x2, createDbClient x73, outbox-catch x13), shared types
+- [x] 27. Dedupe helpers (RouteError x2, createDbClient x73, outbox-catch x13), shared types
       package from schemas, remove 63 dead Hyperdrive cache-bust comments, alias-mount review.
 - [x] 28. Frontend: React.memo rows, shared ticker (not per-card timers), provider value memo,
       admin light polling/focus-refetch, kill FE `any`.
-- [ ] 29. Drop redundant prefix indexes after pg_stat check; batched retention (sent outbox,
+- [x] 29. Drop redundant prefix indexes after pg_stat check; batched retention (sent outbox,
       read notifications, audit, item_views); outbox ordering tiebreak.
 - [x] 30. Daily-limits query batching; sequential independent queries -> Promise.all (items, wallet).
 

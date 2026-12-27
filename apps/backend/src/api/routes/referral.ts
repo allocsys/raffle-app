@@ -1,19 +1,19 @@
 import { Hono } from "hono";
-import type { Env } from "@/lib/env";
-import { createDbClient } from "@/lib/db/client";
+import type { AppEnv } from "@/lib/appEnv";
+import { db } from "@/lib/db/client";
 import { requireAuth } from "@/api/middleware/auth";
 import { attributeReferral } from "@/lib/users/attribution";
-import { parseJsonBody } from "@/lib/http";
+import { parseSchemaBody } from "@/lib/schema";
 import { isFiniteNumber, pageResult, parsePageParams } from "@/lib/pagination";
 import { sharedTtlCache } from "@/lib/ttlCache";
 
-export const referralRoute = new Hono<{ Bindings: Env }>();
+export const referralRoute = new Hono<AppEnv>();
 
 // GET /api/referral — opaque-code link (no raw Telegram IDs anywhere in the response),
 // counts, earnings, and referred users without their Telegram IDs.
 referralRoute.get("/", requireAuth("read"), async (c) => {
   const telegramUser = c.var.telegramUser;
-  const sql = createDbClient(c.env);
+  const sql = db(c);
 
   // Independent reads in parallel (item 30); stats are single-pass CTEs and
   // rank counts only referrers ahead via GROUP BY ... HAVING over the
@@ -24,8 +24,12 @@ referralRoute.get("/", requireAuth("read"), async (c) => {
     c.var.loadUserRow(),
     sql<
       {
-        referred: string; earned: string; active_referred: string;
-        bonuses_awarded: string; pending_bonuses: string; rank: string | null;
+        referred: string;
+        earned: string;
+        active_referred: string;
+        bonuses_awarded: string;
+        pending_bonuses: string;
+        rank: string | null;
       }[]
     >`
       with mine as (
@@ -50,10 +54,14 @@ referralRoute.get("/", requireAuth("read"), async (c) => {
       select mine.referred, mine.active_referred, mine.bonuses_awarded,
              mine.pending_bonuses, earned.earned, ranked.rank
       from mine, earned, ranked
-      -- cache-bust: now()
     `,
     sql<
-      { username: string | null; first_name: string | null; has_activity: boolean; joined_at: Date }[]
+      {
+        username: string | null;
+        first_name: string | null;
+        has_activity: boolean;
+        joined_at: Date;
+      }[]
     >`
       select u.username, u.first_name, r.created_at as joined_at,
         exists (
@@ -66,7 +74,6 @@ referralRoute.get("/", requireAuth("read"), async (c) => {
       where r.referrer_id = ${telegramUser.id}
       order by r.created_at desc
       limit 20
-      -- cache-bust: now()
     `,
   ]);
 
@@ -82,7 +89,8 @@ referralRoute.get("/", requireAuth("read"), async (c) => {
     pendingBonusCount: Number(stats?.pending_bonuses ?? 0),
     conversionRate:
       Number(stats?.referred ?? 0) > 0
-        ? Math.round((Number(stats?.active_referred ?? 0) / Number(stats?.referred ?? 1)) * 10000) / 10000
+        ? Math.round((Number(stats?.active_referred ?? 0) / Number(stats?.referred ?? 1)) * 10000) /
+          10000
         : 0,
     // Rank by referred count among all referrers (1 = most); null if no referrals yet.
     rank: Number(stats?.referred ?? 0) > 0 ? Number(stats?.rank ?? 1) : null,
@@ -99,14 +107,14 @@ referralRoute.get("/", requireAuth("read"), async (c) => {
 // New users only; validates referrer exists; no raw Telegram IDs in the response.
 // Bonus is paid to the referrer on this user's first confirmed top-up.
 referralRoute.post("/attribute", requireAuth("write"), async (c) => {
-  const body = await parseJsonBody<{ code?: unknown; startParam?: unknown }>(c.req);
-  if (!body) return c.json({ error: "invalid_json" }, 400);
-  const sql = createDbClient(c.env);
-  const result = await attributeReferral(
-    sql,
-    c.var.telegramUser.id,
-    body.startParam ?? body.code,
-  );
+  const parsedBody = await parseSchemaBody(c.req, {
+    code: { type: "string", nullable: true, error: "invalid_referral_code" },
+    startParam: { type: "string", nullable: true, error: "invalid_referral_code" },
+  });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const body = parsedBody.body;
+  const sql = db(c);
+  const result = await attributeReferral(sql, c.var.telegramUser.id, body.startParam ?? body.code);
   if (!result.attributed) {
     const status = result.reason === "referrer_not_found" ? 404 : 409;
     return c.json({ attributed: false, error: result.reason }, status);
@@ -125,14 +133,21 @@ referralRoute.get("/leaderboard", requireAuth("read"), async (c) => {
   const page = parsePageParams((k) => c.req.query(k), 20, 100);
   if (!page) return c.json({ error: "invalid_pagination" }, 400);
   const k = page.cursor;
+  const numericKey = (v: unknown, pattern: RegExp) =>
+    isFiniteNumber(v) || (typeof v === "string" && pattern.test(v));
   if (
     k &&
-    !(k.length === 3 && isFiniteNumber(k[0]) && isFiniteNumber(k[1]) && typeof k[2] === "string")
+    !(
+      k.length === 3 &&
+      numericKey(k[0], /^\d+$/) &&
+      numericKey(k[1], /^-?\d+(?:\.\d+)?$/) &&
+      typeof k[2] === "string"
+    )
   ) {
     return c.json({ error: "invalid_cursor" }, 400);
   }
   const me = c.var.telegramUser.id;
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   type Row = {
     telegram_id: string;
     referral_code: string;
@@ -146,8 +161,11 @@ referralRoute.get("/leaderboard", requireAuth("read"), async (c) => {
   // every caller; isMe is derived after the cache lookup so one cached page
   // serves all users. Telegram IDs stay server-side (never serialised).
   const cacheKey = `referral:leaderboard:${page.limit}:${k ? JSON.stringify(k) : ""}`;
-  const rows = await sharedTtlCache.getOrLoad(cacheKey, 20_000, () =>
-    sql<Row[]>`
+  const rows = await sharedTtlCache.getOrLoad(
+    cacheKey,
+    20_000,
+    () =>
+      sql<Row[]>`
     with agg as (
       select u.telegram_id, u.referral_code, u.first_name,
         count(r.referred_id) as referred_count,
@@ -161,26 +179,27 @@ referralRoute.get("/leaderboard", requireAuth("read"), async (c) => {
       where u.referral_code is not null
       group by u.telegram_id, u.referral_code, u.first_name
     ), ranked as (
-      select *, rank() over (order by referred_count desc, earned_usd desc) as rank from agg
+      select telegram_id, referral_code, first_name, referred_count, active_count,
+             earned_usd, rank() over (order by referred_count desc, earned_usd desc) as rank from agg
     )
     select telegram_id, referral_code, first_name, referred_count, active_count, earned_usd, rank
     from ranked
     ${
       k
-        ? sql`where referred_count < ${k[0] as number}
-            or (referred_count = ${k[0] as number} and earned_usd < ${k[1] as number}::numeric)
-            or (referred_count = ${k[0] as number} and earned_usd = ${k[1] as number}::numeric
+        ? sql`where referred_count < ${String(k[0])}::bigint
+            or (referred_count = ${String(k[0])}::bigint and earned_usd < ${String(k[1])}::numeric)
+            or (referred_count = ${String(k[0])}::bigint and earned_usd = ${String(k[1])}::numeric
                 and referral_code > ${k[2] as string})`
         : sql``
     }
     order by referred_count desc, earned_usd desc, referral_code asc
     limit ${page.limit + 1}
-    -- cache-bust: now()
   `,
   );
+  // Exact bigint/numeric text keys (legacy numeric cursors still parse).
   const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
-    Number(r.referred_count),
-    Number(r.earned_usd),
+    String(r.referred_count),
+    String(r.earned_usd),
     r.referral_code,
   ]);
   return c.json({

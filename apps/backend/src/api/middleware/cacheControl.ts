@@ -5,10 +5,10 @@
 // other never-cache surface out of browser/proxy caches by default; a new
 // route is safe until it deliberately sets Cache-Control itself.
 import type { MiddlewareHandler } from "hono";
-import type { Env } from "@/lib/env";
+import type { AppEnv } from "@/lib/appEnv";
 import { NO_STORE_CACHE_CONTROL } from "@/lib/displayCache";
 
-export function defaultNoStore(): MiddlewareHandler<{ Bindings: Env }> {
+export function defaultNoStore(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     await next();
     if (!c.res.headers.has("Cache-Control")) {
