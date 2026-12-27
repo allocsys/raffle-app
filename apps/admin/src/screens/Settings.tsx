@@ -407,9 +407,9 @@ export function Settings() {
             <span style={{ fontSize: 13, color: "var(--text-muted)" }}>USD</span>
           </div>
           <p style={{ fontSize: 11, color: "var(--text-muted)", margin: 0 }}>
-            Telegram doesn't publish an official USD-per-Star rate (it varies by region/platform
-            cut) -- this is a manual figure used to credit wallet balances when a Stars top-up is
-            confirmed.
+            Telegram rewards developers $0.013 per Star (Bot Developer Terms 6.2.4). This rate is
+            used to credit wallet balances when a Stars top-up is confirmed; a higher value gives
+            users more than you receive.
           </p>
         </div>
       </section>

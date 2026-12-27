@@ -169,7 +169,7 @@ export function createBot(env: Env) {
       const [rateRow] = await sql<{ stars_to_usd_rate: string }[]>`
         select stars_to_usd_rate from platform_settings where id = true
       `;
-      amountUsd = payment.total_amount * Number(rateRow?.stars_to_usd_rate ?? 0.015);
+      amountUsd = payment.total_amount * Number(rateRow?.stars_to_usd_rate ?? 0.013);
     }
 
     try {
