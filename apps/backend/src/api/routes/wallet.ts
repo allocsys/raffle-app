@@ -158,6 +158,21 @@ walletRoute.post("/topup/stars/quote", requireAuth("write"), walletWriteLimit, a
   return c.json({ quote, ...quote });
 });
 
+// Called when the user closes the Telegram payment sheet without paying, so the
+// request stops counting against the daily deposit limit. "expired" makes
+// pre-checkout refuse the invoice, while an already-charged payment is still
+// credited by successful_payment.
+walletRoute.post("/topup/stars/:id/cancel", requireAuth("write"), walletWriteLimit, async (c) => {
+  const sql = db(c);
+  const rows = await sql`
+    update wallet_topup_requests set status = 'expired'
+    where id::text = ${c.req.param("id")} and user_id = ${c.var.telegramUser.id}
+      and method = 'stars' and status = 'pending'
+    returning id
+  `;
+  return c.json({ cancelled: rows.length > 0 });
+});
+
 walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => {
   const telegramUser = c.var.telegramUser;
   const parsedBody = await parseSchemaBody(c.req, TOPUP_SCHEMA);

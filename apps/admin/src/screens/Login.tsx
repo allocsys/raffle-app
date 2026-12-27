@@ -15,7 +15,7 @@ import { IconEye, IconEyeOff, IconRefresh, IconTicket } from "@tabler/icons-reac
 import { useAuth } from "@/lib/auth";
 import { apiErrorMessage, apiFetch } from "@/lib/api";
 
-type StatusCheck = { state: "checking" } | { state: "ready"; hasAdmin: boolean } | { state: "error" };
+type StatusCheck = { state: "checking" } | { state: "ready"; hasAdmin: boolean; requiresSetupSecret: boolean } | { state: "error" };
 
 export function Login() {
   const [status, setStatus] = useState<StatusCheck>({ state: "checking" });
@@ -28,7 +28,7 @@ export function Login() {
       .then(async (res) => {
         if (!res.ok) throw new Error("status_check_failed");
         const data = await res.json();
-        if (!cancelled) setStatus({ state: "ready", hasAdmin: Boolean(data.hasAdmin) });
+        if (!cancelled) setStatus({ state: "ready", hasAdmin: Boolean(data.hasAdmin), requiresSetupSecret: Boolean(data.requiresSetupSecret) });
       })
       .catch(() => {
         if (!cancelled) setStatus({ state: "error" });
@@ -57,7 +57,7 @@ export function Login() {
           </button>
         </div>
       )}
-      {status.state === "ready" && (status.hasAdmin ? <SignInForm /> : <SetupForm />)}
+      {status.state === "ready" && (status.hasAdmin ? <SignInForm /> : <SetupForm requiresSetupSecret={status.requiresSetupSecret} />)}
     </Shell>
   );
 }
@@ -138,12 +138,13 @@ function SignInForm() {
   );
 }
 
-function SetupForm() {
+function SetupForm({ requiresSetupSecret }: { requiresSetupSecret: boolean }) {
   const { login } = useAuth();
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [setupSecret, setSetupSecret] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -165,10 +166,14 @@ function SetupForm() {
       setError("Passwords don't match.");
       return;
     }
+    if (requiresSetupSecret && !setupSecret.trim()) {
+      setError("Setup secret is required.");
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
-      const res = await apiFetch("/api/admin/auth/setup", { method: "POST", body: { username: username.trim(), email: email.trim(), password } });
+      const res = await apiFetch("/api/admin/auth/setup", { method: "POST", body: { username: username.trim(), email: email.trim(), password, setupSecret: setupSecret.trim() } });
       const data = await res.json();
       if (!res.ok) {
         setError(apiErrorMessage(data, "Couldn't create the account.", res.status, res.headers));
@@ -190,6 +195,10 @@ function SetupForm() {
   return (
     <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <Header title="Create admin account" subtitle="No admin account exists yet — set one up to sign in." />
+
+      {requiresSetupSecret && (
+        <PasswordField label="Setup secret" value={setupSecret} onChange={setSetupSecret} autoComplete="off" />
+      )}
 
       <Field label="Username">
         <input
