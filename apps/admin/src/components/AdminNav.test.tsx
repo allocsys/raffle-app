@@ -41,6 +41,13 @@ describe("AdminNav", () => {
     expect(onChange).toHaveBeenCalledWith("reviews");
   });
 
+  it("shows the pending badge on Reviews only when there is pending work", () => {
+    const { rerender } = render(<AdminNav active="overview" onChange={() => {}} pendingCount={7} />);
+    expect(screen.getByText("7")).toBeInTheDocument();
+    rerender(<AdminNav active="overview" onChange={() => {}} pendingCount={0} />);
+    expect(screen.queryByText("7")).not.toBeInTheDocument();
+  });
+
   it("calls onChange with the clicked tab's key", async () => {
     mockAdmin = { id: "1", username: "alice", email: "alice@example.com" };
     const onChange = vi.fn();

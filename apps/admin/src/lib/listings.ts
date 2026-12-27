@@ -21,6 +21,14 @@ export interface Listing {
   // the backend must store/compare one canonical unit: required ticket count.
   rerollThreshold: number;
   endsAt: string; // ISO
+  // Discovery fields (backend items.category/tags/is_featured/starts_at/
+  // view_count) -- optional so older payloads/tests still typecheck.
+  category?: string | null;
+  tags?: string[];
+  isFeatured?: boolean;
+  startsAt?: string | null;
+  viewCount?: number;
+  createdAt?: string;
 }
 
 // reroll threshold percent = ceil(100 / (1 + margin)) — read-only, computed
@@ -107,4 +115,53 @@ export function validateListingInput(input: ListingValidationInput): string | nu
     return "End date/time must be in the future.";
   }
   return null;
+}
+
+export type ListingFilter = "all" | ListingStatus | "featured";
+export type ListingSort = "ending" | "sold" | "value" | "newest";
+
+/** Search (title/category/tags) + status/featured filter for the Listings tab. */
+export function filterListings(
+  listings: Listing[],
+  search: string,
+  filter: ListingFilter,
+): Listing[] {
+  const q = search.trim().toLowerCase();
+  return listings.filter((l) => {
+    if (filter === "featured" ? !l.isFeatured : filter !== "all" && l.status !== filter) {
+      return false;
+    }
+    if (!q) return true;
+    return [l.title, l.category ?? "", ...(l.tags ?? [])]
+      .join(" ")
+      .toLowerCase()
+      .includes(q);
+  });
+}
+
+export function sortListings(listings: Listing[], sort: ListingSort): Listing[] {
+  const by = {
+    ending: (a: Listing, b: Listing) => a.endsAt.localeCompare(b.endsAt),
+    sold: (a: Listing, b: Listing) => b.ticketsSold - a.ticketsSold,
+    value: (a: Listing, b: Listing) => b.valueUsd - a.valueUsd,
+    newest: (a: Listing, b: Listing) =>
+      (b.createdAt ?? "").localeCompare(a.createdAt ?? ""),
+  }[sort];
+  // Featured first (matches backend feed order), then the chosen sort.
+  return [...listings].sort(
+    (a, b) => Number(Boolean(b.isFeatured)) - Number(Boolean(a.isFeatured)) || by(a, b),
+  );
+}
+
+/** Slug check mirroring backend normalizeSlug (a-z, 0-9, -, _; max 64). */
+export function isValidSlug(value: string): boolean {
+  return /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value.trim().toLowerCase());
+}
+
+export function parseTagsInput(value: string): string[] {
+  return value
+    .split(",")
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean)
+    .slice(0, 10);
 }

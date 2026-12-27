@@ -18,6 +18,11 @@ interface RawItem {
   rerollThreshold: number;
   status: "open" | "drawing" | "sold_out" | "completed" | "rerolled" | "refunded";
   isPaused: boolean;
+  category?: string | null;
+  tags?: string[];
+  isFeatured?: boolean;
+  startsAt?: string | null;
+  viewCount?: number;
   endsAt: string;
   createdAt: string;
 }
@@ -31,6 +36,10 @@ export interface ListingInput {
   ticketPriceUsd: number;
   ticketCountOverride: number | null; // null = let the server derive it from value/margin
   endsAt: string; // ISO
+  category?: string | null;
+  tags?: string[];
+  isFeatured?: boolean;
+  startsAt?: string | null;
 }
 
 function extractMessage(body: unknown, fallback: string): string {
@@ -63,7 +72,13 @@ function toListing(raw: RawItem): Listing {
     ticketsSold: raw.ticketsSold,
     status: toListingStatus(raw.status, raw.isPaused),
     rerollThreshold: raw.rerollThreshold,
+    category: raw.category ?? null,
+    tags: raw.tags ?? [],
+    isFeatured: Boolean(raw.isFeatured),
+    startsAt: raw.startsAt ?? null,
+    viewCount: raw.viewCount ?? 0,
     endsAt: raw.endsAt,
+    createdAt: raw.createdAt,
   };
 }
 
@@ -77,6 +92,12 @@ function toWriteBody(input: ListingInput) {
     ticketPriceUsd: input.ticketPriceUsd,
     ticketCountOverride: input.ticketCountOverride,
     endsAt: input.endsAt,
+    // Only send discovery fields when the form set them, so an edit that
+    // doesn't touch them can't clear category/tags/featured server-side.
+    ...(input.category !== undefined ? { category: input.category } : {}),
+    ...(input.tags !== undefined ? { tags: input.tags } : {}),
+    ...(input.isFeatured !== undefined ? { isFeatured: input.isFeatured } : {}),
+    ...(input.startsAt !== undefined ? { startsAt: input.startsAt } : {}),
   };
 }
 
@@ -118,3 +139,27 @@ export async function deleteListing(token: string, id: string): Promise<void> {
 // Re-exported so ListingForm.tsx can compute the read-only reroll threshold preview without a
 // second import path for the same formula.
 export { rerollThresholdPct };
+
+/** PATCH /api/admin/items/:id/featured { isFeatured } — pin/unpin in feed. */
+export async function setListingFeatured(
+  token: string,
+  id: string,
+  isFeatured: boolean,
+): Promise<Listing> {
+  const res = await apiFetch(`/api/admin/items/${id}/featured`, {
+    method: "PATCH",
+    token,
+    body: { isFeatured },
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(extractMessage(data, "Couldn't update featured state."));
+  return toListing(data.item as RawItem);
+}
+
+/** POST /api/admin/items/:id/clone — fresh copy, new draw seed, 0 sold. */
+export async function cloneListing(token: string, id: string): Promise<Listing> {
+  const res = await apiFetch(`/api/admin/items/${id}/clone`, { method: "POST", token, body: {} });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(extractMessage(data, "Couldn't clone listing."));
+  return toListing(data.item as RawItem);
+}

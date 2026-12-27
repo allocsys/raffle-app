@@ -1,10 +1,7 @@
-// Shared row pattern per design.md screen 16/17 notes: "Reuses screen 16's row-list pattern
-// exactly ... so the Overview and full-management views read as the same system, not two designs."
-// Title + inline icon-button controls (edit, pause/resume, delete) on top row, progress bar below,
-// tickets-sold/total + margin as a muted caption line underneath. Paused listings swap the
-// progress fill to text-muted instead of accent (color signals status, not just literal progress —
-// a stalled bar shouldn't read as "still selling").
-import { IconEdit, IconPhoto, IconPlayerPause, IconPlayerPlay, IconTrash } from "@tabler/icons-react";
+// Listing row (27 Dec 2026 redesign): thumbnail, title + status/featured/
+// category pills, gold sell-through bar, economics caption, 44px icon actions
+// (feature, clone, edit, pause/resume, delete).
+import { IconCopy, IconEdit, IconPhoto, IconPlayerPause, IconPlayerPlay, IconStar, IconStarFilled, IconTrash } from "@tabler/icons-react";
 import type { Listing } from "@/lib/listings";
 
 interface ListingRowProps {
@@ -12,114 +9,120 @@ interface ListingRowProps {
   onEdit: (id: string) => void;
   onTogglePause: (id: string) => void;
   onDelete: (id: string) => void;
+  onClone?: (id: string) => void;
+  onToggleFeatured?: (id: string, isFeatured: boolean) => void;
 }
 
-export function ListingRow({ listing, onEdit, onTogglePause, onDelete }: ListingRowProps) {
-  const progressPct = Math.min(100, Math.round((listing.ticketsSold / listing.ticketCount) * 100));
+export function ListingRow({ listing, onEdit, onTogglePause, onDelete, onClone, onToggleFeatured }: ListingRowProps) {
+  const progressPct =
+    listing.ticketCount > 0
+      ? Math.min(100, Math.round((listing.ticketsSold / listing.ticketCount) * 100))
+      : 0;
   const isEnded = listing.status === "ended";
   const isPaused = listing.status === "paused";
-  const fillColor = listing.status === "active" ? "var(--accent)" : "var(--text-muted)";
-  // Mirrors apps/backend/src/api/routes/adminItems.ts's DELETE route: hard delete is only safe
-  // once nothing's sold, to avoid orphaning wallet_transactions/tickets/draws rows. Disabling here
-  // up front (rather than only after a failed request) tells the admin why immediately.
+  // Hard delete is only safe once nothing's sold (backend enforces too).
   const canDelete = listing.ticketsSold === 0;
 
   return (
-    <div style={{ padding: "12px 14px", display: "flex", gap: 14 }}>
-      <div style={{ width: 64, height: 64, borderRadius: 10, overflow: "hidden", flexShrink: 0, background: "var(--surface-1)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)" }}>
+    <div className="row-item" style={{ display: "flex", gap: 14 }}>
+      <div
+        style={{
+          width: 68, height: 68, borderRadius: 14, overflow: "hidden", flexShrink: 0,
+          background: "var(--gradient-hero)", border: "1px solid var(--border)",
+          display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)",
+        }}
+      >
         {listing.imageUrl ? (
           <img src={listing.imageUrl} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
         ) : (
-          <IconPhoto size={24} stroke={1.5} />
+          <IconPhoto size={26} stroke={1.5} />
         )}
       </div>
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, fontWeight: 600, minWidth: 0 }}>
-          {listing.title}
-          <StatusBadge status={listing.status} />
-        </span>
-        <span style={{ display: "flex", gap: 4 }}>
-          <IconButton label="Edit listing" onClick={() => onEdit(listing.id)}>
-            <IconEdit size={16} stroke={1.75} color="var(--text-muted)" />
-          </IconButton>
-          {!isEnded && (
-            <IconButton
-              label={isPaused ? "Resume listing" : "Pause listing"}
-              onClick={() => onTogglePause(listing.id)}
+
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 7, minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
+          <span style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap", minWidth: 0 }}>
+            <span style={{ fontSize: 15, fontWeight: 700 }}>{listing.title}</span>
+            <StatusPill status={listing.status} />
+            {listing.isFeatured && <span className="pill pill-gold">Featured</span>}
+            {listing.category && <span className="pill pill-violet">{listing.category}</span>}
+          </span>
+          <span style={{ display: "flex", gap: 2, flexShrink: 0 }}>
+            {onToggleFeatured && (
+              <button
+                className="icon-btn"
+                aria-label={listing.isFeatured ? "Unfeature listing" : "Feature listing"}
+                aria-pressed={Boolean(listing.isFeatured)}
+                title={listing.isFeatured ? "Unfeature" : "Feature in feed"}
+                onClick={() => onToggleFeatured(listing.id, !listing.isFeatured)}
+                style={{ color: listing.isFeatured ? "var(--gold-text)" : undefined }}
+              >
+                {listing.isFeatured ? <IconStarFilled size={18} /> : <IconStar size={18} stroke={1.75} />}
+              </button>
+            )}
+            {onClone && (
+              <button className="icon-btn" aria-label="Clone listing" title="Clone" onClick={() => onClone(listing.id)}>
+                <IconCopy size={17} stroke={1.75} />
+              </button>
+            )}
+            <button className="icon-btn" aria-label="Edit listing" title="Edit" onClick={() => onEdit(listing.id)}>
+              <IconEdit size={17} stroke={1.75} />
+            </button>
+            {!isEnded && (
+              <button
+                className="icon-btn"
+                aria-label={isPaused ? "Resume listing" : "Pause listing"}
+                title={isPaused ? "Resume" : "Pause"}
+                onClick={() => onTogglePause(listing.id)}
+              >
+                {isPaused ? <IconPlayerPlay size={17} stroke={1.75} /> : <IconPlayerPause size={17} stroke={1.75} />}
+              </button>
+            )}
+            <button
+              className="icon-btn"
+              aria-label={canDelete ? "Delete listing" : "Can't delete a listing with tickets sold"}
+              title={canDelete ? "Delete" : "Can't delete — tickets sold"}
+              disabled={!canDelete}
+              onClick={() => canDelete && onDelete(listing.id)}
+              style={{ color: canDelete ? "var(--danger-text)" : undefined }}
             >
-              {isPaused ? (
-                <IconPlayerPlay size={16} stroke={1.75} color="var(--text-muted)" />
-              ) : (
-                <IconPlayerPause size={16} stroke={1.75} color="var(--text-muted)" />
-              )}
-            </IconButton>
-          )}
-          <IconButton
-            label={canDelete ? "Delete listing" : "Can't delete a listing with tickets sold"}
-            onClick={() => canDelete && onDelete(listing.id)}
-            disabled={!canDelete}
-          >
-            <IconTrash size={16} stroke={1.75} color={canDelete ? "var(--danger)" : "var(--text-muted)"} />
-          </IconButton>
+              <IconTrash size={17} stroke={1.75} />
+            </button>
+          </span>
+        </div>
+
+        <div
+          className="progress-track"
+          role="progressbar"
+          aria-valuenow={progressPct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label={`${progressPct}% sold`}
+        >
+          <div
+            className="progress-fill"
+            style={{
+              width: `${progressPct}%`,
+              background: listing.status === "active" ? undefined : "var(--text-muted)",
+            }}
+          />
+        </div>
+
+        <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+          <strong style={{ color: "var(--text-primary)" }}>
+            {listing.ticketsSold.toLocaleString()}/{listing.ticketCount.toLocaleString()}
+          </strong>{" "}
+          tickets ({progressPct}%) · ${listing.ticketPriceUsd.toLocaleString()} each ·{" "}
+          {listing.marginPct}% margin · ends {new Date(listing.endsAt).toLocaleDateString()}
+          {listing.viewCount ? ` · ${listing.viewCount.toLocaleString()} views` : ""}
         </span>
-      </div>
-
-      <div style={{ height: 6, borderRadius: 3, background: "var(--surface-1)", overflow: "hidden" }}>
-        <div style={{ width: `${progressPct}%`, height: "100%", background: fillColor }} />
-      </div>
-
-      <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
-        {listing.ticketsSold.toLocaleString()}/{listing.ticketCount.toLocaleString()} tickets sold ({progressPct}%) ·{" "}
-        {listing.marginPct}% margin · ends {new Date(listing.endsAt).toLocaleDateString()}
-      </span>
       </div>
     </div>
   );
 }
 
-function StatusBadge({ status }: { status: Listing["status"] }) {
-  const label = status === "active" ? "Active" : status === "paused" ? "Paused" : "Ended";
-  const color = status === "active" ? "var(--success)" : "var(--text-muted)";
-  return (
-    <span style={{ fontSize: 11, color, fontWeight: 700, border: "1px solid var(--border)", borderRadius: 999, padding: "2px 8px", flexShrink: 0 }}>
-      {label}
-    </span>
-  );
-}
-
-function IconButton({
-  label,
-  onClick,
-  disabled,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      disabled={disabled}
-      style={{
-        background: "none",
-        border: "none",
-        padding: 6,
-        minWidth: 40,
-        minHeight: 40,
-        alignItems: "center",
-        justifyContent: "center",
-        borderRadius: "var(--radius-sm)",
-        display: "flex",
-        opacity: disabled ? 0.5 : 1,
-        cursor: disabled ? "not-allowed" : "pointer",
-      }}
-    >
-      {children}
-    </button>
-  );
+function StatusPill({ status }: { status: Listing["status"] }) {
+  if (status === "active") return <span className="pill pill-teal">Active</span>;
+  if (status === "paused") return <span className="pill pill-gold">Paused</span>;
+  return <span className="pill pill-muted">Ended</span>;
 }

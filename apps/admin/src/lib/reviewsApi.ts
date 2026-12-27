@@ -18,6 +18,7 @@
 // queues; the canonical shapes above are what the backend should implement.
 
 import { apiFetch } from "@/lib/api";
+import { normalizeTimeseries, type TimeseriesDay } from "@/lib/charts";
 
 export interface PlatformStats {
   totalUsers: number;
@@ -215,4 +216,11 @@ export async function reviewAction(
   if (res.ok || res.status === 204) return;
   const data = await res.json().catch(() => null);
   throw new Error(extractMessage(data, `Couldn't ${action} this item.`));
+}
+
+export async function fetchTimeseries(token: string, days = 30): Promise<TimeseriesDay[]> {
+  const res = await apiFetch(`/api/admin/stats/timeseries?days=${days}`, { token });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(extractMessage(data, "Couldn't load activity chart."));
+  return normalizeTimeseries(data);
 }

@@ -1,6 +1,8 @@
-// Top page nav shared by the authenticated admin shell. See design.md screen 16 pattern notes:
-// pill tabs, active tab uses underline + text-primary weight-500 (not the bg-accent pill fill used
-// by consumer tabs on screens 9/10) — dense admin chrome gets its own, quieter tab treatment.
+// Admin shell header (27 Dec 2026 redesign): ticket-stub brand mark matching
+// the Mini App, pill nav with icons, pending-review badge on Reviews, user
+// chip + sign out. Sticky; nav scrolls horizontally on phones so every tab
+// stays reachable at 44px targets.
+import { IconChartBar, IconList, IconLogout, IconSettings, IconTicket, IconInbox } from "@tabler/icons-react";
 import { useAuth } from "@/lib/auth";
 
 export type AdminTab = "overview" | "listings" | "reviews" | "settings";
@@ -8,65 +10,73 @@ export type AdminTab = "overview" | "listings" | "reviews" | "settings";
 interface AdminNavProps {
   active: AdminTab;
   onChange: (tab: AdminTab) => void;
+  /** Pending top-ups + withdrawals + KYC; badge hidden at 0/unknown. */
+  pendingCount?: number;
 }
 
-const TABS: Array<{ key: AdminTab; label: string }> = [
-  { key: "overview", label: "Overview" },
-  { key: "listings", label: "Listings" },
-  { key: "reviews", label: "Reviews" },
-  { key: "settings", label: "Settings" },
+const TABS: Array<{ key: AdminTab; label: string; icon: typeof IconChartBar }> = [
+  { key: "overview", label: "Overview", icon: IconChartBar },
+  { key: "listings", label: "Listings", icon: IconList },
+  { key: "reviews", label: "Reviews", icon: IconInbox },
+  { key: "settings", label: "Settings", icon: IconSettings },
 ];
 
-export function AdminNav({ active, onChange }: AdminNavProps) {
+export function AdminNav({ active, onChange, pendingCount = 0 }: AdminNavProps) {
   const { admin, logout } = useAuth();
+  const name = admin?.username ?? admin?.email ?? "";
 
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        borderBottom: "1px solid var(--border)",
-        padding: "0 20px",
-        background: "var(--surface-2)",
-      }}
-    >
-      <nav style={{ display: "flex", gap: 24 }}>
-        {TABS.map((tab) => {
-          const isActive = tab.key === active;
-          return (
-            <button
-              key={tab.key}
-              onClick={() => onChange(tab.key)}
-              style={{
-                background: "none",
-                border: "none",
-                borderBottom: isActive ? "2px solid var(--text-primary)" : "2px solid transparent",
-                padding: "14px 0",
-                fontSize: 14,
-                fontWeight: isActive ? 500 : 400,
-                color: isActive ? "var(--text-primary)" : "var(--text-secondary)",
-              }}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </nav>
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <span style={{ fontSize: 13, color: "var(--text-muted)" }}>{admin?.username ?? admin?.email}</span>
-        <button
-          onClick={logout}
-          style={{
-            background: "none",
-            border: "none",
-            fontSize: 13,
-            color: "var(--text-secondary)",
-          }}
-        >
-          Sign out
-        </button>
+    <header className="admin-header">
+      <div className="admin-header-inner">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">
+            <IconTicket size={21} stroke={2} />
+          </span>
+          <span>
+            <span className="brand-name">Raffle</span>
+            <br />
+            <span className="brand-sub">Admin</span>
+          </span>
+        </div>
+
+        <nav className="admin-nav" aria-label="Admin sections">
+          {TABS.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = tab.key === active;
+            return (
+              <button
+                key={tab.key}
+                className="nav-tab"
+                aria-current={isActive ? "page" : undefined}
+                onClick={() => onChange(tab.key)}
+              >
+                <Icon size={17} stroke={2} aria-hidden="true" />
+                <span>{tab.label}</span>
+                {tab.key === "reviews" && pendingCount > 0 && (
+                  <span className="nav-badge" aria-label={`${pendingCount} pending`}>
+                    {pendingCount > 99 ? "99+" : pendingCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          {name && (
+            <span className="user-chip">
+              <span className="user-avatar" aria-hidden="true">
+                {name.slice(0, 1).toUpperCase()}
+              </span>
+              <span>{name}</span>
+            </span>
+          )}
+          <button className="btn btn-ghost" onClick={logout} style={{ padding: "10px 12px" }}>
+            <IconLogout size={16} stroke={2} aria-hidden="true" />
+            Sign out
+          </button>
+        </div>
       </div>
-    </div>
+    </header>
   );
 }

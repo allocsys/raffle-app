@@ -8,7 +8,9 @@ import { Settings } from "@/screens/Settings";
 import { Reviews } from "@/screens/Reviews";
 import { ListingForm } from "@/screens/ListingForm";
 import type { Listing } from "@/lib/listings";
-import { fetchListings, togglePauseListing, deleteListing } from "@/lib/itemsApi";
+import { fetchListings, togglePauseListing, deleteListing, cloneListing, setListingFeatured } from "@/lib/itemsApi";
+import { fetchStats, type PlatformStats } from "@/lib/reviewsApi";
+import { pendingTotal } from "@/lib/charts";
 import { ConfirmDialog, ToastProvider, useToast } from "@/components/feedback";
 
 // Mirrors apps/miniapp/src/App.tsx's lightweight state-based Route type — no react-router in
@@ -39,6 +41,18 @@ function AppInner() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [formRoute, setFormRoute] = useState<FormRoute>({ open: false });
   const [deleteTarget, setDeleteTarget] = useState<Listing | null>(null);
+  const [pauseTarget, setPauseTarget] = useState<Listing | null>(null);
+  const [cloneTarget, setCloneTarget] = useState<Listing | null>(null);
+  // Stats live here so the nav pending badge and Overview share one fetch;
+  // refreshed on tab change (e.g. after clearing review queues).
+  const [stats, setStats] = useState<PlatformStats | null>(null);
+  const [statsError, setStatsError] = useState<string | null>(null);
+
+  function loadStats(authToken: string) {
+    fetchStats(authToken)
+      .then((loaded) => { setStats(loaded); setStatsError(null); })
+      .catch((err: Error) => setStatsError(err.message || "Couldn't load platform stats."));
+  }
 
   function loadListings(authToken: string) {
     setIsLoadingListings(true);
@@ -52,12 +66,27 @@ function AppInner() {
   useEffect(() => {
     if (!token) return; // still restoring the session — re-runs once it's ready
     loadListings(token);
+    loadStats(token);
   }, [token]);
+
+  useEffect(() => {
+    if (token) loadStats(token);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
 
   // Avoid flashing the login form while a stored session token is still being checked against
   // GET /admin/auth/me (apps/admin/src/lib/auth.tsx) on first load.
   if (isRestoringSession) {
-    return <div className="admin-shell" />;
+    return (
+      <div className="admin-shell">
+        <div className="admin-content" role="status" aria-label="Restoring session">
+          <div className="skeleton" style={{ height: 52, marginBottom: 18 }} />
+          <div className="stat-grid">
+            {[0, 1, 2, 3].map((i) => <div key={i} className="skeleton" style={{ height: 118 }} />)}
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (!isAuthenticated) {
@@ -70,12 +99,22 @@ function AppInner() {
     );
   }
 
-  async function handleTogglePause(id: string) {
+  function handleTogglePause(id: string) {
+    const listing = listings.find((l) => l.id === id);
+    if (listing && listing.status === "active") {
+      setPauseTarget(listing); // pausing stops sales — confirm first
+      return;
+    }
+    void doTogglePause(id);
+  }
+
+  async function doTogglePause(id: string) {
     if (!token) return;
     setActionError(null);
     try {
       const updated = await togglePauseListing(token, id);
       setListings((prev) => prev.map((l) => (l.id === id ? updated : l)));
+      setPauseTarget(null);
       toast("success", updated.status === "paused" ? "Listing paused." : "Listing resumed.");
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Couldn't pause/resume listing.");
@@ -111,6 +150,34 @@ function AppInner() {
     setFormRoute({ open: true, listing: null });
   }
 
+  function handleCloneListing(id: string) {
+    setCloneTarget(listings.find((l) => l.id === id) ?? null);
+  }
+
+  async function confirmCloneListing() {
+    if (!token || !cloneTarget) return;
+    try {
+      const created = await cloneListing(token, cloneTarget.id);
+      setListings((prev) => [created, ...prev]);
+      toast("success", `Cloned as "${created.title}".`);
+      setCloneTarget(null);
+    } catch (err) {
+      toast("error", err instanceof Error ? err.message : "Couldn't clone listing.");
+      setCloneTarget(null);
+    }
+  }
+
+  async function handleToggleFeatured(id: string, isFeatured: boolean) {
+    if (!token) return;
+    try {
+      const updated = await setListingFeatured(token, id, isFeatured);
+      setListings((prev) => prev.map((l) => (l.id === id ? updated : l)));
+      toast("success", isFeatured ? "Listing featured in the feed." : "Listing unfeatured.");
+    } catch (err) {
+      toast("error", err instanceof Error ? err.message : "Couldn't update featured state.");
+    }
+  }
+
   function handleListingSaved() {
     toast("success", "Listing saved.");
     setFormRoute({ open: false });
@@ -133,12 +200,9 @@ function AppInner() {
     }
     if (loadError) {
       return (
-        <div role="alert" style={{ textAlign: "center", padding: "36px 20px", border: "1px solid var(--border)", borderRadius: "var(--radius-card)", background: "var(--surface-2)" }}>
-          <p style={{ fontSize: 14, color: "var(--danger)", margin: "0 0 14px" }}>{loadError}</p>
-          <button
-            onClick={() => token && loadListings(token)}
-            style={{ background: "var(--accent)", color: "var(--on-accent)", border: "none", borderRadius: "var(--radius-sm)", padding: "10px 18px", fontSize: 13, fontWeight: 700, minHeight: 44, cursor: "pointer" }}
-          >
+        <div className="empty-state" role="alert">
+          <p style={{ fontSize: 14, color: "var(--danger-text)", fontWeight: 600, margin: "0 0 14px" }}>{loadError}</p>
+          <button className="btn btn-gold" onClick={() => token && loadListings(token)}>
             Retry
           </button>
         </div>
@@ -150,9 +214,16 @@ function AppInner() {
         return (
           <Overview
             listings={listings}
+            stats={stats}
+            statsError={statsError}
+            onRetryStats={() => token && loadStats(token)}
+            onOpenReviews={() => setActiveTab("reviews")}
+            onOpenListings={() => setActiveTab("listings")}
             onEditListing={handleEditListing}
             onTogglePause={handleTogglePause}
             onDeleteListing={handleDeleteListing}
+            onCloneListing={handleCloneListing}
+            onToggleFeatured={handleToggleFeatured}
             onNewListing={handleNewListing}
           />
         );
@@ -163,6 +234,8 @@ function AppInner() {
             onEditListing={handleEditListing}
             onTogglePause={handleTogglePause}
             onDeleteListing={handleDeleteListing}
+            onCloneListing={handleCloneListing}
+            onToggleFeatured={handleToggleFeatured}
             onNewListing={handleNewListing}
           />
         );
@@ -173,8 +246,8 @@ function AppInner() {
 
   return (
     <div className="admin-shell">
-      <AdminNav active={activeTab} onChange={setActiveTab} />
-      <main className="admin-content">
+      <AdminNav active={activeTab} onChange={setActiveTab} pendingCount={pendingTotal(stats)} />
+      <main className="admin-content screen-enter" key={formRoute.open ? "form" : activeTab}>
         {formRoute.open ? (
           <ListingForm
             listing={formRoute.listing}
@@ -184,7 +257,7 @@ function AppInner() {
         ) : (
           <>
             {actionError && (
-              <p style={{ fontSize: 13, color: "var(--danger)", margin: "0 0 12px" }}>{actionError}</p>
+              <p className="alert-error" role="alert" style={{ margin: "0 0 14px" }}>{actionError}</p>
             )}
             {renderTabContent()}
           </>
@@ -200,6 +273,29 @@ function AppInner() {
           }}
           onCancel={() => setDeleteTarget(null)}
           onConfirm={() => void confirmDeleteListing()}
+        />
+      )}
+      {pauseTarget && (
+        <ConfirmDialog
+          request={{
+            title: "Pause this listing?",
+            body: `"${pauseTarget.title}" will stop selling tickets until you resume it. Existing tickets stay valid.`,
+            confirmLabel: "Pause listing",
+            danger: true,
+          }}
+          onCancel={() => setPauseTarget(null)}
+          onConfirm={() => void doTogglePause(pauseTarget.id)}
+        />
+      )}
+      {cloneTarget && (
+        <ConfirmDialog
+          request={{
+            title: "Clone this listing?",
+            body: `Creates a fresh copy of "${cloneTarget.title}" with the same economics, 0 tickets sold and a new draw seed. The original is untouched.`,
+            confirmLabel: "Clone listing",
+          }}
+          onCancel={() => setCloneTarget(null)}
+          onConfirm={() => void confirmCloneListing()}
         />
       )}
     </div>

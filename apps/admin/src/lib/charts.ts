@@ -69,3 +69,78 @@ export function listingSellThrough(
   const total = listings.reduce((sum, l) => sum + (l.ticketCount || 0), 0);
   return { sold, total, pct: total > 0 ? Math.min(100, Math.round((sold / total) * 100)) : 0 };
 }
+
+/** Total pending review items — drives the nav badge + Overview banner. */
+export function pendingTotal(stats: PlatformStats | null | undefined): number {
+  if (!stats) return 0;
+  return stats.pendingTopups + stats.pendingWithdrawals + stats.pendingKyc;
+}
+
+export function formatUsd(value: number): string {
+  return `$${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+}
+
+export function formatCount(value: number): string {
+  return value.toLocaleString();
+}
+
+// --- GET /api/admin/stats/timeseries?days=30 -----------------------------
+// Daily UTC buckets, oldest first, zero-filled (backend adminQueues.ts).
+export interface TimeseriesDay {
+  date: string;
+  newUsers: number;
+  itemsCreated: number;
+  ticketsSold: number;
+  ticketSalesUsd: number;
+  topupsUsd: number;
+  payoutsUsd: number;
+  refundsUsd: number;
+  withdrawalsPaidUsd: number;
+  drawsCompleted: number;
+}
+
+export type TimeseriesMetric = "ticketSalesUsd" | "topupsUsd" | "ticketsSold" | "newUsers";
+
+export const TIMESERIES_METRICS: Array<{ key: TimeseriesMetric; label: string; money: boolean }> = [
+  { key: "ticketSalesUsd", label: "Ticket sales", money: true },
+  { key: "topupsUsd", label: "Top-ups", money: true },
+  { key: "ticketsSold", label: "Tickets sold", money: false },
+  { key: "newUsers", label: "New users", money: false },
+];
+
+export function normalizeTimeseries(data: unknown): TimeseriesDay[] {
+  const series =
+    data && typeof data === "object" && Array.isArray((data as { series?: unknown }).series)
+      ? ((data as { series: unknown[] }).series as Array<Record<string, unknown>>)
+      : [];
+  const n = (v: unknown) => {
+    const x = Number(v);
+    return Number.isFinite(x) ? x : 0;
+  };
+  return series.map((row) => ({
+    date: String(row.date ?? ""),
+    newUsers: n(row.newUsers),
+    itemsCreated: n(row.itemsCreated),
+    ticketsSold: n(row.ticketsSold),
+    ticketSalesUsd: n(row.ticketSalesUsd),
+    topupsUsd: n(row.topupsUsd),
+    payoutsUsd: n(row.payoutsUsd),
+    refundsUsd: n(row.refundsUsd),
+    withdrawalsPaidUsd: n(row.withdrawalsPaidUsd),
+    drawsCompleted: n(row.drawsCompleted),
+  }));
+}
+
+/** Bar fractions (0..1 vs the busiest day) + total for one metric. */
+export function timeseriesBars(
+  days: TimeseriesDay[],
+  metric: TimeseriesMetric,
+): { fractions: number[]; total: number; max: number } {
+  const values = days.map((d) => d[metric]);
+  const max = Math.max(0, ...values);
+  return {
+    fractions: values.map((v) => (max > 0 ? v / max : 0)),
+    total: values.reduce((sum, v) => sum + v, 0),
+    max,
+  };
+}

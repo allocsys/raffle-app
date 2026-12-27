@@ -11,7 +11,7 @@
 //  - an admin already exists -> normal sign-in form with a single combined identifier field that
 //    accepts either username or email (design decision, not two separate inputs).
 import { useEffect, useState, type FormEvent, type ReactNode, type CSSProperties } from "react";
-import { IconLock } from "@tabler/icons-react";
+import { IconEye, IconEyeOff, IconRefresh, IconTicket } from "@tabler/icons-react";
 import { useAuth } from "@/lib/auth";
 import { apiFetch } from "@/lib/api";
 
@@ -19,8 +19,10 @@ type StatusCheck = { state: "checking" } | { state: "ready"; hasAdmin: boolean }
 
 export function Login() {
   const [status, setStatus] = useState<StatusCheck>({ state: "checking" });
+  const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
+    setStatus({ state: "checking" });
     let cancelled = false;
     apiFetch("/api/admin/auth/status")
       .then(async (res) => {
@@ -34,15 +36,26 @@ export function Login() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [nonce]);
 
   return (
     <Shell>
-      {status.state === "checking" && <p style={mutedTextStyle}>Loading…</p>}
+      {status.state === "checking" && (
+        <div role="status" aria-label="Checking server" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div className="skeleton" style={{ height: 44 }} />
+          <div className="skeleton" style={{ height: 44 }} />
+          <div className="skeleton" style={{ height: 44 }} />
+        </div>
+      )}
       {status.state === "error" && (
-        <p style={{ fontSize: 13, color: "var(--danger)", margin: 0, textAlign: "center" }}>
-          Couldn't reach the server. Check your connection and reload.
-        </p>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12, alignItems: "center" }}>
+          <p className="alert-error" role="alert" style={{ margin: 0, textAlign: "center" }}>
+            Couldn't reach the server. Check your connection and try again.
+          </p>
+          <button className="btn" onClick={() => setNonce((n) => n + 1)}>
+            <IconRefresh size={16} /> Retry
+          </button>
+        </div>
       )}
       {status.state === "ready" && (status.hasAdmin ? <SignInForm /> : <SetupForm />)}
     </Shell>
@@ -53,16 +66,14 @@ function Shell({ children }: { children: ReactNode }) {
   return (
     <div style={{ minHeight: "100%", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
       <div
+        className="card hero-card screen-enter"
         style={{
           width: "100%",
-          maxWidth: 360,
-          background: "var(--surface-2)",
-          border: "1px solid var(--border)",
-          borderRadius: "var(--radius-card)",
-          padding: 28,
+          maxWidth: 400,
+          padding: 30,
           display: "flex",
           flexDirection: "column",
-          gap: 16,
+          gap: 18,
         }}
       >
         {children}
@@ -74,21 +85,11 @@ function Shell({ children }: { children: ReactNode }) {
 function Header({ title, subtitle }: { title: string; subtitle: string }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
-      <div
-        style={{
-          width: 40,
-          height: 40,
-          borderRadius: "50%",
-          background: "var(--surface-1)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        <IconLock size={20} stroke={1.75} color="var(--text-secondary)" />
+      <div className="brand-mark" style={{ width: 52, height: 52, borderRadius: 15 }} aria-hidden="true">
+        <IconTicket size={28} stroke={2} />
       </div>
-      <h1 style={{ fontSize: 17, fontWeight: 500, margin: 0 }}>{title}</h1>
-      <p style={{ fontSize: 13, color: "var(--text-muted)", margin: 0, textAlign: "center" }}>{subtitle}</p>
+      <h1 style={{ fontSize: 21, fontWeight: 700, margin: 0 }}>{title}</h1>
+      <p style={{ fontSize: 13.5, color: "var(--text-secondary)", margin: 0, textAlign: "center", lineHeight: 1.55 }}>{subtitle}</p>
     </div>
   );
 }
@@ -126,19 +127,11 @@ function SignInForm() {
         />
       </Field>
 
-      <Field label="Password">
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          autoComplete="current-password"
-          style={inputStyle}
-        />
-      </Field>
+      <PasswordField label="Password" value={password} onChange={setPassword} autoComplete="current-password" />
 
-      {error && <p style={{ fontSize: 13, color: "var(--danger)", margin: 0 }}>{error}</p>}
+      {error && <p className="alert-error" role="alert" style={{ margin: 0 }}>{error}</p>}
 
-      <button type="submit" disabled={submitting} style={buttonStyle}>
+      <button type="submit" disabled={submitting} className="btn btn-gold" style={{ width: "100%", padding: "13px 0", fontSize: 14.5, marginTop: 4 }}>
         {submitting ? "Signing in…" : "Sign in"}
       </button>
     </form>
@@ -218,39 +211,57 @@ function SetupForm() {
         />
       </Field>
 
-      <Field label="Password">
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          autoComplete="new-password"
-          style={inputStyle}
-        />
-      </Field>
+      <PasswordField label="Password" value={password} onChange={setPassword} autoComplete="new-password" />
 
-      <Field label="Confirm password">
-        <input
-          type="password"
-          value={confirmPassword}
-          onChange={(e) => setConfirmPassword(e.target.value)}
-          autoComplete="new-password"
-          style={inputStyle}
-        />
-      </Field>
+      <PasswordField label="Confirm password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" />
 
-      {error && <p style={{ fontSize: 13, color: "var(--danger)", margin: 0 }}>{error}</p>}
+      {error && <p className="alert-error" role="alert" style={{ margin: 0 }}>{error}</p>}
 
-      <button type="submit" disabled={submitting} style={buttonStyle}>
+      <button type="submit" disabled={submitting} className="btn btn-gold" style={{ width: "100%", padding: "13px 0", fontSize: 14.5, marginTop: 4 }}>
         {submitting ? "Creating…" : "Create account & sign in"}
       </button>
     </form>
   );
 }
 
+function PasswordField({
+  label, value, onChange, autoComplete,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  autoComplete: string;
+}) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <Field label={label}>
+      <span style={{ position: "relative", display: "block" }}>
+        <input
+          type={visible ? "text" : "password"}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          autoComplete={autoComplete}
+          style={{ ...inputStyle, paddingInlineEnd: 48 }}
+        />
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label={visible ? "Hide password" : "Show password"}
+          aria-pressed={visible}
+          onClick={() => setVisible((v) => !v)}
+          style={{ position: "absolute", insetInlineEnd: 2, top: "50%", transform: "translateY(-50%)" }}
+        >
+          {visible ? <IconEyeOff size={18} /> : <IconEye size={18} />}
+        </button>
+      </span>
+    </Field>
+  );
+}
+
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>{label}</span>
+      <span className="field-label">{label}</span>
       {children}
     </label>
   );
@@ -259,26 +270,12 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 const inputStyle: CSSProperties = {
   border: "1px solid var(--border)",
   borderRadius: "var(--radius-sm)",
-  padding: "10px 12px",
+  padding: "11px 13px",
+  minHeight: 44,
+  width: "100%",
   fontSize: 14,
   background: "var(--surface-2)",
   color: "var(--text-primary)",
 };
 
-const buttonStyle: CSSProperties = {
-  marginTop: 4,
-  background: "var(--text-primary)",
-  color: "var(--surface-1)",
-  border: "none",
-  borderRadius: "var(--radius-sm)",
-  padding: "12px 0",
-  fontSize: 14,
-  fontWeight: 500,
-};
 
-const mutedTextStyle: CSSProperties = {
-  fontSize: 13,
-  color: "var(--text-muted)",
-  margin: 0,
-  textAlign: "center",
-};
