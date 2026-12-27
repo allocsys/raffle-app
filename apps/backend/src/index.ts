@@ -16,6 +16,7 @@ import { adminSettingsRoute } from "@/api/routes/adminSettings";
 import { adminItemsRoute } from "@/api/routes/adminItems";
 import { topupsQueueRoute, withdrawalsQueueRoute, kycQueueRoute, adminStatsRoute } from "@/api/routes/adminQueues";
 import { platformRateRoute } from "@/api/routes/platformRate";
+import { paymentConfigRoute } from "@/api/routes/paymentConfig";
 import { winnersRoute } from "@/api/routes/winners";
 import { watchlistRoute } from "@/api/routes/watchlist";
 import { activityRoute } from "@/api/routes/activity";
@@ -85,6 +86,7 @@ app.route("/api/wallet", walletRoute);
 app.route("/api/kyc", kycRoute);
 app.route("/api/referral", referralRoute);
 app.route("/api/settings/rate", platformRateRoute);
+app.route("/api/settings", paymentConfigRoute); // GET /api/settings/payment-config (public)
 app.route("/api/winners", winnersRoute);
 app.route("/api/watchlist", watchlistRoute);
 app.route("/api/me", activityRoute); // tickets, activity, notification-preferences

@@ -25,6 +25,19 @@ import { isUuid, isValidIdempotencyKey, parseJsonBody } from "@/lib/http";
 import { roundUsd } from "@/lib/economics";
 import { dispatchOutbox, enqueueOutbox } from "@/lib/outbox";
 import { fetchActivity, parseActivityQuery, toActivityResponse } from "@/api/routes/activity";
+import { quoteStars } from "@/lib/gapfill";
+import { checkDepositLimit, type LimitBreach } from "@/lib/limits";
+import { isIsoDateString, pageResult, parsePageParams } from "@/lib/pagination";
+
+// Shared ?limit=&cursor= parsing for the wallet lists (default 50, max 100,
+// keyset on (created_at, id) desc). Invalid input -> 400, never a silent clamp.
+function parseWalletPage(query: (k: string) => string | undefined) {
+  const page = parsePageParams(query, 50, 100);
+  if (!page) return null;
+  const k = page.cursor;
+  if (k && !(k.length === 2 && isIsoDateString(k[0]) && typeof k[1] === "string")) return null;
+  return page;
+}
 
 export const walletRoute = new Hono<{ Bindings: Env }>();
 
@@ -60,6 +73,31 @@ walletRoute.get("/", requireAuth("read"), async (c) => {
  *    is { requestId, method: "manual", manualMethod, status: "pending", amountUsd, instructions }
  *    and credit happens only on admin approval.
  */
+
+/**
+ * POST /api/wallet/topup/stars/quote { amountStars }
+ * Quote ONLY: creates no top-up row and no invoice. The quote is indicative
+ * (expiresAt is a freshness hint, 5 min); the binding rate is locked when the
+ * user confirms via POST /api/wallet/topup { method: "stars", amountStars },
+ * exactly as before. Same amount bounds as the invoice path.
+ * -> { quote: { amountStars, quotedAmountUsd, starsToUsdRate, indicative, expiresAt },
+ *      amountStars, quotedAmountUsd, starsToUsdRate, indicative, expiresAt }
+ */
+walletRoute.post("/topup/stars/quote", requireAuth("write"), async (c) => {
+  const body = await parseJsonBody<Record<string, unknown>>(c.req);
+  if (!body) return c.json({ error: "invalid_json" }, 400);
+  const amount = validateStarsAmount(body.amountStars ?? body.requestedAmount);
+  if (!amount.ok) return c.json({ error: amount.error }, 400);
+  const sql = createDbClient(c.env);
+  const [rateRow] = await sql<{ stars_to_usd_rate: string }[]>`
+    select stars_to_usd_rate from platform_settings where id = true
+    -- cache-bust: now()
+  `;
+  if (!rateRow) return c.json({ error: "settings_not_seeded" }, 500);
+  const quote = quoteStars(amount.stars, Number(rateRow.stars_to_usd_rate));
+  return c.json({ quote, ...quote });
+});
+
 walletRoute.post("/topup", requireAuth("write"), async (c) => {
   const telegramUser = c.var.telegramUser;
   const body = await parseJsonBody<Record<string, unknown>>(c.req);
@@ -70,24 +108,38 @@ walletRoute.post("/topup", requireAuth("write"), async (c) => {
   if (method === "stars") {
     const amount = validateStarsAmount(body.amountStars ?? body.requestedAmount);
     if (!amount.ok) return c.json({ error: amount.error }, 400);
-    const [rateRow] = await sql<{ stars_to_usd_rate: string }[]>`
-      select stars_to_usd_rate from platform_settings where id = true
-      -- cache-bust: now()
-    `;
-    if (!rateRow) return c.json({ error: "settings_not_seeded" }, 500);
-    const quotedRate = Number(rateRow.stars_to_usd_rate);
-    const quotedAmountUsd = roundUsd(amount.stars * quotedRate);
     const providerRef = `stars_${crypto.randomUUID()}`;
     const expiresAt = new Date(Date.now() + STARS_INVOICE_TTL_MS);
-
-    const [row] = await sql<WalletTopupRequestRow[]>`
-      insert into wallet_topup_requests
-        (user_id, method, status, requested_amount, provider_ref, quoted_rate, quoted_amount_usd, expires_at)
-      values (${telegramUser.id}, 'stars', 'pending', ${amount.stars}, ${providerRef},
-              ${quotedRate}, ${quotedAmountUsd}, ${expiresAt})
-      returning *
-    `;
-    if (!row) return c.json({ error: "failed_to_create_topup" }, 500);
+    // User row lock serializes deposit-limit checks across concurrent submissions.
+    // The invoice itself is created after commit (external call, no lock held);
+    // rate + USD amount are quote-locked on the row at creation, as before.
+    let created: { row: WalletTopupRequestRow; quotedRate: number; quotedAmountUsd: number };
+    try {
+      created = await sql.begin(async (tx) => {
+        await tx`select telegram_id from users where telegram_id = ${telegramUser.id} for update`;
+        const [rateRow] = await tx<{ stars_to_usd_rate: string }[]>`
+          select stars_to_usd_rate from platform_settings where id = true
+        `;
+        if (!rateRow) throw new RouteError(500, "settings_not_seeded");
+        const quotedRate = Number(rateRow.stars_to_usd_rate);
+        const quotedAmountUsd = roundUsd(amount.stars * quotedRate);
+        const breach = await checkDepositLimit(tx, telegramUser.id, quotedAmountUsd);
+        if (breach) throw new RouteError(403, breach.error, breach);
+        const [row] = await tx<WalletTopupRequestRow[]>`
+          insert into wallet_topup_requests
+            (user_id, method, status, requested_amount, provider_ref, quoted_rate, quoted_amount_usd, expires_at)
+          values (${telegramUser.id}, 'stars', 'pending', ${amount.stars}, ${providerRef},
+                  ${quotedRate}, ${quotedAmountUsd}, ${expiresAt})
+          returning *
+        `;
+        if (!row) throw new RouteError(500, "failed_to_create_topup");
+        return { row, quotedRate, quotedAmountUsd };
+      });
+    } catch (err) {
+      if (err instanceof RouteError) return c.json(routeErrorBody(err), err.status);
+      throw err;
+    }
+    const { row, quotedRate, quotedAmountUsd } = created;
 
     let invoiceUrl: string;
     try {
@@ -140,6 +192,7 @@ walletRoute.post("/topup", requireAuth("write"), async (c) => {
       null;
     try {
       created = await sql.begin(async (tx) => {
+        await tx`select telegram_id from users where telegram_id = ${telegramUser.id} for update`;
         // Lock the settings row so the locked rate is the rate at submission,
         // serialized against an admin rate change.
         const [rateRow] = await tx<{ usd_to_toman_rate: string }[]>`
@@ -151,6 +204,8 @@ walletRoute.post("/topup", requireAuth("write"), async (c) => {
         const quote = quoteRialTopup(v.amountRial, rate);
         if (quote.usdCents <= 0n) throw new RouteError(400, "quoted_amount_too_small");
         if (quote.usdCents > MAX_USD_CENTS) throw new RouteError(400, "invalid_amount");
+        const breach = await checkDepositLimit(tx, telegramUser.id, quote.usd);
+        if (breach) throw new RouteError(403, breach.error, breach);
         const [row] = await tx<WalletTopupRequestRow[]>`
           insert into wallet_topup_requests
             (user_id, method, status, requested_amount, manual_method, reference_note,
@@ -166,7 +221,7 @@ walletRoute.post("/topup", requireAuth("write"), async (c) => {
         return { row, quote };
       });
     } catch (err) {
-      if (err instanceof RouteError) return c.json({ error: err.code }, err.status);
+      if (err instanceof RouteError) return c.json(routeErrorBody(err), err.status);
       if ((err as { code?: string })?.code === "23505") {
         return c.json({ error: "duplicate_receipt_reference" }, 409);
       }
@@ -199,30 +254,36 @@ walletRoute.post("/topup", requireAuth("write"), async (c) => {
     const validated = validateManualTopup(body, method === "manual" ? undefined : method);
     if (!validated.ok) return c.json({ error: validated.error }, 400);
     const v = validated.value;
-    // Duplicate receipt references are blocked (same reference can't be claimed twice
-    // while pending/confirmed; DB unique index backs this check).
-    const [duplicate] = await sql<{ id: string }[]>`
-      select id from wallet_topup_requests
-      where method = 'manual' and reference_note = ${v.reference}
-        and status in ('pending', 'confirmed')
-      limit 1
-      -- cache-bust: now()
-    `;
-    if (duplicate) return c.json({ error: "duplicate_receipt_reference" }, 409);
     let row: WalletTopupRequestRow | undefined;
     try {
-      [row] = await sql<WalletTopupRequestRow[]>`
-        insert into wallet_topup_requests
-          (user_id, method, status, requested_amount, manual_method, reference_note, receipt_url, metadata)
-        values (${telegramUser.id}, 'manual', 'pending', ${v.amountUsd}, ${v.manualMethod},
-                ${v.reference}, ${v.receiptUrl},
-                ${sql.json(JSON.parse(JSON.stringify({ note: typeof body.note === "string" ? body.note.slice(0, 500) : null })))})
-        returning *
-      `;
-    } catch {
+      row = await sql.begin(async (tx) => {
+        await tx`select telegram_id from users where telegram_id = ${telegramUser.id} for update`;
+        // Duplicate receipt references are blocked (same reference can't be claimed
+        // twice while pending/confirmed; DB unique index backs this check).
+        const [duplicate] = await tx<{ id: string }[]>`
+          select id from wallet_topup_requests
+          where method = 'manual' and reference_note = ${v.reference}
+            and status in ('pending', 'confirmed')
+          limit 1
+        `;
+        if (duplicate) throw new RouteError(409, "duplicate_receipt_reference");
+        const breach = await checkDepositLimit(tx, telegramUser.id, v.amountUsd);
+        if (breach) throw new RouteError(403, breach.error, breach);
+        const [inserted] = await tx<WalletTopupRequestRow[]>`
+          insert into wallet_topup_requests
+            (user_id, method, status, requested_amount, manual_method, reference_note, receipt_url, metadata)
+          values (${telegramUser.id}, 'manual', 'pending', ${v.amountUsd}, ${v.manualMethod},
+                  ${v.reference}, ${v.receiptUrl},
+                  ${tx.json(JSON.parse(JSON.stringify({ note: typeof body.note === "string" ? body.note.slice(0, 500) : null })))})
+          returning *
+        `;
+        if (!inserted) throw new RouteError(500, "failed_to_create_topup");
+        return inserted;
+      });
+    } catch (err) {
+      if (err instanceof RouteError) return c.json(routeErrorBody(err), err.status);
       return c.json({ error: "duplicate_receipt_reference" }, 409);
     }
-    if (!row) return c.json({ error: "failed_to_create_topup" }, 500);
     return c.json(
       {
         requestId: row.id,
@@ -268,14 +329,22 @@ function toTopupResponse(row: WalletTopupRequestRow) {
 }
 
 walletRoute.get("/topup", requireAuth("read"), async (c) => {
+  const page = parseWalletPage((k) => c.req.query(k));
+  if (!page) return c.json({ error: "invalid_pagination" }, 400);
+  const k = page.cursor;
   const sql = createDbClient(c.env);
   const rows = await sql<WalletTopupRequestRow[]>`
     select * from wallet_topup_requests
     where user_id = ${c.var.telegramUser.id}
-    order by created_at desc limit 50
+      ${k ? sql`and (created_at, id) < (${k[0] as string}::timestamptz, ${k[1] as string}::uuid)` : sql``}
+    order by created_at desc, id desc limit ${page.limit + 1}
     -- cache-bust: now()
   `;
-  return c.json({ topups: rows.map(toTopupResponse) });
+  const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
+    new Date(r.created_at).toISOString(),
+    r.id,
+  ]);
+  return c.json({ topups: pageRows.map(toTopupResponse), nextCursor });
 });
 
 walletRoute.get("/topup/:id", requireAuth("read"), async (c) => {
@@ -458,18 +527,31 @@ function toWithdrawalResponse(row: WithdrawalRequestRow) {
 }
 
 walletRoute.get("/withdrawals", requireAuth("read"), async (c) => {
+  const page = parseWalletPage((k) => c.req.query(k));
+  if (!page) return c.json({ error: "invalid_pagination" }, 400);
+  const k = page.cursor;
   const sql = createDbClient(c.env);
   const rows = await sql<WithdrawalRequestRow[]>`
     select * from withdrawal_requests
     where user_id = ${c.var.telegramUser.id}
-    order by created_at desc limit 50
+      ${k ? sql`and (created_at, id) < (${k[0] as string}::timestamptz, ${k[1] as string}::uuid)` : sql``}
+    order by created_at desc, id desc limit ${page.limit + 1}
     -- cache-bust: now()
   `;
-  return c.json({ withdrawals: rows.map(toWithdrawalResponse) });
+  const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
+    new Date(r.created_at).toISOString(),
+    r.id,
+  ]);
+  return c.json({ withdrawals: pageRows.map(toWithdrawalResponse), nextCursor });
 });
 
 // In-app notification inbox (Telegram delivery is via queue; see consumer.ts).
+// Read-state is server-side (migration 0013 read_at): items carry read/readAt and
+// the list response carries the total unreadCount for badges.
 walletRoute.get("/notifications", requireAuth("read"), async (c) => {
+  const page = parseWalletPage((k) => c.req.query(k));
+  if (!page) return c.json({ error: "invalid_pagination" }, 400);
+  const k = page.cursor;
   const sql = createDbClient(c.env);
   const rows = await sql<
     {
@@ -479,32 +561,98 @@ walletRoute.get("/notifications", requireAuth("read"), async (c) => {
       body: string;
       status: string;
       metadata: Record<string, unknown>;
+      read_at: Date | null;
       created_at: Date;
     }[]
   >`
-    select id, type, title, body, status, metadata, created_at from notifications
+    select id, type, title, body, status, metadata, read_at, created_at from notifications
     where user_id = ${c.var.telegramUser.id}
-    order by created_at desc limit 50
+      ${k ? sql`and (created_at, id) < (${k[0] as string}::timestamptz, ${k[1] as string}::uuid)` : sql``}
+    order by created_at desc, id desc limit ${page.limit + 1}
     -- cache-bust: now()
   `;
+  const [unread] = await sql<{ count: string }[]>`
+    select count(*) as count from notifications
+    where user_id = ${c.var.telegramUser.id} and read_at is null
+    -- cache-bust: now()
+  `;
+  const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
+    new Date(r.created_at).toISOString(),
+    r.id,
+  ]);
   return c.json({
-    notifications: rows.map((n) => ({
+    notifications: pageRows.map((n) => ({
       id: n.id,
       type: n.type,
       title: n.title,
       body: n.body,
       status: n.status,
       metadata: n.metadata ?? {},
+      read: n.read_at !== null,
+      readAt: n.read_at ? new Date(n.read_at).getTime() : null,
       createdAt: new Date(n.created_at).getTime(),
     })),
+    unreadCount: Number(unread?.count ?? 0),
+    nextCursor,
+  });
+});
+
+// POST /api/wallet/notifications/read-all -> { ok, markedCount, count, unreadCount: 0 }
+// Owner-scoped; already-read rows keep their original read_at.
+walletRoute.post("/notifications/read-all", requireAuth("write"), async (c) => {
+  const sql = createDbClient(c.env);
+  const marked = await sql<{ id: string }[]>`
+    update notifications set read_at = now()
+    where user_id = ${c.var.telegramUser.id} and read_at is null
+    returning id
+  `;
+  return c.json({ ok: true, markedCount: marked.length, count: marked.length, unreadCount: 0 });
+});
+
+// POST /api/wallet/notifications/:id/read — owner-only, idempotent (first read_at
+// is kept). Malformed id 400; other users' / missing notifications 404.
+walletRoute.post("/notifications/:id/read", requireAuth("write"), async (c) => {
+  const id = c.req.param("id");
+  if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
+  const sql = createDbClient(c.env);
+  const [row] = await sql<{ id: string; read_at: Date }[]>`
+    update notifications set read_at = coalesce(read_at, now())
+    where id = ${id} and user_id = ${c.var.telegramUser.id}
+    returning id, read_at
+  `;
+  if (!row) return c.json({ error: "not_found" }, 404);
+  const [unread] = await sql<{ count: string }[]>`
+    select count(*) as count from notifications
+    where user_id = ${c.var.telegramUser.id} and read_at is null
+    -- cache-bust: now()
+  `;
+  return c.json({
+    ok: true,
+    id: row.id,
+    read: true,
+    readAt: new Date(row.read_at).getTime(),
+    unreadCount: Number(unread?.count ?? 0),
   });
 });
 
 class RouteError extends Error {
   constructor(
-    public status: 400 | 402 | 500,
+    public status: 400 | 402 | 403 | 409 | 500,
     public code: string,
+    public limit?: LimitBreach,
   ) {
     super(code);
   }
+}
+
+function routeErrorBody(err: RouteError) {
+  return err.limit
+    ? {
+        error: err.limit.error,
+        limitUsd: err.limit.limitUsd,
+        usedTodayUsd: err.limit.usedTodayUsd,
+        remainingUsd: err.limit.remainingUsd,
+        resetsAt: err.limit.resetsAt,
+      }
+    : { error: err.code };
 }
