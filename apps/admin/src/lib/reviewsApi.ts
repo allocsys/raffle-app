@@ -77,6 +77,10 @@ export function normalizeStats(data: unknown): PlatformStats {
       ? (((data as Record<string, unknown>).stats as Record<string, unknown> | undefined) ??
         (data as Record<string, unknown>))
       : {};
+  const pendingCounts =
+    data && typeof data === "object"
+      ? (((data as Record<string, unknown>).pendingCounts as Record<string, unknown> | undefined) ?? {})
+      : {};
   const ticketsSold = num(raw.ticketsSold ?? raw.totalTicketsSold ?? raw.total_tickets_sold);
   const openItems = num(raw.openItems ?? raw.activeListings ?? raw.active_listings);
   return {
@@ -94,14 +98,17 @@ export function normalizeStats(data: unknown): PlatformStats {
     pendingWithdrawalsUsd: num(raw.pendingWithdrawalsUsd),
     pendingKyc: num(raw.pendingKyc),
     totalReferrals: num(raw.totalReferrals),
+    // Backend sends hub counts as a sibling pendingCounts object
+    // ({sponsors, campaigns, escrowReceipts, topups, withdrawals, kyc});
+    // ignoring it hid escrow receipts from every badge/banner (27 Dec 2026).
     pendingSponsors: num(
-      raw.pendingSponsors ?? raw.pendingSponsorApplications ?? raw.sponsorsPending,
+      raw.pendingSponsors ?? raw.pendingSponsorApplications ?? raw.sponsorsPending ?? pendingCounts.sponsors,
     ),
     pendingCampaigns: num(
-      raw.pendingCampaigns ?? raw.pendingCampaignReviews ?? raw.campaignsPending,
+      raw.pendingCampaigns ?? raw.pendingCampaignReviews ?? raw.campaignsPending ?? pendingCounts.campaigns,
     ),
     pendingEscrow: num(
-      raw.pendingEscrow ?? raw.pendingEscrowConfirmations ?? raw.escrowPending,
+      raw.pendingEscrow ?? raw.pendingEscrowConfirmations ?? raw.escrowPending ?? pendingCounts.escrowReceipts,
     ),
     totalTicketsSold: ticketsSold,
     activeListings: openItems,

@@ -786,12 +786,47 @@ async function fetchQueue<T>(
   return { items: normalize(data), unavailable: false };
 }
 
+// Backend queue lists default to ONE status (sponsors: pending, campaigns:
+// pending_review) — fetching without ?status= hid approved sponsors and
+// awaiting-escrow campaigns entirely (Joe couldn't find his escrow receipt,
+// 27 Dec 2026). Fetch every status and merge, deduped by id.
+async function fetchAllStatuses<T extends { id: string }>(
+  token: string,
+  base: string,
+  statuses: string[],
+  normalize: (data: unknown) => T[],
+  sort: (items: T[]) => T[],
+  fallback: string,
+): Promise<QueueResult<T>> {
+  const results = await Promise.all(
+    statuses.map((status) => fetchQueue(token, `${base}?status=${status}`, normalize, fallback)),
+  );
+  if (results.every((r) => r.unavailable)) return { items: [], unavailable: true };
+  const byId = new Map<string, T>();
+  for (const r of results) for (const item of r.items) byId.set(item.id, item);
+  return { items: sort([...byId.values()]), unavailable: false };
+}
+
 export function fetchSponsors(token: string): Promise<QueueResult<Sponsor>> {
-  return fetchQueue(token, "/api/admin/sponsors", (d) => sortSponsors(normalizeSponsors(d)), "Couldn't load sponsors.");
+  return fetchAllStatuses(
+    token,
+    "/api/admin/sponsors",
+    ["pending", "verified", "rejected", "banned"],
+    normalizeSponsors,
+    sortSponsors,
+    "Couldn't load sponsors.",
+  );
 }
 
 export function fetchCampaigns(token: string): Promise<QueueResult<Campaign>> {
-  return fetchQueue(token, "/api/admin/campaigns", (d) => sortCampaigns(normalizeCampaigns(d)), "Couldn't load campaigns.");
+  return fetchAllStatuses(
+    token,
+    "/api/admin/campaigns",
+    ["pending_review", "awaiting_escrow", "live", "rejected", "cancelled", "expired", "settled", "refunded", "voided"],
+    normalizeCampaigns,
+    sortCampaigns,
+    "Couldn't load campaigns.",
+  );
 }
 
 async function postAction<T>(
