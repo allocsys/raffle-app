@@ -10,11 +10,12 @@
 //
 // Backed by GET/PUT /admin/settings. Response contract: usdToTomanRate,
 // defaultTicketPriceUsd, defaultMarginPct as a whole percent, updatedBy/updatedAt.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconCash, IconChartBar, IconHeadset, IconRefresh, IconSettings, IconStar, IconTicket } from "@tabler/icons-react";
 import { useToast } from "@/components/feedback";
 import { apiErrorMessage, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { setUnsaved } from "@/lib/unsaved";
 import {
   PAYMENT_INSTRUCTION_KEYS,
   PAYMENT_INSTRUCTION_LABELS,
@@ -46,6 +47,15 @@ interface SettingsApiShape {
   updatedBy: string | null;
   updatedAt: string; // ISO
 }
+
+type SettingsGroup = "rates" | "listings" | "sponsors" | "payments";
+
+const GROUPS: Array<{ key: SettingsGroup; label: string }> = [
+  { key: "rates", label: "Rates" },
+  { key: "listings", label: "Listings & referrals" },
+  { key: "sponsors", label: "Sponsor economics" },
+  { key: "payments", label: "Payments & support" },
+];
 
 function formatUpdatedAt(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -86,7 +96,14 @@ export function Settings() {
   const [supportUsernameInput, setSupportUsernameInput] = useState("");
   const [termsUrlInput, setTermsUrlInput] = useState("");
 
+  const [group, setGroup] = useState<SettingsGroup>("rates");
   const [loadNonce, setLoadNonce] = useState(0);
+  // Kept in step with the form below; cleared when the screen goes away.
+  const dirtyRef = useRef(false);
+  useEffect(() => {
+    setUnsaved(dirtyRef.current);
+  });
+  useEffect(() => () => setUnsaved(false), []);
   useEffect(() => {
     if (!token) return; // still restoring the session — the effect re-runs once it's ready
     let cancelled = false;
@@ -147,27 +164,33 @@ export function Settings() {
     const referralBonus = Number(referralBonusInput);
 
     if (!Number.isFinite(rate) || rate <= 0 || rate > 100_000_000) {
+      setGroup("rates");
       setError("Exchange rate must be between 0 and 100,000,000.");
       return;
     }
     if (!Number.isFinite(ticketPrice) || ticketPrice < 0.01 || ticketPrice > 10_000) {
+      setGroup("listings");
       setError("Default ticket price must be between $0.01 and $10,000.");
       return;
     }
     if (!Number.isFinite(margin) || margin < 0 || margin > 200) {
+      setGroup("listings");
       setError("Default margin must be between 0% and 200%.");
       return;
     }
     if (!Number.isFinite(starsRate) || starsRate <= 0 || starsRate > 1) {
+      setGroup("rates");
       setError("Stars-to-USD rate must be between 0 and 1.");
       return;
     }
     if (!Number.isFinite(referralBonus) || referralBonus < 0 || referralBonus > 1000) {
+      setGroup("listings");
       setError("Referral bonus must be between $0 and $1,000.");
       return;
     }
     const economicsResult = validateEconomics(economicsInput);
     if (!economicsResult.ok) {
+      setGroup("sponsors");
       setError(economicsResult.error);
       return;
     }
@@ -177,6 +200,7 @@ export function Settings() {
       termsUrl: termsUrlInput,
     });
     if (configError) {
+      setGroup("payments");
       setError(configError);
       return;
     }
@@ -276,6 +300,7 @@ export function Settings() {
     supportUrlInput !== (paymentConfig.supportUrl ?? "") ||
     supportUsernameInput !== (paymentConfig.supportUsername ?? "") ||
     termsUrlInput !== (paymentConfig.termsUrl ?? "");
+  dirtyRef.current = isDirty;
 
   return (
     <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 640 }}>
@@ -286,6 +311,15 @@ export function Settings() {
         </div>
         {isDirty && <span className="pill pill-gold">Unsaved changes</span>}
       </div>
+      <div className="section-tabs" role="group" aria-label="Settings groups">
+        {GROUPS.map(({ key, label }) => (
+          <button key={key} type="button" className="chip" aria-pressed={group === key} onClick={() => setGroup(key)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {group === "rates" && (
+      <>
       <section>
         <h2 className="section-title" style={{ margin: "0 0 8px", display: "flex", alignItems: "center", gap: 7 }}><IconCash size={16} color="var(--gold-text)" /> Exchange rate (toman per USD)</h2>
         <div
@@ -360,7 +394,11 @@ export function Settings() {
           </p>
         </div>
       </section>
+      </>
+      )}
 
+      {group === "listings" && (
+      <>
       <section>
         <h2 className="section-title" style={{ margin: "0 0 8px", display: "flex", alignItems: "center", gap: 7 }}><IconTicket size={16} color="var(--gold-text)" /> New listing defaults</h2>
         <div
@@ -422,8 +460,11 @@ export function Settings() {
           </p>
         </div>
       </section>
+      </>
+      )}
 
-
+      {group === "sponsors" && (
+      <>
       <section>
         <h2 className="section-title" style={{ margin: "0 0 8px", display: "flex", alignItems: "center", gap: 7 }}>
           <IconChartBar size={16} color="var(--gold-text)" /> Sponsor economics
@@ -474,6 +515,11 @@ export function Settings() {
         </div>
       </section>
 
+      </>
+      )}
+
+      {group === "payments" && (
+      <>
       <section>
         <h2 className="section-title" style={{ margin: "0 0 8px", display: "flex", alignItems: "center", gap: 7 }}>
           <IconHeadset size={16} color="var(--gold-text)" /> Payment instructions & support
@@ -528,6 +574,8 @@ export function Settings() {
           </Field>
         </div>
       </section>
+      </>
+      )}
 
       {error && <p className="alert-error" role="alert" style={{ margin: 0 }}>{error}</p>}
       {savedNote && <p role="status" style={{ fontSize: 13, color: "var(--text-success)", fontWeight: 700, margin: 0 }}>{savedNote}</p>}
