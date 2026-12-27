@@ -178,7 +178,8 @@ function sponsorAction(action: "approve" | "reject" | "ban" | "unban") {
         } else {
           if (existing.status !== "banned") return existing;
           [updated] = await tx<SponsorRow[]>`
-            update sponsors set status = 'verified', banned_at = null,
+            update sponsors set status = case when verified_at is null then 'pending' else 'verified' end,
+              banned_at = null,
               ban_reason = null, reviewed_by = ${c.var.admin.sub},
               reviewed_at = now(), updated_at = now()
             where id = ${id} returning ${sponsorColumns(tx)}

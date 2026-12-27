@@ -376,6 +376,11 @@ export function Reviews() {
                           </span>
                         )}
                         {item.receiptReference && <span>Receipt: {item.receiptReference}</span>}
+                        {item.receiptUrl?.startsWith("https://") && (
+                          <a href={item.receiptUrl} target="_blank" rel="noopener noreferrer">
+                            Open receipt
+                          </a>
+                        )}
                         {item.destination && <span>Destination: {item.destination}</span>}
                         {item.dateOfBirth && <span>Date of birth: {item.dateOfBirth}</span>}
                         {item.idType && <span>ID type: {item.idType}</span>}

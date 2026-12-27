@@ -375,7 +375,10 @@ walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => 
       });
     } catch (err) {
       if (err instanceof RouteError) return routeErrorResponse(c, err);
-      return c.json({ error: "duplicate_receipt_reference" }, 409);
+      if ((err as { code?: string })?.code === "23505") {
+        return c.json({ error: "duplicate_receipt_reference" }, 409);
+      }
+      throw err;
     }
     return c.json(
       {

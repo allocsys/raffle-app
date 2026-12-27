@@ -219,10 +219,8 @@ topupsQueueRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
       reviewedBy: c.var.admin.sub,
       reviewNote: note,
       correctedAmountRial,
-    });
-    if (!applied) return c.json({ error: "not_pending" }, 409);
-    await sql.begin(async (tx) => {
-      await writeAdminAudit(tx, {
+      onApplied: (tx) =>
+        writeAdminAudit(tx, {
         adminId: c.var.admin.sub,
         action: "topup.approve",
         entityType: "wallet_topup_request",
@@ -236,8 +234,9 @@ topupsQueueRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
           corrected: correctedAmountRial !== null,
           userId: req.user_id,
         },
-      });
+        }),
     });
+    if (!applied) return c.json({ error: "not_pending" }, 409);
     dispatchOutboxSoon(sql, c.env);
     return c.json({
       ok: true,
@@ -263,17 +262,16 @@ topupsQueueRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
     amountUsd: roundUsd(amountUsd),
     reviewedBy: c.var.admin.sub,
     reviewNote: note,
-  });
-  if (!applied) return c.json({ error: "not_pending" }, 409);
-  await sql.begin(async (tx) => {
-    await writeAdminAudit(tx, {
+    onApplied: (tx) =>
+      writeAdminAudit(tx, {
       adminId: c.var.admin.sub,
       action: "topup.approve",
       entityType: "wallet_topup_request",
       entityId: id,
       metadata: { amountUsd: roundUsd(amountUsd), userId: req.user_id },
-    });
+      }),
   });
+  if (!applied) return c.json({ error: "not_pending" }, 409);
   dispatchOutboxSoon(sql, c.env);
   return c.json({ ok: true, status: "confirmed", amountUsd: roundUsd(amountUsd), currency: "USD" });
 });

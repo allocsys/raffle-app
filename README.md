@@ -46,7 +46,7 @@ npm run typecheck
 npm run build
 ```
 
-CI (`.github/workflows/deploy.yml`) runs typecheck, tests, and the Vite build
+CI (`.github/workflows/ci.yml`) runs typecheck, tests, and the Vite build
 for both frontends on pull requests, and deploys the backend before the
 frontends when both change together.
 
@@ -56,8 +56,8 @@ is added.
 ## Deploy (Render, free tier for now)
 
 `render.yaml` is the whole topology: one Node web service (`raffle-backend`),
-Render Postgres (`raffle-db`), two static sites (`raffle-miniapp`,
-`raffle-admin`). No Hyperdrive/Neon/queues/wrangler. Free tier caveats:
+Render Postgres (`raffle-db`), one static site (`raffle-app`, mini app
+at `/`, admin at `/admin`). No Hyperdrive/Neon/queues/wrangler. Free tier caveats:
 backend spins down when idle (cold start on wake; reconciler runs while
 awake + at boot) and free Postgres expires after 30 days — upgrade the
 database before real money. Set `BOT_TOKEN`, `ADMIN_JWT_SECRET`,
