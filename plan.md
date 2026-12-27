@@ -109,6 +109,13 @@ sponsor hub, admin queues and bot checks. Data model and API: see the code and
       staging smoke: apply -> approve -> escrow -> live -> draw -> winner+share paid;
       refund path returns escrow.
 
+## UI/UX tweaks
+- [ ] Ticket picker: add quick 1, 5 and 10 buttons beside the slider, showing total price and your odds.
+- [ ] Raffle cards: make "tickets left" and the countdown the most visible details.
+- [ ] After buying: show your ticket numbers with a "Share" button.
+- [ ] Splash screen: keep it very brief, so returning users reach the feed fast.
+- [ ] Admin cleanup: use a red button and a final summary of what will be deleted.
+
 ## Feature backlog
 - [ ] Winner proof wall: delivery photos and winner reactions, shareable to Telegram.
 - [ ] Free sponsor tickets: users join a sponsor's channel and get one entry. This helps growth and gives sponsors a clear reason to pay.
@@ -156,7 +163,7 @@ Admin end-now claims drawing + outbox execute_draw (draw or refund by threshold)
 
 ## Invariants (never regress)
 - Single USD ledger; toman locked at submission; deposit min $1/10,000 toman,
-  withdrawal min $10/1,000,000 toman; sliders not buttons; user-facing name = toman.
+  withdrawal min $10/1,000,000 toman; sliders not buttons (quick 1/5/10 ticket buttons beside the slider are allowed); user-facing name = toman.
 - Manual flows: receipts/KYC/withdrawals manual; no real crypto gateway yet.
 - Money: row locks user-then-item, idempotency, exactly-once credits, balance never
   cached, never-cache list from best-practices programme, rate locked in money txs.
