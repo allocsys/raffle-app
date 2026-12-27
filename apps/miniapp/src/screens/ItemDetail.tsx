@@ -7,6 +7,8 @@ import { useState, useEffect, useRef, useCallback, type CSSProperties } from "re
 import { ItemImage, type Item } from "@/components/ItemCard";
 import { useLanguage, Num, OddsText, Countdown, type Strings } from "@/lib/i18n";
 import { apiFetch, newIdempotencyKey } from "@/lib/api";
+import { parseLimitExceeded } from "@/lib/contracts";
+import { limitExceededMessage } from "@/screens/TopUpDetail";
 import { isPurchasable } from "@/screens/Feed";
 import { usePlatformRate } from "@/lib/platformRate";
 import { ErrorState, ProgressBar, ProgressRing } from "@/components/ui";
@@ -69,7 +71,10 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
       });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
-        setBuyError(mapBuyError(body.error, strings.itemDetail.buyErrors));
+        const limit = parseLimitExceeded(res.status, body);
+        setBuyError(
+          limit ? limitExceededMessage(limit, strings) : mapBuyError(body.error, strings.itemDetail.buyErrors),
+        );
         setBuying(false);
         return;
       }
@@ -464,6 +469,8 @@ function mapBuyError(code: string | undefined, errors: Strings["itemDetail"]["bu
       return errors.itemPaused;
     case "not_enough_tickets_remaining":
       return errors.notEnoughTicketsRemaining;
+    case "daily_ticket_spend_limit_exceeded":
+      return errors.dailyLimitExceeded;
     default:
       return errors.generic;
   }

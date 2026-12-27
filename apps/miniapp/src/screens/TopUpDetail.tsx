@@ -30,7 +30,14 @@ import { useLanguage, Num } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
 import { haptic } from "@/lib/telegram";
 import { usePlatformRate } from "@/lib/platformRate";
-import { normalizeTopUps, type TopUpPayload } from "@/lib/contracts";
+import {
+  instructionForMethod,
+  normalizeTopUps,
+  parseLimitExceeded,
+  type LimitExceeded,
+  type TopUpPayload,
+} from "@/lib/contracts";
+import { usePaymentConfig } from "@/lib/paymentConfig";
 import { formatGrouped, parseAmountInput, quoteUsdForToman, tomanToRial } from "@/lib/wallet";
 import { AmountSlider } from "@/components/AmountSlider";
 
@@ -53,6 +60,72 @@ type SubmitState = "form" | "submitting" | "submitted" | "error";
 
 const MIN_DEPOSIT_USD = 1;
 const MIN_DEPOSIT_TOMAN = 10_000; // 100,000 rials
+
+
+/** Plain-text payment instructions from payment-config. Rendered as text
+ *  only (React escaping, pre-wrap) — never HTML. Null = honest empty state:
+ *  the existing support-instructions intro stays. */
+export function PaymentInstructions({ method }: { method: string }) {
+  const { strings } = useLanguage();
+  const config = usePaymentConfig();
+  const text = instructionForMethod(config, method);
+  if (!text) return null;
+  return (
+    <div
+      style={{
+        background: "var(--surface-1)",
+        border: "1px solid var(--hairline)",
+        borderRadius: "var(--radius-card)",
+        padding: "12px 14px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 6,
+      }}
+    >
+      <span style={{ fontSize: 12, fontWeight: 700, color: "var(--gold-text)" }}>
+        {strings.topup.paymentInstructionsTitle}
+      </span>
+      <p
+        style={{
+          fontSize: 13,
+          color: "var(--text-1)",
+          margin: 0,
+          lineHeight: 1.6,
+          whiteSpace: "pre-wrap",
+          wordBreak: "break-word",
+        }}
+      >
+        {text}
+      </p>
+    </div>
+  );
+}
+
+export function limitExceededMessage(
+  limit: LimitExceeded,
+  strings: ReturnType<typeof useLanguage>["strings"],
+): string {
+  const base =
+    limit.kind === "deposit"
+      ? strings.wallet.depositLimitExceeded
+      : strings.itemDetail.buyErrors.dailyLimitExceeded;
+  const parts = [base];
+  if (limit.remainingUsd != null) {
+    parts.push(`${strings.wallet.limitRemainingWord}: $${limit.remainingUsd.toFixed(2)}`);
+  }
+  if (limit.resetsAt != null) {
+    const ms =
+      typeof limit.resetsAt === "number"
+        ? limit.resetsAt < 1e11
+          ? limit.resetsAt * 1000
+          : limit.resetsAt
+        : Date.parse(limit.resetsAt);
+    if (Number.isFinite(ms)) {
+      parts.push(`${strings.wallet.limitResetsWord}: ${new Date(ms).toLocaleString()}`);
+    }
+  }
+  return parts.join(" · ");
+}
 
 export function ManualTopUpForm({
   onSubmitted,
@@ -101,7 +174,15 @@ export function ManualTopUpForm({
           ...(note.trim() ? { note: note.trim() } : {}),
         },
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const limit = parseLimitExceeded(res.status, await res.json().catch(() => null));
+        if (limit) {
+          setState("error");
+          setError(limitExceededMessage(limit, strings));
+          return;
+        }
+        throw new Error(`HTTP ${res.status}`);
+      }
       haptic("success");
       setState("submitted");
       onSubmitted?.();
@@ -147,6 +228,7 @@ export function ManualTopUpForm({
       <p style={{ fontSize: 13, color: "var(--text-2)", margin: 0, lineHeight: 1.5 }}>
         {strings.topup.manualIntro}
       </p>
+      <PaymentInstructions method={method} />
 
       <div style={fieldWrap}>
         <label htmlFor="manual-topup-amount" style={fieldLabel}>
@@ -295,7 +377,15 @@ export function RialTopUpForm({
           ...(note.trim() ? { note: note.trim() } : {}),
         },
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const limit = parseLimitExceeded(res.status, await res.json().catch(() => null));
+        if (limit) {
+          setState("error");
+          setError(limitExceededMessage(limit, strings));
+          return;
+        }
+        throw new Error(`HTTP ${res.status}`);
+      }
       const data = normalizeTopUps(await res.json().catch(() => null))[0] ?? null;
       haptic("success");
       setSubmitted(data);
@@ -369,6 +459,7 @@ export function RialTopUpForm({
       <p style={{ fontSize: 13, color: "var(--text-1)", margin: 0, lineHeight: 1.5, fontWeight: 600 }}>
         {strings.wallet.rateLockedNote}
       </p>
+      <PaymentInstructions method="irr" />
 
       <div style={fieldWrap}>
         <label htmlFor="rial-topup-amount" style={fieldLabel}>
