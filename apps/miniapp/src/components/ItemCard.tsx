@@ -124,7 +124,7 @@ export function ItemCard({ item, onSelect, onToggleWatchlist }: ItemCardProps) {
       role="button"
       tabIndex={0}
       aria-label={item.title}
-      className="stub screen-enter"
+      className="stub"
     >
       <div className="stub-photo">
         <ItemImage imageUrl={item.imageUrl} title={item.title} />

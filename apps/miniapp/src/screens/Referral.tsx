@@ -40,17 +40,19 @@ function initialFor(u: ReferredUser): string {
   return source.charAt(0).toUpperCase();
 }
 
+let referralCache: ReferralData | null = null;
+
 export function Referral({ onBack }: ReferralProps) {
   const { strings, dir } = useLanguage();
   const [copied, setCopied] = useState(false);
-  const [data, setData] = useState<ReferralData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<ReferralData | null>(referralCache);
+  const [loading, setLoading] = useState(!referralCache);
   const [error, setError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    if (!referralCache) setLoading(true);
     setError(false);
     apiFetch("/api/referral")
       .then((res) => {
@@ -58,7 +60,7 @@ export function Referral({ onBack }: ReferralProps) {
         return res.json().then(normalizeReferral);
       })
       .then((json) => {
-        if (!cancelled) setData(json);
+        if (!cancelled) { referralCache = json; setData(json); }
       })
       .catch(() => {
         if (!cancelled) setError(true);

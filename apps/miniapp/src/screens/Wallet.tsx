@@ -151,19 +151,30 @@ type SheetKind = "topup" | "withdraw" | null;
 type TopUpStep = "choose" | "manual" | "rial" | "stars-amount" | "stars-quote" | "stars-confirming" | "stars-failed";
 type WithdrawStep = "form" | "confirm" | "done";
 
+// Module-level cache (same fix as My Tickets): tab unmounts on switch, so
+// without this every open replayed skeletons and the layout jumped.
+let walletCache: {
+  balanceUsd: number;
+  transactions: Transaction[];
+  withdrawals: Withdrawal[];
+  topUps: TopUpPayload[];
+  notifications: NotificationPayload[];
+  unreadCount: number;
+} | null = null;
+
 export function Wallet({ onStarsComplete }: WalletProps) {
   const { strings, dir, language } = useLanguage();
   const usdToTomanRate = usePlatformRate();
-  const [balanceUsd, setBalanceUsd] = useState(0);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [balanceUsd, setBalanceUsd] = useState(walletCache?.balanceUsd ?? 0);
+  const [transactions, setTransactions] = useState<Transaction[]>(walletCache?.transactions ?? []);
+  const [loading, setLoading] = useState(!walletCache);
   const [error, setError] = useState(false);
-  const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
-  const [topUps, setTopUps] = useState<TopUpPayload[]>([]);
-  const [notifications, setNotifications] = useState<NotificationPayload[]>([]);
+  const [withdrawals, setWithdrawals] = useState<Withdrawal[]>(walletCache?.withdrawals ?? []);
+  const [topUps, setTopUps] = useState<TopUpPayload[]>(walletCache?.topUps ?? []);
+  const [notifications, setNotifications] = useState<NotificationPayload[]>(walletCache?.notifications ?? []);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   // Server read-state (gap-fill contract): unreadCount + cursor paging.
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadCount, setUnreadCount] = useState(walletCache?.unreadCount ?? 0);
   const [notificationsCursor, setNotificationsCursor] = useState<string | null>(null);
   const [notificationsLoadingMore, setNotificationsLoadingMore] = useState(false);
 
@@ -200,7 +211,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
   }, []);
 
   const loadWallet = useCallback(async (initial: boolean) => {
-    if (initial) {
+    if (initial && !walletCache) {
       setLoading(true);
       setError(false);
     }
@@ -211,6 +222,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
       if (!mountedRef.current) return;
       setBalanceUsd(data.balanceUsd);
       setTransactions(data.transactions ?? []);
+      walletCache = { ...(walletCache ?? { withdrawals: [], topUps: [], notifications: [], unreadCount: 0 }), balanceUsd: data.balanceUsd, transactions: data.transactions ?? [] };
       setError(false);
     } catch {
       if (mountedRef.current && initial) setError(true);
@@ -224,7 +236,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
       const res = await apiFetch("/api/wallet/withdrawals");
       if (!res.ok) return;
       const data = await res.json().catch(() => null);
-      if (mountedRef.current) setWithdrawals(normalizeWithdrawals(data));
+      if (mountedRef.current) { const w = normalizeWithdrawals(data); setWithdrawals(w); if (walletCache) walletCache.withdrawals = w; }
     } catch {
       // Non-fatal: section just stays empty until the endpoint exists.
     }
@@ -237,11 +249,12 @@ export function Wallet({ onStarsComplete }: WalletProps) {
         apiFetch("/api/wallet/notifications?limit=20"),
       ]);
       if (!mountedRef.current) return;
-      if (topUpRes.ok) setTopUps(normalizeTopUps(await topUpRes.json().catch(() => null)));
+      if (topUpRes.ok) { const t = normalizeTopUps(await topUpRes.json().catch(() => null)); setTopUps(t); if (walletCache) walletCache.topUps = t; }
       if (notifRes.ok) {
         const page = normalizeNotificationsPage(await notifRes.json().catch(() => null));
         setNotifications(page.notifications);
         setUnreadCount(page.unreadCount);
+        if (walletCache) { walletCache.notifications = page.notifications; walletCache.unreadCount = page.unreadCount; }
         setNotificationsCursor(page.nextCursor);
       }
     } catch {
