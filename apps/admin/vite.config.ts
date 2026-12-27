@@ -7,6 +7,7 @@ import path from "node:path";
 // login/password auth (not Telegram-initData-based, see design.md screen 14) — no Telegram SDK
 // script here, unlike apps/miniapp/index.html.
 export default defineConfig({
+  base: "/admin/", // served by the backend service under /admin (single deployment)
   plugins: [react()],
   resolve: {
     alias: {

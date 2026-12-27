@@ -52,7 +52,7 @@ export function Settings() {
     if (!token) return; // still restoring the session — the effect re-runs once it's ready
     let cancelled = false;
 
-    apiFetch("/admin/settings", { token })
+    apiFetch("/api/admin/settings", { token })
       .then(async (res) => {
         const data = await res.json().catch(() => null);
         if (!res.ok) throw new Error(extractMessage(data, "Couldn't load settings."));
@@ -107,7 +107,7 @@ export function Settings() {
     setError(null);
     setIsSaving(true);
     try {
-      const res = await apiFetch("/admin/settings", {
+      const res = await apiFetch("/api/admin/settings", {
         method: "PUT",
         token,
         body: {

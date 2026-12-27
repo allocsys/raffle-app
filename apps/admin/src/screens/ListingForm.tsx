@@ -81,7 +81,7 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
   useEffect(() => {
     if (!token) return; // still restoring the session -- re-runs once it's ready
     let cancelled = false;
-    apiFetch("/admin/settings", { token })
+    apiFetch("/api/admin/settings", { token })
       .then(async (res) => {
         const data = await res.json().catch(() => null);
         if (!res.ok || cancelled || !data?.settings) return;

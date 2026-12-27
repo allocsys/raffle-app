@@ -1,6 +1,9 @@
 # Render Blueprint — free tier for now (Joe, 27 Dec 2026).
-# Free web service spins down when idle (cold start on next request/webhook);
-# free Postgres expires after 30 days — upgrade the database before real money.
+# ONE web service: backend API + Mini App at / + admin panel at /admin
+# (apps/backend/src/static.ts serves both dist folders). No separate static
+# services. Free web service spins down when idle (cold start on next
+# request/webhook); free Postgres expires after 30 days — upgrade the
+# database before real money.
 # Secrets (BOT_TOKEN, ADMIN_JWT_SECRET, TELEGRAM_WEBHOOK_SECRET) are prompted
 # on first deploy (sync: false) and never committed.
 databases:
@@ -15,7 +18,7 @@ services:
     runtime: node
     plan: free
     rootDir: apps/backend
-    buildCommand: npm ci
+    buildCommand: npm ci && cd ../miniapp && npm ci && npm run build && cd ../admin && npm ci && npm run build
     # Free plan has no pre-deploy command, so migrations run at boot (idempotent).
     startCommand: npm run migrate && npm start
     healthCheckPath: /healthz
@@ -25,9 +28,9 @@ services:
           name: raffle-db
           property: connectionString
       - key: MINIAPP_ORIGIN
-        value: https://raffle-miniapp.onrender.com
+        value: https://raffle-backend-3h3i.onrender.com
       - key: ADMIN_ORIGIN
-        value: https://raffle-admin-y19o.onrender.com
+        value: https://raffle-backend-3h3i.onrender.com
       - key: BOT_USERNAME
         value: MadRafflebot
       - key: BOT_TOKEN
@@ -36,31 +39,3 @@ services:
         sync: false
       - key: TELEGRAM_WEBHOOK_SECRET
         sync: false
-
-  - type: web
-    name: raffle-miniapp
-    runtime: static
-    rootDir: apps/miniapp
-    buildCommand: npm ci && npm run build
-    staticPublishPath: ./dist
-    envVars:
-      - key: VITE_API_BASE_URL
-        value: https://raffle-backend-3h3i.onrender.com
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
-
-  - type: web
-    name: raffle-admin
-    runtime: static
-    rootDir: apps/admin
-    buildCommand: npm ci && npm run build
-    staticPublishPath: ./dist
-    envVars:
-      - key: VITE_API_BASE_URL
-        value: https://raffle-backend-3h3i.onrender.com
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html

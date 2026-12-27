@@ -69,7 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsRestoringSession(false);
       return;
     }
-    apiFetch("/admin/auth/me", { token: storedToken })
+    apiFetch("/api/admin/auth/me", { token: storedToken })
       .then(async (res) => {
         if (!res.ok) throw new Error("session_invalid");
         const data = await res.json();
@@ -84,7 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function login(identifier: string, password: string): Promise<LoginResult> {
     try {
-      const res = await apiFetch("/admin/auth/login", { method: "POST", body: { identifier, password } });
+      const res = await apiFetch("/api/admin/auth/login", { method: "POST", body: { identifier, password } });
       const data = await res.json();
       if (!res.ok) {
         return { ok: false, error: extractErrorMessage(data, "Invalid username/email or password.") };
