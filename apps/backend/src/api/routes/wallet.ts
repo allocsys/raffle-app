@@ -514,8 +514,8 @@ walletRoute.post("/withdrawals", requireAuth("write"), walletWriteLimit, async (
     const v = validated.value;
     try {
       const result = await sql.begin(async (tx) => {
-        const [actor] = await tx<{ banned_at: Date | null }[]>`
-          select banned_at from users where telegram_id = ${telegramUser.id} for update
+        const [actor] = await tx<{ banned_at: Date | null; age_confirmed_at: Date | null }[]>`
+          select banned_at, age_confirmed_at from users where telegram_id = ${telegramUser.id} for update
         `;
         if (idempotencyKey) {
           const [prior] = await tx<WithdrawalRequestRow[]>`
@@ -526,6 +526,7 @@ walletRoute.post("/withdrawals", requireAuth("write"), walletWriteLimit, async (
         }
         // Banned users cannot start withdrawals; pending ones stay admin-actionable.
         if (actor?.banned_at) throw new RouteError(403, "account_suspended");
+        if (!actor?.age_confirmed_at) throw new RouteError(403, "age_confirmation_required");
         // FOR SHARE: same rate-lock semantics as the rial top-up path
         // (serialized vs admin rate change, shared among submissions).
         const [rateRow] = await tx<{ usd_to_toman_rate: string }[]>`
@@ -581,8 +582,8 @@ walletRoute.post("/withdrawals", requireAuth("write"), walletWriteLimit, async (
 
   try {
     const result = await sql.begin(async (tx) => {
-      const [actor] = await tx<{ banned_at: Date | null }[]>`
-        select banned_at from users where telegram_id = ${telegramUser.id} for update
+      const [actor] = await tx<{ banned_at: Date | null; age_confirmed_at: Date | null }[]>`
+        select banned_at, age_confirmed_at from users where telegram_id = ${telegramUser.id} for update
       `;
       if (idempotencyKey) {
         const [prior] = await tx<WithdrawalRequestRow[]>`
@@ -592,6 +593,7 @@ walletRoute.post("/withdrawals", requireAuth("write"), walletWriteLimit, async (
         if (prior) return { row: prior, replay: true };
       }
       if (actor?.banned_at) throw new RouteError(403, "account_suspended");
+      if (!actor?.age_confirmed_at) throw new RouteError(403, "age_confirmation_required");
       const withdrawable = await loadWithdrawableBalance(tx, telegramUser.id);
       if (Number(withdrawable) < v.amountUsd) {
         throw new RouteError(402, "insufficient_balance");

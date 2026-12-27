@@ -64,8 +64,8 @@ ticketsRoute.post(
     const sql = db(c);
     try {
       const result = await sql.begin(async (tx) => {
-        const [buyer] = await tx<{ banned_at: Date | null }[]>`
-        select banned_at from users where telegram_id = ${telegramUser.id} for update
+        const [buyer] = await tx<{ banned_at: Date | null; age_confirmed_at: Date | null }[]>`
+        select banned_at, age_confirmed_at from users where telegram_id = ${telegramUser.id} for update
       `;
 
         const [prior] = await tx<
@@ -88,6 +88,7 @@ ticketsRoute.post(
         // Banned users cannot buy (403 account_suspended); an idempotent replay
         // above still returns the original purchase. Reads are unaffected.
         if (buyer?.banned_at) throw new RouteError(403, "account_suspended");
+        if (!buyer?.age_confirmed_at) throw new RouteError(403, "age_confirmation_required");
         const [item] = await tx<
           ItemRow[]
         >`select ${itemColumns(tx)} from items where id = ${itemId} for update`;

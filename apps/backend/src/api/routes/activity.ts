@@ -23,7 +23,13 @@ import {
 } from "@/lib/notificationPrefs";
 import { toItemResponse } from "@/api/routes/items";
 import { parseLimitsUpdate } from "@/lib/gapfill";
-import { limitsResponse, loadDailyUsage, loadUserLimits } from "@/lib/limits";
+import {
+  limitsResponse,
+  loadDailyUsage,
+  loadPendingLimits,
+  loadUserLimits,
+  saveLimit,
+} from "@/lib/limits";
 import { effectiveLanguage, isLanguage } from "@/lib/i18n";
 
 export const activityRoute = new Hono<AppEnv>();
@@ -324,11 +330,12 @@ activityRoute.put("/language", requireAuth("write"), async (c) => {
 // Null limit = no limit. Usage is per UTC day (see lib/limits.ts for what counts).
 activityRoute.get("/limits", requireAuth("read"), async (c) => {
   const sql = db(c);
-  const [limits, usage] = await Promise.all([
+  const [limits, usage, pending] = await Promise.all([
     loadUserLimits(sql, c.var.telegramUser.id),
     loadDailyUsage(sql, c.var.telegramUser.id),
+    loadPendingLimits(sql, c.var.telegramUser.id),
   ]);
-  return c.json(limitsResponse(limits, usage));
+  return c.json({ ...limitsResponse(limits, usage), pending });
 });
 
 // PUT /api/me/limits { dailyDepositLimitUsd?, dailyTicketSpendLimitUsd? }
@@ -344,15 +351,44 @@ activityRoute.put("/limits", requireAuth("write"), async (c) => {
   });
   if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
   const sql = db(c);
-  const current = await loadUserLimits(sql, c.var.telegramUser.id);
-  const parsed = parseLimitsUpdate(parsedBody.body, current);
-  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  const me = c.var.telegramUser.id;
+  const error = await sql.begin(async (tx) => {
+    await tx`select 1 from users where telegram_id = ${me} for update`;
+    const current = await loadUserLimits(tx, me);
+    const parsed = parseLimitsUpdate(parsedBody.body, current);
+    if (!parsed.ok) return parsed.error;
+    const body = parsedBody.body;
+    // Only touch limits named in the request, so a partial update keeps queued changes.
+    if ("dailyDepositLimitUsd" in body || "depositLimitUsd" in body) {
+      const next = parsed.value.dailyDepositLimitUsd;
+      await saveLimit(tx, me, "deposit", current.dailyDepositLimitUsd, next);
+    }
+    if ("dailyTicketSpendLimitUsd" in body || "ticketSpendLimitUsd" in body) {
+      const next = parsed.value.dailyTicketSpendLimitUsd;
+      await saveLimit(tx, me, "ticket_spend", current.dailyTicketSpendLimitUsd, next);
+    }
+    return null;
+  });
+  if (error) return c.json({ error }, 400);
+  const [limits, usage, pending] = await Promise.all([
+    loadUserLimits(sql, me),
+    loadDailyUsage(sql, me),
+    loadPendingLimits(sql, me),
+  ]);
+  return c.json({ ...limitsResponse(limits, usage), pending });
+});
+
+// 18+ self-declaration, required before buying tickets or withdrawing.
+activityRoute.put("/age-confirmation", requireAuth("write"), async (c) => {
+  const parsedBody = await parseSchemaBody(c.req, {
+    confirmed: { type: "boolean", error: "invalid_confirmation" },
+  });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  if (parsedBody.body.confirmed !== true) return c.json({ error: "invalid_confirmation" }, 400);
+  const sql = db(c);
   await sql`
-    update users
-    set daily_deposit_limit_usd = ${parsed.value.dailyDepositLimitUsd},
-        daily_ticket_spend_limit_usd = ${parsed.value.dailyTicketSpendLimitUsd}
+    update users set age_confirmed_at = coalesce(age_confirmed_at, now())
     where telegram_id = ${c.var.telegramUser.id}
   `;
-  const usage = await loadDailyUsage(sql, c.var.telegramUser.id);
-  return c.json(limitsResponse(parsed.value, usage));
+  return c.json({ ageConfirmed: true });
 });

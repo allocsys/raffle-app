@@ -38,6 +38,7 @@ export const ERROR_CODES = [
   "cannot_resume_non_open_item",
   "channel_already_claimed",
   "conflict",
+  "age_confirmation_required",
   "daily_deposit_limit_exceeded",
   "daily_ticket_spend_limit_exceeded",
   "destination_required",
@@ -214,6 +215,7 @@ export const ERROR_MESSAGES: Partial<Record<ErrorCode, string>> = {
   idempotency_key_required: "An idempotency key is required.",
   idempotency_key_reused_with_different_request:
     "This idempotency key was already used for a different request.",
+  age_confirmation_required: "Confirm you are 18 or older first.",
   daily_deposit_limit_exceeded: "Daily deposit limit exceeded.",
   daily_ticket_spend_limit_exceeded: "Daily ticket spend limit exceeded.",
   under_18: "You must be 18 or older.",

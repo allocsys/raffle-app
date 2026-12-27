@@ -14,7 +14,7 @@ import { useLanguage, Num } from "@/lib/i18n";
 import { getTelegramUser, haptic } from "@/lib/telegram";
 import { apiFetch } from "@/lib/api";
 import { normalizeKycStatus, type KycStatus } from "@/screens/Kyc";
-import { normalizeLimits, safeExternalUrl, supportLink, usagePct, type LimitsPayload } from "@/lib/contracts";
+import { normalizeLimits, safeExternalUrl, supportLink, usagePct, type LimitsPayload, type PendingLimit } from "@/lib/contracts";
 import { usePaymentConfig } from "@/lib/paymentConfig";
 import { normalizeSponsor, type Sponsor } from "@/lib/sponsor";
 import { usePlatformRate } from "@/lib/platformRate";
@@ -478,8 +478,8 @@ function LimitsSection() {
         const data = normalizeLimits(await res.json().catch(() => null));
         if (cancelled) return;
         setLimits(data);
-        setDepositInput(data.dailyDepositLimitUsd?.toString() ?? "");
-        setSpendInput(data.dailyTicketSpendLimitUsd?.toString() ?? "");
+        setDepositInput(shownLimit(data.pendingDeposit, data.dailyDepositLimitUsd));
+        setSpendInput(shownLimit(data.pendingSpend, data.dailyTicketSpendLimitUsd));
       })
       .catch(() => {
         if (!cancelled) setLoadError(true);
@@ -508,8 +508,8 @@ function LimitsSection() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = normalizeLimits(await res.json().catch(() => null));
       setLimits(data);
-      setDepositInput(data.dailyDepositLimitUsd?.toString() ?? "");
-      setSpendInput(data.dailyTicketSpendLimitUsd?.toString() ?? "");
+      setDepositInput(shownLimit(data.pendingDeposit, data.dailyDepositLimitUsd));
+      setSpendInput(shownLimit(data.pendingSpend, data.dailyTicketSpendLimitUsd));
       haptic("success");
       setSaved(true);
     } catch {
@@ -567,6 +567,7 @@ function LimitsSection() {
             onChange={setDepositInput}
             used={limits.depositUsedTodayUsd}
             limit={limits.dailyDepositLimitUsd}
+            pending={limits.pendingDeposit}
             remaining={limits.depositRemainingTodayUsd}
             inputStyle={inputStyle}
           />
@@ -578,6 +579,7 @@ function LimitsSection() {
             onChange={setSpendInput}
             used={limits.ticketSpendUsedTodayUsd}
             limit={limits.dailyTicketSpendLimitUsd}
+            pending={limits.pendingSpend}
             remaining={limits.ticketSpendRemainingTodayUsd}
             inputStyle={inputStyle}
           />
@@ -629,6 +631,11 @@ function LimitsSection() {
   );
 }
 
+// The input shows a queued value, so saving the other field doesn't cancel it.
+function shownLimit(pending: PendingLimit | null | undefined, current: number | null): string {
+  return (pending ? pending.valueUsd : current)?.toString() ?? "";
+}
+
 function LimitField({
   id,
   label,
@@ -637,6 +644,7 @@ function LimitField({
   onChange,
   used,
   limit,
+  pending,
   remaining,
   inputStyle,
 }: {
@@ -647,10 +655,11 @@ function LimitField({
   onChange: (v: string) => void;
   used: number;
   limit: number | null;
+  pending?: PendingLimit | null;
   remaining: number | null;
   inputStyle: CSSProperties;
 }) {
-  const { strings } = useLanguage();
+  const { strings, language } = useLanguage();
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       <label htmlFor={id} style={{ fontSize: 12, color: "var(--text-secondary)" }}>
@@ -667,6 +676,14 @@ function LimitField({
         onChange={(e) => onChange(e.target.value)}
         style={inputStyle}
       />
+      {pending && (
+        <span role="status" style={{ fontSize: 12, color: "var(--gold-text)" }}>
+          {language === "fa" ? "از تاریخ " : "From "}
+          <Num>{new Date(pending.effectiveAt).toLocaleString(language === "fa" ? "fa-IR" : "en-US")}</Num>
+          {": "}
+          {pending.valueUsd == null ? strings.settings.noLimitWord : <Num>${pending.valueUsd.toFixed(2)}</Num>}
+        </span>
+      )}
       {limit != null ? (
         <>
           <div

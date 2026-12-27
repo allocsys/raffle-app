@@ -1,7 +1,7 @@
 // Admin review queues for the manual flows: top-up receipts, withdrawals,
 // and optional KYC submissions. Approve/reject only -- money movement itself
 // happens outside the app and is recorded by the backend on approval.
-// 27 Dec 2026: kind/status/search filters, bulk select + bulk approve/reject,
+// 27 Dec 2026: kind/status/search filters, bulk select + bulk reject (bulk approve removed: each approval is checked),
 // in-app confirm dialog (amount/reason inputs) and toasts instead of
 // window.confirm/prompt.
 
@@ -128,8 +128,8 @@ export function Reviews() {
     const failures: string[] = [];
     for (const item of items) {
       try {
-        // Bulk top-up approval credits each request's own stated amount
-        // unless the admin entered an override for a single item. For a
+        // Top-up approval credits the request's stated amount unless the
+        // admin entered an override. For a
         // rial top-up the override edits the rial amount; the USD credit
         // is recalculated at the rate locked on submission.
         let amount: number | undefined;
@@ -306,12 +306,6 @@ export function Reviews() {
               {selectedHere.length > 0 && (
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                   <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>{selectedHere.length} selected</span>
-                  <button
-                    className="btn btn-teal"
-                    onClick={() => setPending({ type: "bulk", kind, items: selectedHere, action: "approve" })}
-                  >
-                    Approve selected
-                  </button>
                   <button
                     className="btn btn-danger-ghost"
                     onClick={() => setPending({ type: "bulk", kind, items: selectedHere, action: "reject" })}
