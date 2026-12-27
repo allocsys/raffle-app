@@ -35,7 +35,15 @@ export const DEFAULT_NOTIFICATION_TTL_MS = 7 * DAY;
  *  admin_adjustment, account_*) stay relevant longest. */
 export const MONEY_NOTIFICATION_TTL_MS = 30 * DAY;
 
-const MONEY_PREFIXES = ["topup_", "withdrawal_", "kyc_", "referral_", "account_"];
+const MONEY_PREFIXES = [
+  "topup_",
+  "withdrawal_",
+  "kyc_",
+  "referral_",
+  "account_",
+  "sponsor_",
+  "campaign_",
+];
 
 export function notificationTtlMs(type: string): number {
   const exact = NOTIFICATION_TTL_MS[type];

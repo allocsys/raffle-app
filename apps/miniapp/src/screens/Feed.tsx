@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import { IconRefresh, IconSearch, IconTrophy } from "@tabler/icons-react";
-import { ItemCard, ItemImage, type Item } from "@/components/ItemCard";
+import { ItemCard, ItemImage, SponsorAvatar, type Item } from "@/components/ItemCard";
 import { EmptyState, ErrorState, ProgressBar, ProgressRing, SectionHeader, SkeletonList } from "@/components/ui";
 import { useLanguage, Num, OddsText, Countdown } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
@@ -184,6 +184,33 @@ function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => v
         >
           {strings.feed.heroEndingSoon}
         </div>
+        {item.sponsor && (
+          <div
+            style={{
+              position: "absolute",
+              insetInlineStart: 14,
+              top: 14,
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              background: "rgba(18,16,28,0.82)",
+              color: "#F4F2FA",
+              fontSize: 11,
+              fontWeight: 700,
+              paddingBlock: 4,
+              paddingInlineStart: 5,
+              paddingInlineEnd: 10,
+              borderRadius: 100,
+              maxWidth: "75%",
+            }}
+          >
+            <SponsorAvatar sponsor={item.sponsor} size={20} />
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {item.sponsor.channelTitle ?? (item.sponsor.username ? `@${item.sponsor.username}` : "")}
+            </span>
+            <span style={{ color: "var(--gold-2)" }}>{strings.itemCard.sponsored}</span>
+          </div>
+        )}
         {isAlmostFull(item) && (
           <div
             style={{

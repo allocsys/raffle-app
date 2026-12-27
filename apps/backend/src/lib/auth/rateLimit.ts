@@ -183,13 +183,17 @@ export const authMeLimiter = new RateLimiter(120, 60 * 1000);
 /** GET /admin/auth/status (public): per IP. */
 export const adminStatusLimiter = new RateLimiter(60, 60 * 1000);
 /** Wallet writes (topup/withdrawal/stars quote): per user+IP. */
-export const walletWriteLimiter = new RateLimiter(30, 60 * 1000);
+export const walletWriteLimiter = new RateLimiter(60, 60 * 1000);
 /** Ticket buys: per user+IP (idempotency + balance checks still apply). */
 export const ticketBuyLimiter = new RateLimiter(60, 60 * 1000);
 /** Public payment-config: per IP (response is also TTL/HTTP cached). */
 export const publicConfigLimiter = new RateLimiter(120, 60 * 1000);
 /** /readyz + /api/health: generous per IP (external pingers welcome). */
 export const readinessLimiter = new RateLimiter(300, 60 * 1000);
+/** Sponsor apply (Raffle Hub): per user+IP, manual-review queue protection. */
+export const sponsorApplyLimiter = new RateLimiter(10, 60 * 60 * 1000);
+/** Campaign create/edit/escrow writes (Raffle Hub): per user+IP. */
+export const campaignWriteLimiter = new RateLimiter(60, 60 * 1000);
 
 // Back-compat names (pre-item-6 in-process admin limiters). Login/setup now
 // go through the persisted limiter; these remain for any other caller.

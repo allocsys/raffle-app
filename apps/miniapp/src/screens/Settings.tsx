@@ -16,6 +16,7 @@ import {
   IconUsers,
   IconFileText,
   IconHeadset,
+  IconSpeakerphone,
 } from "@tabler/icons-react";
 import { useLanguage, Num } from "@/lib/i18n";
 import { getTelegramUser, haptic } from "@/lib/telegram";
@@ -34,9 +35,10 @@ import { usePaymentConfig } from "@/lib/paymentConfig";
 interface SettingsProps {
   onOpenReferral?: () => void;
   onOpenKyc?: () => void;
+  onOpenSponsor?: () => void;
 }
 
-export function Settings({ onOpenReferral, onOpenKyc }: SettingsProps) {
+export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor }: SettingsProps) {
   const { language, strings, setLanguage } = useLanguage();
   const user = getTelegramUser();
   // Real KYC status from GET /api/kyc -- never a hardcoded "verified" (audit).
@@ -180,10 +182,15 @@ export function Settings({ onOpenReferral, onOpenKyc }: SettingsProps) {
         }}
       >
         <LinkRow
+          icon={<IconSpeakerphone size={18} stroke={1.75} color="var(--text-muted)" />}
+          label={strings.sponsor.forChannels}
+          onClick={onOpenSponsor}
+          first
+        />
+        <LinkRow
           icon={<IconUsers size={18} stroke={1.75} color="var(--text-muted)" />}
           label={strings.settings.referralProgram}
           onClick={onOpenReferral}
-          first
         />
         <LinkRow
           icon={<IconFileText size={18} stroke={1.75} color="var(--text-muted)" />}
@@ -516,6 +523,7 @@ function LinkRow({
         border: "none",
         borderTop: first ? "none" : "1px solid var(--border)",
         padding: "12px 14px",
+        minHeight: 48,
         textAlign: "start",
       }}
     >

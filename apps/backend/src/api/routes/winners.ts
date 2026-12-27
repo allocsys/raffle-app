@@ -24,6 +24,8 @@ interface WinnerRow {
   winner_first_name: string | null;
   completed_at: Date | null;
   cursor_ts: string | null;
+  sponsor_username: string | null;
+  sponsor_title: string | null;
 }
 
 // Authenticated (audit P2) and never exposes winner Telegram IDs.
@@ -52,10 +54,12 @@ winnersRoute.get("/", requireAuth("read"), async (c) => {
       i.image_url as item_image_url, i.value_usd as item_value_usd,
       d.winning_ticket_number, u.username as winner_username,
       u.first_name as winner_first_name, d.completed_at,
-      to_char(d.completed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
+      to_char(d.completed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts,
+      s.channel_username as sponsor_username, s.channel_title as sponsor_title
     from draws d
     join items i on i.id = d.item_id
     left join users u on u.telegram_id = d.winner_user_id
+    left join sponsors s on s.id = i.sponsor_id
     where d.status = 'completed'
       ${
         k
@@ -91,6 +95,9 @@ winnersRoute.get("/", requireAuth("read"), async (c) => {
             ? `@${w.winner_username}`
             : "Winner",
         completedAt: w.completed_at ? new Date(w.completed_at).getTime() : undefined,
+        sponsor: w.sponsor_username
+          ? { username: w.sponsor_username, channelTitle: w.sponsor_title }
+          : null,
       })),
       nextCursor,
     },

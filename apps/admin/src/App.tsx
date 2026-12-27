@@ -26,7 +26,7 @@ function ScreenFallback() {
 import type { Listing } from "@/lib/listings";
 import { fetchListings, pauseListing, resumeListing, endListing, deleteListing, cloneListing, setListingFeatured } from "@/lib/itemsApi";
 import { fetchStats, type PlatformStats } from "@/lib/reviewsApi";
-import { pendingTotal } from "@/lib/charts";
+import { hubPendingTotal, pendingTotal } from "@/lib/charts";
 import { ConfirmDialog, ToastProvider, useToast } from "@/components/feedback";
 
 // Mirrors apps/miniapp/src/App.tsx's lightweight state-based Route type — no react-router in
@@ -255,7 +255,17 @@ function AppInner() {
     // block manual top-up/withdrawal/KYC review.
     if (activeTab === "reviews") return <Reviews />;
     if (activeTab === "users") return <Users />;
-    if (activeTab === "more") return <More section={moreSection} onSectionChange={setMoreSection} />;
+    if (activeTab === "more")
+      return (
+        <More
+          section={moreSection}
+          onSectionChange={setMoreSection}
+          hubPending={{
+            sponsors: stats?.pendingSponsors ?? 0,
+            campaigns: (stats?.pendingCampaigns ?? 0) + (stats?.pendingEscrow ?? 0),
+          }}
+        />
+      );
     if (isLoadingListings) {
       return (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }} role="status" aria-label="Loading listings">
@@ -315,7 +325,7 @@ function AppInner() {
 
   return (
     <div className="admin-shell">
-      <AdminNav active={activeTab} onChange={setActiveTab} pendingCount={pendingTotal(stats)} />
+      <AdminNav active={activeTab} onChange={setActiveTab} pendingCount={pendingTotal(stats)} morePendingCount={hubPendingTotal(stats)} />
       <main className="admin-content screen-enter" key={formRoute.open ? "form" : activeTab}>
         <Suspense fallback={<ScreenFallback />}>
         {formRoute.open ? (

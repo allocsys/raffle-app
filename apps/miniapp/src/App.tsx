@@ -18,6 +18,7 @@ const TopUpDetail = lazy(() => import("@/screens/TopUpDetail").then((m) => ({ de
 const FirstChargeBonus = lazy(() => import("@/screens/FirstChargeBonus").then((m) => ({ default: m.FirstChargeBonus })));
 const Outcome = lazy(() => import("@/screens/Outcome").then((m) => ({ default: m.Outcome })));
 const ShareCard = lazy(() => import("@/screens/ShareCard").then((m) => ({ default: m.ShareCard })));
+const SponsorHub = lazy(() => import("@/screens/SponsorHub").then((m) => ({ default: m.SponsorHub })));
 
 function ScreenFallback() {
   return (
@@ -31,6 +32,7 @@ function ScreenFallback() {
 import { type Item } from "@/components/ItemCard";
 import { apiFetch } from "@/lib/api";
 import { normalizeWatchlist } from "@/lib/contracts";
+import { normalizeEscrowed, normalizeItemSponsor } from "@/lib/sponsor";
 import { getStartParam } from "@/lib/telegram";
 import { PlatformRateProvider, usePlatformRate } from "@/lib/platformRate";
 
@@ -39,6 +41,7 @@ type Route =
   | { screen: "itemDetail"; itemId: string }
   | { screen: "draw"; itemId: string }
   | { screen: "referral" }
+  | { screen: "sponsor" }
   | { screen: "kyc" }
   | { screen: "topup"; methodId: TopUpMethodId }
   | { screen: "outcome"; itemId: string }
@@ -123,6 +126,11 @@ function AppInner() {
     if (referralAttemptedRef.current) return;
     referralAttemptedRef.current = true;
     const startParam = getStartParam();
+    if (startParam?.startsWith("item_")) {
+      const itemId = startParam.slice("item_".length).trim();
+      if (itemId) setRoute({ screen: "itemDetail", itemId });
+      return;
+    }
     if (!startParam?.startsWith("ref_")) return;
     const code = startParam.slice("ref_".length).trim();
     if (!code) return;
@@ -319,6 +327,7 @@ function AppInner() {
           <Settings
             onOpenReferral={() => setRoute({ screen: "referral" })}
             onOpenKyc={() => setRoute({ screen: "kyc" })}
+            onOpenSponsor={() => setRoute({ screen: "sponsor" })}
           />
         );
     }
@@ -352,6 +361,7 @@ function AppInner() {
           />
         )}
         {route.screen === "referral" && <Referral onBack={() => setRoute({ screen: "tabs" })} />}
+        {route.screen === "sponsor" && <SponsorHub onBack={() => setRoute({ screen: "tabs" })} />}
         {route.screen === "kyc" && <Kyc onBack={() => setRoute({ screen: "tabs" })} />}
         {route.screen === "topup" && (
           <TopUpDetail
@@ -411,5 +421,7 @@ function mapRawItem(entry: unknown): FetchedItem {
     rerollThreshold: raw.rerollThreshold != null ? Number(raw.rerollThreshold) : undefined,
     drawSeedHash: typeof raw.drawSeedHash === "string" ? raw.drawSeedHash : undefined,
     category: typeof raw.category === "string" && raw.category ? raw.category : undefined,
+    sponsor: normalizeItemSponsor(raw.sponsor),
+    escrowed: normalizeEscrowed(raw),
   };
 }

@@ -13,7 +13,7 @@ import { cursorTimestamp, isCursorTimestamp, pageResult, parsePageParams } from 
 import { writeAdminAudit } from "@/lib/audit";
 import { normalizeSlug, normalizeTags } from "@/lib/discovery";
 import { decideEnd, decidePause, decideResume } from "@/lib/adminControl";
-import { dispatchOutboxSoon, enqueueOutbox } from "@/lib/outbox";
+import { dispatchOutboxSoon, enqueueNotification, enqueueOutbox } from "@/lib/outbox";
 import { invalidateCategoriesCache } from "@/lib/displayCache";
 
 export const adminItemsRoute = new Hono<AppEnv>();
@@ -52,6 +52,8 @@ function toItemResponse(row: ItemRow) {
     viewCount: Number(row.view_count ?? 0),
     endsAt: new Date(row.ends_at).toISOString(),
     createdAt: new Date(row.created_at).toISOString(),
+    sponsorId: row.sponsor_id ?? null,
+    campaignId: row.campaign_id ?? null,
   };
 }
 
@@ -381,6 +383,10 @@ adminItemsRoute.put("/:id", requireAdminAuth(), async (c) => {
       ItemRow[]
     >`select ${itemColumns(tx)} from items where id = ${id} for update`;
     if (!existing) return { error: "not_found" as const, status: 404 as const };
+    // Raffle Hub: campaign items are locked to their approved snapshot.
+    if (existing.campaign_id) {
+      return { error: "campaign_locked" as const, status: 409 as const };
+    }
 
     const economicsChanged =
       roundUsd(Number(existing.value_usd)) !== fields.valueUsd ||
@@ -506,6 +512,9 @@ adminItemsRoute.delete("/:id", requireAdminAuth(), async (c) => {
       ItemRow[]
     >`select ${itemColumns(tx)} from items where id = ${id} for update`;
     if (!existing) return { error: "not_found" as const, status: 404 as const };
+    if (existing.campaign_id) {
+      return { error: "campaign_locked" as const, status: 409 as const };
+    }
     if (existing.tickets_sold > 0) {
       return { error: "cannot_delete_item_with_sales" as const, status: 409 as const };
     }
@@ -587,6 +596,7 @@ adminItemsRoute.post("/:id/clone", requireAdminAuth(), async (c) => {
   const sql = db(c);
   const [source] = await sql<ItemRow[]>`select ${itemColumns(sql)} from items where id = ${id}`;
   if (!source) return c.json({ error: "not_found" }, 404);
+  if (source.campaign_id) return c.json({ error: "campaign_locked" }, 409);
 
   const title =
     typeof body.title === "string" && body.title.trim()
@@ -683,6 +693,23 @@ function pauseResumeHandler(action: "pause" | "resume") {
         `;
         if (!updated) return { error: "not_found" as const, status: 404 as const };
         item = updated;
+      }
+      if (decision.action !== "noop" && existing.sponsor_id) {
+        const [sponsor] = await tx<{ user_id: string }[]>`
+          select user_id from sponsors where id = ${existing.sponsor_id}
+        `;
+        if (sponsor) {
+          await enqueueNotification(tx, {
+            userId: sponsor.user_id,
+            type: action === "pause" ? "campaign_paused" : "campaign_resumed",
+            title: action === "pause" ? "Campaign paused" : "Campaign resumed",
+            body:
+              action === "pause"
+                ? `"${existing.title}" was paused by the platform. Sales are halted; the deadline is unchanged.`
+                : `"${existing.title}" was resumed by the platform.`,
+            metadata: { itemId: id, campaignId: existing.campaign_id },
+          });
+        }
       }
       await writeAdminAudit(tx, {
         adminId: c.var.admin.sub,

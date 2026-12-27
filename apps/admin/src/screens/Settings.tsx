@@ -11,7 +11,7 @@
 // Backed by GET/PUT /admin/settings. Response contract: usdToTomanRate,
 // defaultTicketPriceUsd, defaultMarginPct as a whole percent, updatedBy/updatedAt.
 import { useEffect, useState } from "react";
-import { IconCash, IconHeadset, IconRefresh, IconSettings, IconStar, IconTicket } from "@tabler/icons-react";
+import { IconCash, IconChartBar, IconHeadset, IconRefresh, IconSettings, IconStar, IconTicket } from "@tabler/icons-react";
 import { useToast } from "@/components/feedback";
 import { apiErrorMessage, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -25,6 +25,17 @@ import {
   type PaymentConfig,
   type PaymentInstructionKey,
 } from "@/lib/paymentConfig";
+import {
+  campaignQuote,
+  DEFAULT_ECONOMICS,
+  ECONOMICS_FIELDS,
+  economicsChangedBody,
+  economicsInputs,
+  normalizeEconomics,
+  validateEconomics,
+  type EconomicsKey,
+  type SponsorEconomics,
+} from "@/lib/sponsorAdmin";
 
 interface SettingsApiShape {
   usdToTomanRate: number;
@@ -63,6 +74,14 @@ export function Settings() {
   const [instructionInputs, setInstructionInputs] = useState<Record<PaymentInstructionKey, string>>(
     () => Object.fromEntries(PAYMENT_INSTRUCTION_KEYS.map((k) => [k, ""])) as Record<PaymentInstructionKey, string>,
   );
+  // Sponsor economics (P3): read from the same settings payload (flat keys
+  // or nested economics object; defaults when the backend doesn't expose
+  // them yet), written back as only the flat keys that changed.
+  const [economics, setEconomics] = useState<SponsorEconomics>(DEFAULT_ECONOMICS);
+  const [economicsFromBackend, setEconomicsFromBackend] = useState(false);
+  const [economicsInput, setEconomicsInput] = useState<Record<EconomicsKey, string>>(
+    () => economicsInputs(DEFAULT_ECONOMICS),
+  );
   const [supportUrlInput, setSupportUrlInput] = useState("");
   const [supportUsernameInput, setSupportUsernameInput] = useState("");
   const [termsUrlInput, setTermsUrlInput] = useState("");
@@ -89,6 +108,10 @@ export function Settings() {
         setMarginInput(String(loaded.defaultMarginPct));
         setStarsRateInput(String(loaded.starsToUsdRate));
         setReferralBonusInput(String(loaded.referralBonusUsd ?? 0));
+        const loadedEconomics = normalizeEconomics(data);
+        setEconomics(loadedEconomics.economics);
+        setEconomicsFromBackend(Object.values(loadedEconomics.present).some(Boolean));
+        setEconomicsInput(economicsInputs(loadedEconomics.economics));
         if (configRes?.ok) {
           const config = normalizePaymentConfig(await configRes.json().catch(() => null));
           if (cancelled) return;
@@ -143,6 +166,11 @@ export function Settings() {
       setError("Referral bonus must be between $0 and $1,000.");
       return;
     }
+    const economicsResult = validateEconomics(economicsInput);
+    if (!economicsResult.ok) {
+      setError(economicsResult.error);
+      return;
+    }
     const configError = validatePaymentConfig({
       supportUrl: supportUrlInput,
       supportUsername: supportUsernameInput,
@@ -169,6 +197,8 @@ export function Settings() {
           defaultMarginPct: margin,
           starsToUsdRate: starsRate,
           referralBonusUsd: referralBonus,
+          // Only economics keys the admin changed (see lib/sponsorAdmin.ts).
+          ...economicsChangedBody(economics, economicsResult.value),
         },
       });
       const data = await res.json().catch(() => null);
@@ -188,6 +218,14 @@ export function Settings() {
         body: configBody,
       });
       const configData = await configRes.json().catch(() => null);
+      // Backend may not echo economics yet; keep the saved values as the
+      // baseline instead of snapping back to defaults.
+      const returnedEconomics = normalizeEconomics(data);
+      const savedEconomics = Object.values(returnedEconomics.present).some(Boolean)
+        ? returnedEconomics.economics
+        : economicsResult.value;
+      setEconomics(savedEconomics);
+      setEconomicsInput(economicsInputs(savedEconomics));
       if (!configRes.ok) {
         setSettings(data.settings as SettingsApiShape);
         setError(extractMessage(configData, "Rates saved, but payment config couldn't be saved."));
@@ -234,6 +272,7 @@ export function Settings() {
     PAYMENT_INSTRUCTION_KEYS.some(
       (k) => instructionInputs[k] !== (paymentConfig.paymentInstructions[k] ?? ""),
     ) ||
+    ECONOMICS_FIELDS.some(({ key }) => economicsInput[key] !== String(economics[key])) ||
     supportUrlInput !== (paymentConfig.supportUrl ?? "") ||
     supportUsernameInput !== (paymentConfig.supportUsername ?? "") ||
     termsUrlInput !== (paymentConfig.termsUrl ?? "");
@@ -384,6 +423,56 @@ export function Settings() {
         </div>
       </section>
 
+
+      <section>
+        <h2 className="section-title" style={{ margin: "0 0 8px", display: "flex", alignItems: "center", gap: 7 }}>
+          <IconChartBar size={16} color="var(--gold-text)" /> Sponsor economics
+        </h2>
+        <div className="card" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 12 }}>
+          <p style={{ fontSize: 11.5, color: "var(--text-muted)", margin: 0, lineHeight: 1.55 }}>
+            Sponsored campaigns only; economics lock at campaign approval, so changes never
+            affect campaigns already approved. Ticket revenue first reimburses the sponsor's
+            escrow; only revenue above the prize is surplus, split by the share below. At the
+            draw threshold (prize ÷ ticket price) the sponsor nets $0; below it, buyers are
+            refunded and escrow returns in full.
+            {!economicsFromBackend &&
+              " The backend doesn't expose these yet — showing the decided defaults; only fields you change are sent on save."}
+          </p>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            {ECONOMICS_FIELDS.map((field) => (
+              <Field key={field.key} label={field.label}>
+                <input
+                  type="number"
+                  min={field.min}
+                  max={field.max}
+                  step={field.step}
+                  value={economicsInput[field.key]}
+                  onChange={(e) =>
+                    setEconomicsInput((prev) => ({ ...prev, [field.key]: e.target.value }))
+                  }
+                  aria-label={field.label}
+                  style={inputStyle}
+                />
+                <span style={{ fontSize: 11, color: "var(--text-muted)", lineHeight: 1.45 }}>{field.hint}</span>
+              </Field>
+            ))}
+          </div>
+          {(() => {
+            const margin = Number(economicsInput.sponsorMarginPercent);
+            const share = Number(economicsInput.sponsorSharePercent);
+            if (!Number.isFinite(margin) || !Number.isFinite(share)) return null;
+            const example = campaignQuote(100, { marginPercent: margin, sharePercent: share });
+            return (
+              <p style={{ fontSize: 11.5, color: "var(--text-secondary)", margin: 0, lineHeight: 1.55 }}>
+                Example — $100 prize at $1/ticket: {example.ticketCount} tickets, draw threshold{" "}
+                {example.thresholdTickets}; sellout pays the sponsor $100 back + $
+                {example.sponsorShareUsd.toFixed(2)} share, platform $
+                {example.platformShareUsd.toFixed(2)}, winner $100 from escrow.
+              </p>
+            );
+          })()}
+        </div>
+      </section>
 
       <section>
         <h2 className="section-title" style={{ margin: "0 0 8px", display: "flex", alignItems: "center", gap: 7 }}>

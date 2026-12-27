@@ -40,6 +40,11 @@ const TX_TYPES = [
   "withdrawal_hold",
   "withdrawal_refund",
   "admin_adjustment",
+  "escrow_hold",
+  "escrow_release",
+  "escrow_payout",
+  "sponsor_share",
+  "listing_fee",
 ] as const;
 
 /**

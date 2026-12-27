@@ -20,6 +20,8 @@ interface AdminNavProps {
   onChange: (tab: AdminTab) => void;
   /** Pending top-ups + withdrawals + KYC; badge hidden at 0/unknown. */
   pendingCount?: number;
+  /** Pending hub work (sponsors/campaigns/escrow) for the More badge. */
+  morePendingCount?: number;
 }
 
 export const ADMIN_TABS: Array<{ key: AdminTab; label: string; icon: typeof IconChartBar }> = [
@@ -35,10 +37,11 @@ export function badgeLabel(pendingCount: number): string | null {
   return pendingCount > 99 ? "99+" : String(pendingCount);
 }
 
-export function AdminNav({ active, onChange, pendingCount = 0 }: AdminNavProps) {
+export function AdminNav({ active, onChange, pendingCount = 0, morePendingCount = 0 }: AdminNavProps) {
   const { admin, logout } = useAuth();
   const name = admin?.username ?? admin?.email ?? "";
   const badge = badgeLabel(pendingCount);
+  const moreBadge = badgeLabel(morePendingCount);
 
   const tabButton = (tab: (typeof ADMIN_TABS)[number], variant: "top" | "bottom") => {
     const Icon = tab.icon;
@@ -49,7 +52,11 @@ export function AdminNav({ active, onChange, pendingCount = 0 }: AdminNavProps) 
         className={variant === "top" ? "nav-tab" : "bottom-tab"}
         aria-current={isActive ? "page" : undefined}
         aria-label={
-          tab.key === "reviews" && badge ? `Reviews, ${pendingCount} pending` : tab.label
+          tab.key === "reviews" && badge
+            ? `Reviews, ${pendingCount} pending`
+            : tab.key === "more" && moreBadge
+              ? `More, ${morePendingCount} pending`
+              : tab.label
         }
         onClick={() => onChange(tab.key)}
       >
@@ -57,6 +64,9 @@ export function AdminNav({ active, onChange, pendingCount = 0 }: AdminNavProps) 
           <Icon size={variant === "top" ? 17 : 21} stroke={2} aria-hidden="true" />
           {tab.key === "reviews" && badge && (
             <span className="nav-badge tab-badge" aria-hidden="true">{badge}</span>
+          )}
+          {tab.key === "more" && moreBadge && (
+            <span className="nav-badge tab-badge" aria-hidden="true">{moreBadge}</span>
           )}
         </span>
         <span>{tab.label}</span>

@@ -8,7 +8,7 @@ import { applyTopupConfirmation } from "@/lib/payments/confirmation";
 import { validateStarsBinding } from "@/lib/payments/validation";
 import { upsertTelegramUser } from "@/lib/users/upsert";
 import { attributeReferral } from "@/lib/users/attribution";
-import { dispatchOutboxSoon } from "@/lib/outbox";
+import { dispatchOutboxSoon, enqueueNotification } from "@/lib/outbox";
 import { classifyTelegramError, telegramFetch, telegramPacer } from "@/lib/telegramDelivery";
 
 // Thin bot: /start (+ referral attribution), Stars pre-checkout + successful_payment.
@@ -69,6 +69,23 @@ export function createBot(env: Env) {
     // attributeReferral validates the referrer exists and the user is genuinely new;
     // a bad code no longer breaks /start with an FK violation.
     const payload = ctx.match?.toString() ?? "";
+    if (payload.startsWith("campaign_")) {
+      // Raffle Hub share link: open the Mini App on the campaign item.
+      const itemId = payload.slice("campaign_".length);
+      await ctx.reply("Open the raffle campaign below to buy tickets.", {
+        reply_markup: {
+          inline_keyboard: [
+            [
+              {
+                text: "Open campaign",
+                web_app: { url: `${env.MINIAPP_ORIGIN}?startapp=campaign_${itemId}` },
+              },
+            ],
+          ],
+        },
+      });
+      return;
+    }
     if (payload) await attributeReferral(sql, from.id, payload);
 
     await ctx.reply("Welcome to Raffle! Tap below to browse items and enter to win.", {
@@ -165,6 +182,88 @@ export function createBot(env: Env) {
       return;
     }
     dispatchOutboxSoon(sql, env);
+  });
+
+  // Raffle Hub P4 verification-code proof: a sponsor posts their one-time
+  // code in their channel. Posting requires channel admin, so a matching
+  // channel_post (right channel username, unexpired code) proves admin.
+  // Manual platform review still decides approval (v1, no auto-approve);
+  // this only stamps verify_method='code' + bot_verified_at for the queue.
+  bot.on("channel_post", async (ctx) => {
+    const post = ctx.channelPost;
+    const text = post.text ?? post.caption ?? "";
+    const username = post.chat.username;
+    if (!text || !username) return;
+    const codeMatch = text.match(/RAFFLE-[A-Z0-9]{6}/);
+    if (!codeMatch) return;
+    const sql = createDbClient(env);
+    const matched = await sql.begin(async (tx) => {
+      const [sponsor] = await tx<{ id: string; user_id: string; status: string }[]>`
+        select id, user_id, status from sponsors
+        where lower(channel_username) = lower(${username})
+          and verification_code = ${codeMatch[0]}
+          and verification_code_expires_at > now()
+          and status in ('pending', 'verified')
+        for update
+      `;
+      if (!sponsor) return null;
+      await tx`
+        update sponsors
+        set verify_method = 'code', bot_verified_at = now(),
+            channel_id = ${post.chat.id},
+            channel_title = coalesce(${post.chat.title ?? null}, channel_title),
+            reverify_required = false, verification_code = null,
+            verification_code_expires_at = null, updated_at = now()
+        where id = ${sponsor.id}
+      `;
+      await enqueueNotification(tx, {
+        userId: sponsor.user_id,
+        type: "sponsor_channel_verified",
+        title: "Channel verified",
+        body:
+          sponsor.status === "verified"
+            ? "Your channel re-verification is complete."
+            : "We confirmed you admin your channel. Your sponsor application is now in manual review.",
+        metadata: { sponsorId: sponsor.id },
+      });
+      return sponsor;
+    });
+    if (matched) dispatchOutboxSoon(sql, env);
+  });
+
+  // Bot removed from a sponsor channel (scenario 16): live campaigns
+  // continue untouched (escrow locked, last verified identity shown);
+  // the sponsor must re-verify before creating another campaign.
+  bot.on("my_chat_member", async (ctx) => {
+    const update = ctx.myChatMember;
+    if (update.chat.type !== "channel") return;
+    const newStatus = update.new_chat_member.status;
+    if (newStatus !== "left" && newStatus !== "kicked") return;
+    const sql = createDbClient(env);
+    const flagged = await sql.begin(async (tx) => {
+      const [sponsor] = await tx<{ id: string; user_id: string }[]>`
+        select id, user_id from sponsors
+        where (channel_id = ${update.chat.id}
+               or (${update.chat.username ?? null}::text is not null
+                   and lower(channel_username) = lower(${update.chat.username ?? ""})))
+          and status = 'verified' and reverify_required = false
+        for update
+      `;
+      if (!sponsor) return null;
+      await tx`
+        update sponsors set reverify_required = true, updated_at = now()
+        where id = ${sponsor.id}
+      `;
+      await enqueueNotification(tx, {
+        userId: sponsor.user_id,
+        type: "sponsor_reverify_required",
+        title: "Channel re-verification needed",
+        body: "Our bot was removed from your channel. Live campaigns continue as normal; please re-verify your channel before creating a new campaign.",
+        metadata: { sponsorId: sponsor.id },
+      });
+      return sponsor;
+    });
+    if (flagged) dispatchOutboxSoon(sql, env);
   });
 
   return bot;

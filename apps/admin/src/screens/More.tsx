@@ -1,8 +1,10 @@
 // More hub (27 Dec 2026 admin v2): Settings, audit Activity, Broadcast,
 // Failed jobs (outbox DLQ) and CSV Export behind one bottom-tab destination
-// on phones (and one desktop
-// nav tab), each a section of this screen so nothing needs a second nav row.
-import { useEffect, useRef, useState } from "react";
+// on phones (and one desktop nav tab), each a section of this screen so
+// nothing needs a second nav row. P3 adds the Raffle Hub queues — Sponsors
+// and Campaigns (lazy-loaded like the other non-landing screens) — as the
+// first sections, with pending counts from the shared stats fetch.
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   IconActivity,
   IconAlertTriangle,
@@ -11,6 +13,7 @@ import {
   IconRefresh,
   IconSpeakerphone,
   IconSettings,
+  IconTicket,
 } from "@tabler/icons-react";
 import { useAuth } from "@/lib/auth";
 import {
@@ -30,9 +33,21 @@ import {
 import { ConfirmDialog, useToast } from "@/components/feedback";
 import { Settings } from "@/screens/Settings";
 
-export type MoreSection = "settings" | "activity" | "broadcast" | "failed" | "export";
+const Sponsors = lazy(() => import("@/screens/Sponsors").then((m) => ({ default: m.Sponsors })));
+const Campaigns = lazy(() => import("@/screens/Campaigns").then((m) => ({ default: m.Campaigns })));
+
+export type MoreSection =
+  | "sponsors"
+  | "campaigns"
+  | "settings"
+  | "activity"
+  | "broadcast"
+  | "failed"
+  | "export";
 
 const SECTIONS: Array<{ key: MoreSection; label: string; icon: typeof IconSettings }> = [
+  { key: "sponsors", label: "Sponsors", icon: IconSpeakerphone },
+  { key: "campaigns", label: "Campaigns", icon: IconTicket },
   { key: "settings", label: "Settings", icon: IconSettings },
   { key: "activity", label: "Activity", icon: IconHistory },
   { key: "broadcast", label: "Broadcast", icon: IconSpeakerphone },
@@ -43,31 +58,58 @@ const SECTIONS: Array<{ key: MoreSection; label: string; icon: typeof IconSettin
 export function More({
   section,
   onSectionChange,
+  hubPending,
 }: {
   section: MoreSection;
   onSectionChange: (section: MoreSection) => void;
+  /** Pending sponsor applications / campaign reviews+escrow, when stats expose them. */
+  hubPending?: { sponsors: number; campaigns: number };
 }) {
+  const pendingFor = (key: MoreSection): number =>
+    key === "sponsors" ? (hubPending?.sponsors ?? 0) : key === "campaigns" ? (hubPending?.campaigns ?? 0) : 0;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <div className="page-head">
         <div>
           <h1 className="page-title">More</h1>
-          <p className="page-sub">Settings, audit activity, broadcasts, failed jobs and data export.</p>
+          <p className="page-sub">Sponsors, campaigns, settings, audit activity, broadcasts, failed jobs and data export.</p>
         </div>
       </div>
       <div className="section-tabs" role="group" aria-label="More sections">
-        {SECTIONS.map(({ key, label, icon: Icon }) => (
-          <button
-            key={key}
-            className="chip"
-            aria-pressed={section === key}
-            onClick={() => onSectionChange(key)}
-          >
-            <Icon size={16} stroke={2} aria-hidden="true" />
-            {label}
-          </button>
-        ))}
+        {SECTIONS.map(({ key, label, icon: Icon }) => {
+          const pending = pendingFor(key);
+          return (
+            <button
+              key={key}
+              className="chip"
+              aria-pressed={section === key}
+              aria-label={pending > 0 ? `${label}, ${pending} pending` : label}
+              onClick={() => onSectionChange(key)}
+            >
+              <Icon size={16} stroke={2} aria-hidden="true" />
+              {label}
+              {pending > 0 && (
+                <span className="nav-badge" aria-hidden="true">
+                  {pending > 99 ? "99+" : pending}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
+      {(section === "sponsors" || section === "campaigns") && (
+        <Suspense
+          fallback={
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }} role="status" aria-label="Loading">
+              {[0, 1, 2].map((i) => <div key={i} className="skeleton" style={{ height: 84 }} />)}
+            </div>
+          }
+        >
+          <div className="screen-enter" key={section}>
+            {section === "sponsors" ? <Sponsors /> : <Campaigns />}
+          </div>
+        </Suspense>
+      )}
       {section === "settings" && <Settings />}
       {section === "activity" && <Activity />}
       {section === "broadcast" && <Broadcast />}

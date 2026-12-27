@@ -92,6 +92,16 @@ ticketsRoute.post(
           ItemRow[]
         >`select ${itemColumns(tx)} from items where id = ${itemId} for update`;
         if (!item) throw new RouteError(404, "item_not_found");
+        // Raffle Hub self-dealing block (scenario 14): a sponsor can never
+        // buy tickets in their own campaign.
+        if (item.sponsor_id) {
+          const [sponsor] = await tx<{ user_id: string }[]>`
+            select user_id from sponsors where id = ${item.sponsor_id}
+          `;
+          if (sponsor && String(sponsor.user_id) === String(telegramUser.id)) {
+            throw new RouteError(403, "self_buy_blocked");
+          }
+        }
         if (item.status !== "open") throw new RouteError(409, "item_not_open");
         if (item.is_paused) throw new RouteError(409, "item_paused");
         if (item.starts_at && new Date(item.starts_at).getTime() > Date.now()) {

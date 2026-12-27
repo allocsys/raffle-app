@@ -35,6 +35,10 @@ export interface PlatformStats {
   pendingWithdrawalsUsd: number;
   pendingKyc: number;
   totalReferrals: number;
+  // Raffle Hub P3 queues; 0 until the backend exposes them in stats.
+  pendingSponsors: number;
+  pendingCampaigns: number;
+  pendingEscrow: number;
   // Legacy aliases kept for older callers/tests during rollout.
   totalTicketsSold: number;
   activeListings: number;
@@ -90,6 +94,15 @@ export function normalizeStats(data: unknown): PlatformStats {
     pendingWithdrawalsUsd: num(raw.pendingWithdrawalsUsd),
     pendingKyc: num(raw.pendingKyc),
     totalReferrals: num(raw.totalReferrals),
+    pendingSponsors: num(
+      raw.pendingSponsors ?? raw.pendingSponsorApplications ?? raw.sponsorsPending,
+    ),
+    pendingCampaigns: num(
+      raw.pendingCampaigns ?? raw.pendingCampaignReviews ?? raw.campaignsPending,
+    ),
+    pendingEscrow: num(
+      raw.pendingEscrow ?? raw.pendingEscrowConfirmations ?? raw.escrowPending,
+    ),
     totalTicketsSold: ticketsSold,
     activeListings: openItems,
     revenue30dUsd: num(raw.revenue30dUsd ?? raw.revenue_30d_usd ?? raw.totalTicketSalesUsd),

@@ -1,0 +1,363 @@
+// Raffle Hub P3: sponsored campaign queue (More > Campaigns). Review
+// requests, then confirm escrow receipts before a campaign goes live —
+// no escrow, no campaign. Quote line uses backend figures when sent,
+// otherwise derives them from the prize (threshold = prize / ticket
+// price; see lib/sponsorAdmin.ts) and marks them with ≈.
+// Graceful empty state while the backend route does not exist yet.
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { IconCash, IconCheck, IconPhoto, IconRefresh, IconSearch, IconTicket, IconX } from "@tabler/icons-react";
+import { useAuth } from "@/lib/auth";
+import { formatCount, formatUsd } from "@/lib/charts";
+import {
+  campaignAction,
+  campaignStatusPill,
+  CAMPAIGN_STATUS_LABELS,
+  escrowStatusPill,
+  ESCROW_STATUS_LABELS,
+  fetchCampaigns,
+  filterCampaigns,
+  resolveCampaignQuote,
+  type Campaign,
+  type CampaignAction,
+  type CampaignStatus,
+} from "@/lib/sponsorAdmin";
+import { ConfirmDialog, useToast, type ConfirmRequest } from "@/components/feedback";
+
+const FILTERS: Array<{ key: CampaignStatus | "all"; label: string }> = [
+  { key: "all", label: "All" },
+  { key: "pending_review", label: "Pending review" },
+  { key: "awaiting_escrow", label: "Awaiting escrow" },
+  { key: "live", label: "Live" },
+  { key: "paused", label: "Paused" },
+  { key: "cancelled", label: "Cancelled" },
+  { key: "rejected", label: "Rejected" },
+  { key: "completed", label: "Completed" },
+];
+
+interface PendingAction {
+  campaign: Campaign;
+  action: CampaignAction;
+}
+
+export function Campaigns() {
+  const { token } = useAuth();
+  const toast = useToast();
+  const [campaigns, setCampaigns] = useState<Campaign[] | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<CampaignStatus | "all">("all");
+  const [search, setSearch] = useState("");
+  const [pending, setPending] = useState<PendingAction | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!token) return;
+    try {
+      const result = await fetchCampaigns(token);
+      setCampaigns(result.items);
+      setUnavailable(result.unavailable);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't load campaigns.");
+      setCampaigns((prev) => prev ?? []);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const visible = useMemo(
+    () => filterCampaigns(campaigns ?? [], filter, search),
+    [campaigns, filter, search],
+  );
+  const reviewCount = (campaigns ?? []).filter((c) => c.status === "pending_review").length;
+  const escrowCount = (campaigns ?? []).filter((c) => c.status === "awaiting_escrow").length;
+
+  async function runPending(note?: string) {
+    if (!token || !pending || busy) return;
+    setBusy(true);
+    const { campaign, action } = pending;
+    try {
+      const updated = await campaignAction(token, campaign.id, action, note);
+      const nextStatus: CampaignStatus =
+        action === "approve" ? "awaiting_escrow" : action === "reject" ? "rejected" : "live";
+      setCampaigns((prev) =>
+        (prev ?? []).map((c) =>
+          c.id === campaign.id
+            ? {
+                ...c,
+                ...(updated ?? {}),
+                status: updated?.status ?? nextStatus,
+                escrowStatus:
+                  updated?.escrowStatus ??
+                  (action === "confirm-escrow" ? "locked" : c.escrowStatus),
+              }
+            : c,
+        ),
+      );
+      toast(
+        "success",
+        action === "approve"
+          ? `"${campaign.title}" approved — waiting on sponsor escrow.`
+          : action === "reject"
+            ? `"${campaign.title}" rejected.`
+            : `Escrow confirmed — "${campaign.title}" can go live.`,
+      );
+      setPending(null);
+      void load();
+    } catch (err) {
+      toast("error", err instanceof Error ? err.message : "Couldn't update this campaign.");
+      setPending(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function confirmRequest(): ConfirmRequest | null {
+    if (!pending) return null;
+    const { campaign, action } = pending;
+    const quote = resolveCampaignQuote(campaign);
+    if (action === "approve") {
+      return {
+        title: `Approve "${campaign.title}"?`,
+        body:
+          `Economics lock at approval${quote ? `: ${formatCount(quote.ticketCount)} tickets, draw threshold ${formatCount(quote.thresholdTickets)}, escrow due ${formatUsd(quote.escrowDueUsd)}` : ""}. ` +
+          "The sponsor then deposits escrow; the campaign only goes live once you confirm the receipt.",
+        confirmLabel: "Approve campaign",
+        inputLabel: "Note (optional)",
+      };
+    }
+    if (action === "reject") {
+      return {
+        title: `Reject "${campaign.title}"?`,
+        body:
+          campaign.status === "awaiting_escrow"
+            ? "The sponsor will see the reason you enter. Any escrow already deposited must be returned to the sponsor."
+            : "The sponsor will see the reason you enter.",
+        confirmLabel: "Reject",
+        danger: true,
+        inputLabel: "Rejection reason (shown to the sponsor, optional)",
+        inputPlaceholder: "e.g. Prize description needs more detail",
+      };
+    }
+    const amount = campaign.escrowAmountUsd ?? quote?.escrowDueUsd;
+    return {
+      title: `Confirm escrow for "${campaign.title}"?`,
+      body:
+        `Escrow amount: ${amount !== undefined ? formatUsd(amount) : "not stated by backend"}. ` +
+        `Receipt reference: ${campaign.escrowReceiptRef ?? "none on file — check with the sponsor before confirming"}. ` +
+        "Confirming locks the escrow and lets the campaign go live. Only confirm money you have actually received.",
+      confirmLabel: "Confirm escrow received",
+      inputLabel: "Note (optional)",
+    };
+  }
+
+  const request = confirmRequest();
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div className="page-head">
+        <div>
+          <h2 className="page-title" style={{ fontSize: 22 }}>Campaigns</h2>
+          <p className="page-sub">
+            {unavailable
+              ? "Sponsored raffle requests and escrow receipts."
+              : reviewCount + escrowCount > 0
+                ? `${reviewCount} to review · ${escrowCount} awaiting escrow.`
+                : "Sponsored raffle requests and escrow receipts."}
+          </p>
+        </div>
+        <button onClick={() => void load()} className="btn">
+          <IconRefresh size={16} aria-hidden="true" /> Refresh
+        </button>
+      </div>
+
+      {campaigns === null ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }} role="status" aria-label="Loading campaigns">
+          {[0, 1, 2].map((i) => <div key={i} className="skeleton" style={{ height: 96 }} />)}
+        </div>
+      ) : unavailable ? (
+        <div className="empty-state">
+          <IconTicket size={30} stroke={1.5} style={{ marginBottom: 8 }} aria-hidden="true" />
+          <p style={{ margin: "0 0 6px", fontSize: 14, fontWeight: 700 }}>Campaign queue isn't available yet</p>
+          <p style={{ margin: "0 0 14px", fontSize: 13 }}>
+            The backend endpoint (GET /api/admin/campaigns) hasn't landed. Requests and escrow receipts will appear here once it does.
+          </p>
+          <button className="btn" onClick={() => void load()}>Retry</button>
+        </div>
+      ) : (
+        <>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }} role="group" aria-label="Campaign status filter">
+              {FILTERS.map(({ key, label }) => {
+                const count = key === "all" ? campaigns.length : campaigns.filter((c) => c.status === key).length;
+                if (key !== "all" && count === 0 && filter !== key) return null;
+                return (
+                  <button
+                    key={key}
+                    className="chip"
+                    aria-pressed={filter === key}
+                    onClick={() => setFilter(key)}
+                  >
+                    {label} ({count})
+                  </button>
+                );
+              })}
+            </div>
+            <label style={{ position: "relative", flex: 1, minWidth: 200 }}>
+              <IconSearch
+                size={16}
+                color="var(--text-muted)"
+                aria-hidden="true"
+                style={{ position: "absolute", insetInlineStart: 12, top: "50%", transform: "translateY(-50%)" }}
+              />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search title, sponsor, receipt…"
+                aria-label="Search campaigns"
+                className="input"
+                style={{ borderRadius: 999, paddingInlineStart: 38 }}
+              />
+            </label>
+          </div>
+
+          {error && (
+            <div className="alert-error" role="alert" style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+              <span>{error}</span>
+              <button onClick={() => void load()} className="btn">Retry</button>
+            </div>
+          )}
+
+          {visible.length === 0 ? (
+            <div className="empty-state">
+              <IconTicket size={30} stroke={1.5} style={{ marginBottom: 8 }} aria-hidden="true" />
+              <p style={{ margin: 0, fontSize: 14 }}>
+                {search || filter !== "all"
+                  ? "No campaigns match this filter."
+                  : "No sponsored campaigns yet. Verified sponsors request them from the Mini App."}
+              </p>
+            </div>
+          ) : (
+            <div className="row-list">
+              {visible.map((campaign) => {
+                const quote = resolveCampaignQuote(campaign);
+                return (
+                  <div key={campaign.id} className="row-item" style={{ display: "flex", gap: 12 }}>
+                    {campaign.imageUrl ? (
+                      <img
+                        src={campaign.imageUrl}
+                        alt=""
+                        width={56}
+                        height={56}
+                        style={{ borderRadius: "var(--radius-sm)", objectFit: "cover", flexShrink: 0 }}
+                        loading="lazy"
+                      />
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: 56, height: 56, borderRadius: "var(--radius-sm)", flexShrink: 0,
+                          background: "var(--bg-accent)", color: "var(--gold-text)",
+                          display: "flex", alignItems: "center", justifyContent: "center",
+                        }}
+                      >
+                        <IconPhoto size={24} stroke={1.75} />
+                      </span>
+                    )}
+                    <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                        <strong style={{ fontSize: 15 }}>{campaign.title}</strong>
+                        <span className={`pill ${campaignStatusPill(campaign.status)}`}>
+                          {CAMPAIGN_STATUS_LABELS[campaign.status]}
+                        </span>
+                        <span className={`pill ${escrowStatusPill(campaign.escrowStatus)}`}>
+                          {ESCROW_STATUS_LABELS[campaign.escrowStatus]}
+                          {campaign.escrowAmountUsd !== undefined ? ` · ${formatUsd(campaign.escrowAmountUsd)}` : ""}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.55, overflowWrap: "anywhere" }}>
+                        {[
+                          campaign.prizeUsd !== undefined ? `Prize ${formatUsd(campaign.prizeUsd)}` : undefined,
+                          campaign.durationDays !== undefined
+                            ? `${campaign.durationDays} day${campaign.durationDays === 1 ? "" : "s"}`
+                            : undefined,
+                          campaign.sponsorTitle ??
+                            (campaign.sponsorUsername ? `@${campaign.sponsorUsername}` : undefined),
+                          campaign.sponsorTitle && campaign.sponsorUsername
+                            ? `@${campaign.sponsorUsername}`
+                            : undefined,
+                          campaign.category,
+                          campaign.ticketsSold !== undefined
+                            ? `${formatCount(campaign.ticketsSold)} tickets sold`
+                            : undefined,
+                          campaign.endsAt
+                            ? `ends ${new Date(campaign.endsAt).toLocaleDateString()}`
+                            : undefined,
+                          campaign.createdAt
+                            ? `requested ${new Date(campaign.createdAt).toLocaleDateString()}`
+                            : undefined,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                        {campaign.description && <div>{campaign.description}</div>}
+                        {quote && (
+                          <div>
+                            {quote.derived ? "≈ " : ""}Quote: {formatCount(quote.ticketCount)} tickets · draw
+                            threshold {formatCount(quote.thresholdTickets)} · escrow due {formatUsd(quote.escrowDueUsd)} ·
+                            sellout sponsor share {formatUsd(quote.sponsorShareUsd)} / platform {formatUsd(quote.platformShareUsd)}
+                          </div>
+                        )}
+                        {campaign.escrowReceiptRef && <div>Receipt: {campaign.escrowReceiptRef}</div>}
+                        {campaign.reviewNote && <div>Note: {campaign.reviewNote}</div>}
+                      </div>
+                      {(campaign.status === "pending_review" || campaign.status === "awaiting_escrow") && (
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          {campaign.status === "pending_review" && (
+                            <button
+                              className="btn btn-teal"
+                              disabled={busy}
+                              onClick={() => setPending({ campaign, action: "approve" })}
+                            >
+                              <IconCheck size={16} aria-hidden="true" /> Approve
+                            </button>
+                          )}
+                          {campaign.status === "awaiting_escrow" && campaign.escrowStatus !== "locked" && (
+                            <button
+                              className="btn btn-gold"
+                              disabled={busy}
+                              onClick={() => setPending({ campaign, action: "confirm-escrow" })}
+                            >
+                              <IconCash size={16} aria-hidden="true" /> Confirm escrow
+                            </button>
+                          )}
+                          <button
+                            className="btn btn-danger-ghost"
+                            disabled={busy}
+                            onClick={() => setPending({ campaign, action: "reject" })}
+                          >
+                            <IconX size={16} aria-hidden="true" /> Reject
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      {pending && request && (
+        <ConfirmDialog
+          request={request}
+          busy={busy}
+          onCancel={() => setPending(null)}
+          onConfirm={({ note }) => void runPending(note)}
+        />
+      )}
+    </div>
+  );
+}

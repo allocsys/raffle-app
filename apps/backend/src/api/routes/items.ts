@@ -35,7 +35,42 @@ const ORDER_BY: Record<FeedSort, (sql: Sql) => ReturnType<Sql>> = {
   price_desc: (sql) => sql`featured_rank asc, ticket_price_usd desc, id desc`,
 };
 
-type FeedRow = ItemRow & {
+export interface SponsorBadge {
+  channelTitle: string | null;
+  username: string;
+  avatarUrl: string | null;
+  subscriberCount: number | null;
+  campaignsRun: number;
+  prizesPaidUsd: number;
+}
+
+export type ItemWithSponsorRow = ItemRow & {
+  sponsor_badge: SponsorBadge | null;
+  escrowed: boolean;
+};
+
+/** Raffle Hub public sponsor badge + escrowed flag as scalar subqueries
+ *  (no join ambiguity in feed queries; last verified identity is shown
+ *  even if the channel later changes — scenario 16). */
+export function sponsorBadgeColumns(sql: Sql) {
+  return sql`
+    (select jsonb_build_object(
+       'channelTitle', s.channel_title,
+       'username', s.channel_username,
+       'avatarUrl', s.avatar_url,
+       'subscriberCount', s.subscriber_count,
+       'campaignsRun', (select count(*) from campaigns c
+                        where c.sponsor_id = s.id and c.status = 'settled'),
+       'prizesPaidUsd', (select coalesce(sum(c.prize_value_usd), 0) from campaigns c
+                         where c.sponsor_id = s.id and c.status = 'settled')
+     ) from sponsors s where s.id = items.sponsor_id) as sponsor_badge,
+    exists (select 1 from campaigns c
+            where c.id = items.campaign_id
+              and c.escrow_status in ('locked', 'paid_out', 'held')) as escrowed
+  `;
+}
+
+type FeedRow = ItemWithSponsorRow & {
   featured_rank: number;
   cursor_ts_ends: string;
   cursor_ts_created: string;
@@ -132,7 +167,8 @@ itemsRoute.get("/", requireAuth("read"), async (c) => {
   const pattern = q ? `%${escapeLike(q)}%` : null;
   const qSlug = q ? normalizeSlug(q) : null;
   const rows = await sql<FeedRow[]>`
-    select ${itemColumns(sql)}, case when is_featured then 0 else 1 end as featured_rank,
+    select ${itemColumns(sql)}, ${sponsorBadgeColumns(sql)},
+      case when is_featured then 0 else 1 end as featured_rank,
       to_char(ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts_ends,
       to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts_created
     from items
@@ -193,8 +229,8 @@ itemsRoute.get("/:id", requireAuth("read"), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
   const sql = db(c);
-  const [item] = await sql<ItemRow[]>`
-    select ${itemColumns(sql)} from items where id = ${id}
+  const [item] = await sql<ItemWithSponsorRow[]>`
+    select ${itemColumns(sql)}, ${sponsorBadgeColumns(sql)} from items where id = ${id}
   `;
   if (!item) return c.json({ error: "not_found" }, 404);
   return c.json({ item: toItemResponse(item) });
@@ -237,7 +273,7 @@ itemsRoute.post("/:id/view", requireAuth("write"), async (c) => {
   return c.json(result);
 });
 
-export function toItemResponse(row: ItemRow) {
+export function toItemResponse(row: ItemRow & Partial<ItemWithSponsorRow>) {
   const startsAt = row.starts_at ? new Date(row.starts_at).getTime() : null;
   return {
     id: row.id,
@@ -263,5 +299,22 @@ export function toItemResponse(row: ItemRow) {
     endsAt: new Date(row.ends_at).getTime(),
     isPaused: row.is_paused,
     status: row.status,
+    // Raffle Hub: sponsored campaign badge + escrow guarantee flag.
+    // Platform items: sponsor null, escrowed false.
+    sponsor: row.sponsor_badge
+      ? {
+          channelTitle: row.sponsor_badge.channelTitle,
+          username: row.sponsor_badge.username,
+          avatarUrl: row.sponsor_badge.avatarUrl,
+          subscriberCount:
+            row.sponsor_badge.subscriberCount === null
+              ? null
+              : Number(row.sponsor_badge.subscriberCount),
+          campaignsRun: Number(row.sponsor_badge.campaignsRun ?? 0),
+          prizesPaidUsd: Number(row.sponsor_badge.prizesPaidUsd ?? 0),
+        }
+      : null,
+    escrowed: row.escrowed ?? false,
+    campaignId: row.campaign_id ?? null,
   };
 }
