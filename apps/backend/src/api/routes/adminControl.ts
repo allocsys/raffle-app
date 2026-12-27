@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { gzipSync } from "node:zlib";
+import { cleanupOverview, expandSections, runCleanup } from "@/lib/dbCleanup";
 import { createBackup, restoreBackup, RestoreError } from "@/lib/backup";
 import { verifyPassword } from "@/lib/auth/password";
 import { BACKUP_LIMIT } from "@/lib/auth/rateLimit";
@@ -729,5 +730,39 @@ adminControlRoute.post(
       entityType: "database",
     });
     return c.json({ restored: true });
+  },
+);
+
+// GET/POST /api/admin/cleanup: wipe selected data sections (ADMIN_DB_CLEANUP=on).
+adminControlRoute.get("/cleanup", requireAdminAuth(), async (c) => {
+  if (c.var.principal?.type !== "admin") return c.json({ error: "admin_required" }, 403);
+  if (c.env.ADMIN_DB_CLEANUP !== "on") return c.json({ enabled: false, sections: [] });
+  return c.json({ enabled: true, sections: await cleanupOverview(db(c)) });
+});
+
+adminControlRoute.post(
+  "/cleanup",
+  requireAdminAuth(),
+  rateLimit({ scope: "admin-cleanup", persisted: BACKUP_LIMIT, key: "ip" }),
+  async (c) => {
+    if (c.var.principal?.type !== "admin") return c.json({ error: "admin_required" }, 403);
+    if (c.env.ADMIN_DB_CLEANUP !== "on") return c.json({ error: "cleanup_disabled" }, 403);
+    const body = (await c.req.json().catch(() => null)) as
+      | { sections?: unknown; password?: unknown; confirm?: unknown }
+      | null;
+    const sections = expandSections(body?.sections);
+    if (!sections || body?.confirm !== "DELETE") return c.json({ error: "invalid_request" }, 400);
+    const sql = db(c);
+    if (!(await passwordMatches(sql, c.var.principal.adminId, body.password))) {
+      return c.json({ error: "wrong_password", message: "Wrong password." }, 403);
+    }
+    await runCleanup(sql, sections);
+    await writeAdminAudit(sql, {
+      adminId: c.var.principal.adminId,
+      action: "database.cleanup",
+      entityType: "database",
+      metadata: { sections },
+    });
+    return c.json({ deleted: sections });
   },
 );

@@ -29,6 +29,7 @@ import {
   type FailedJob,
 } from "@/lib/management";
 import { ConfirmDialog, useToast } from "@/components/feedback";
+import { Cleanup } from "@/screens/Cleanup";
 import { Settings } from "@/screens/Settings";
 
 const AgentTokens = lazy(() => import("@/screens/AgentTokens").then((m) => ({ default: m.AgentTokens })));
@@ -85,7 +86,12 @@ export function System({
           <Backup />
         </>
       )}
-      {section === "danger" && <Restore />}
+      {section === "danger" && (
+        <>
+          <Cleanup />
+          <Restore />
+        </>
+      )}
       {section === "agent-tokens" && (
         <Suspense fallback={<div className="skeleton" style={{ height: 320 }} role="status" aria-label="Loading agent tokens" />}>
           <AgentTokens />
