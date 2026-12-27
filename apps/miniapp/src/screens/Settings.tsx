@@ -17,6 +17,7 @@ import {
   IconFileText,
   IconHeadset,
   IconSpeakerphone,
+  IconPlayerPlay,
 } from "@tabler/icons-react";
 import { useLanguage, Num } from "@/lib/i18n";
 import { getTelegramUser, haptic } from "@/lib/telegram";
@@ -36,9 +37,10 @@ interface SettingsProps {
   onOpenReferral?: () => void;
   onOpenKyc?: () => void;
   onOpenSponsor?: () => void;
+  onReplayTutorial?: () => void;
 }
 
-export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor }: SettingsProps) {
+export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTutorial }: SettingsProps) {
   const { language, strings, setLanguage } = useLanguage();
   const user = getTelegramUser();
   // Real KYC status from GET /api/kyc -- never a hardcoded "verified" (audit).
@@ -191,6 +193,11 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor }: SettingsP
           icon={<IconUsers size={18} stroke={1.75} color="var(--text-muted)" />}
           label={strings.settings.referralProgram}
           onClick={onOpenReferral}
+        />
+        <LinkRow
+          icon={<IconPlayerPlay size={18} stroke={1.75} color="var(--text-muted)" />}
+          label={strings.settings.replayTutorial}
+          onClick={onReplayTutorial}
         />
         <LinkRow
           icon={<IconFileText size={18} stroke={1.75} color="var(--text-muted)" />}
