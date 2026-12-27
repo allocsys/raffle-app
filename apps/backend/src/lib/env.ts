@@ -33,6 +33,7 @@ export interface Env {
   ADMIN_SETUP_SECRET?: string;
   // "on" lets admins delete ended sold/sponsored listings. Never in production.
   ADMIN_PURGE_LISTINGS?: string;
+  ADMIN_DB_CLEANUP?: string;
   // Telegram webhook secret_token. REQUIRED: webhook fails closed (503)
   // without it and /readyz reports not-ready (item 21).
   TELEGRAM_WEBHOOK_SECRET?: string;
@@ -189,6 +190,7 @@ export function validateEnv(source: EnvSource): EnvValidation {
       ADMIN_JWT_SECRET: source.ADMIN_JWT_SECRET!,
       ADMIN_SETUP_SECRET: source.ADMIN_SETUP_SECRET,
       ADMIN_PURGE_LISTINGS: source.ADMIN_PURGE_LISTINGS,
+      ADMIN_DB_CLEANUP: source.ADMIN_DB_CLEANUP,
       TELEGRAM_WEBHOOK_SECRET: source.TELEGRAM_WEBHOOK_SECRET,
       DB_POOL_MAX: source.DB_POOL_MAX,
       TRUSTED_PROXY_HOPS: source.TRUSTED_PROXY_HOPS,

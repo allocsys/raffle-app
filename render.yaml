@@ -55,6 +55,9 @@ services:
       # sponsored ones. Remove before real money.
       - key: ADMIN_PURGE_LISTINGS
         value: "on"
+      # Staging only: database cleanup in Danger zone. Remove before real money.
+      - key: ADMIN_DB_CLEANUP
+        value: "on"
 
   - type: web
     name: raffle-app
