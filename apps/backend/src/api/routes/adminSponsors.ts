@@ -598,6 +598,17 @@ adminCampaignsRoute.post("/:id/void", requireAdminAuth(), async (c) => {
   const sql = db(c);
   try {
     const campaign = await sql.begin(async (tx) => {
+      // Lock order item -> campaign, matching the draw consumer; locking
+      // campaign first here deadlocked against a concurrent draw/refund.
+      const [peek] = await tx<{ item_id: string | null; status: string }[]>`
+        select item_id, status from campaigns where id = ${id}
+      `;
+      if (!peek) throw new RouteError(404, "campaign_not_found");
+      const [item] = peek.item_id
+        ? await tx<ItemRow[]>`
+            select ${itemColumns(tx)} from items where id = ${peek.item_id} for update
+          `
+        : [undefined];
       const [existing] = await tx<CampaignRow[]>`
         select ${campaignColumns(tx)} from campaigns where id = ${id} for update
       `;
@@ -608,9 +619,6 @@ adminCampaignsRoute.post("/:id/void", requireAdminAuth(), async (c) => {
           status: existing.status,
         });
       }
-      const [item] = await tx<ItemRow[]>`
-        select ${itemColumns(tx)} from items where id = ${existing.item_id} for update
-      `;
       if (!item || ["completed", "rerolled"].includes(item.status)) {
         throw new RouteError(409, "invalid_campaign_status", undefined, {
           status: item?.status ?? existing.status,
@@ -705,6 +713,16 @@ adminCampaignsRoute.post("/:id/end", requireAdminAuth(), async (c) => {
   const sql = db(c);
   try {
     const campaign = await sql.begin(async (tx) => {
+      // Lock order item -> campaign (see void).
+      const [peek] = await tx<{ item_id: string | null }[]>`
+        select item_id from campaigns where id = ${id}
+      `;
+      if (!peek) throw new RouteError(404, "campaign_not_found");
+      const [item] = peek.item_id
+        ? await tx<ItemRow[]>`
+            select ${itemColumns(tx)} from items where id = ${peek.item_id} for update
+          `
+        : [undefined];
       const [existing] = await tx<CampaignRow[]>`
         select ${campaignColumns(tx)} from campaigns where id = ${id} for update
       `;
@@ -714,9 +732,6 @@ adminCampaignsRoute.post("/:id/end", requireAdminAuth(), async (c) => {
           status: existing.status,
         });
       }
-      const [item] = await tx<ItemRow[]>`
-        select ${itemColumns(tx)} from items where id = ${existing.item_id} for update
-      `;
       if (!item) throw new RouteError(404, "item_not_found");
       if (item.status === "open") {
         await tx`

@@ -28,6 +28,7 @@ import { activityRoute } from "@/api/routes/activity";
 import { adminUsersRoute } from "@/api/routes/adminUsers";
 import { adminControlRoute } from "@/api/routes/adminControl";
 import { sponsorRoute } from "@/api/routes/sponsor";
+import { publicSponsorsRoute } from "@/api/routes/publicSponsors";
 import { adminSponsorsRoute, adminCampaignsRoute } from "@/api/routes/adminSponsors";
 import { healthRoute } from "@/api/routes/health";
 import { requestLogger } from "@/lib/logging";
@@ -136,6 +137,7 @@ app.route("/api/winners", winnersRoute);
 app.route("/api/watchlist", watchlistRoute);
 app.route("/api/me", activityRoute); // tickets, activity, notification-preferences
 app.route("/api/sponsor", sponsorRoute); // Raffle Hub sponsor hub
+app.route("/api/sponsors", publicSponsorsRoute); // public sponsor profile + avatar proxy
 
 // Telegram server-to-server webhook (secret_token validated; fails closed if unset).
 app.post("/telegram/webhook", async (c) => createBotWebhookHandler(c.env)(c.req.raw));

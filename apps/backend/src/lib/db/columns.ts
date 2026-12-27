@@ -211,6 +211,7 @@ export const SPONSOR_COLUMNS = [
   "channel_username",
   "channel_title",
   "avatar_url",
+  "avatar_file_id",
   "subscriber_count",
   "status",
   "verify_method",

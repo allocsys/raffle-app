@@ -569,7 +569,43 @@ async function transitionKyc(
 // Single-pass aggregates behind a 45s TTL cache (item 12, lib/adminStats.ts).
 adminStatsRoute.get("/", requireAdminAuth(), async (c) => {
   const sql = db(c);
-  return c.json({ stats: await getAdminStatsCached(sql) });
+  // Pending queue counts are operational, never cached (45s stats cache
+  // would hide a just-submitted escrow receipt from the admin badge).
+  const [stats, pending] = await Promise.all([
+    getAdminStatsCached(sql),
+    sql<
+      {
+        sponsors: string;
+        campaigns: string;
+        escrow_receipts: string;
+        topups: string;
+        withdrawals: string;
+        kyc: string;
+      }[]
+    >`
+      select
+        (select count(*) from sponsors where status = 'pending') as sponsors,
+        (select count(*) from campaigns where status = 'pending_review') as campaigns,
+        (select count(*) from campaigns
+          where status = 'awaiting_escrow' and escrow_status = 'pending_review')
+          as escrow_receipts,
+        (select count(*) from wallet_topup_requests where status = 'pending') as topups,
+        (select count(*) from withdrawal_requests where status = 'pending') as withdrawals,
+        (select count(*) from kyc_submissions where status = 'pending') as kyc
+    `,
+  ]);
+  const p = pending[0];
+  return c.json({
+    stats,
+    pendingCounts: {
+      sponsors: Number(p?.sponsors ?? 0),
+      campaigns: Number(p?.campaigns ?? 0),
+      escrowReceipts: Number(p?.escrow_receipts ?? 0),
+      topups: Number(p?.topups ?? 0),
+      withdrawals: Number(p?.withdrawals ?? 0),
+      kyc: Number(p?.kyc ?? 0),
+    },
+  });
 });
 
 // Recent admin audit log entries.

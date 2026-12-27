@@ -24,8 +24,15 @@ a 60s reconciler interval claims deadlines and retries pending outbox events
    clamped 1..20), `TRUSTED_PROXY_HOPS` (trusted X-Forwarded-For hops for
    rate-limit IPs, default 1 = Render edge; 0 = direct/socket only),
    `TRUST_CLOUDFLARE_IP=1` (only if Cloudflare is really in front).
-4. Register the webhook WITH the secret:
-   `https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://raffle-backend-3h3i.onrender.com/telegram/webhook&secret_token=<TELEGRAM_WEBHOOK_SECRET>`
+4. Register the webhook WITH the secret AND `allowed_updates` including
+   `channel_post` + `my_chat_member` (Raffle Hub sponsor verification;
+   Telegram's default set excludes `channel_post`, so code-post proof
+   silently never arrives without this). The backend does not call
+   setWebhook at boot — run once per bot/deploy URL:
+   `curl -X POST https://api.telegram.org/bot<TOKEN>/setWebhook -H 'Content-Type: application/json' -d '{"url":"https://raffle-backend-3h3i.onrender.com/telegram/webhook","secret_token":"<TELEGRAM_WEBHOOK_SECRET>","allowed_updates":["message","callback_query","pre_checkout_query","channel_post","my_chat_member"]}'`
+   Never put the bot token in client code, logs, or stored avatar URLs:
+   sponsor avatars are proxied token-free via
+   `GET /api/sponsors/:username/avatar` (only the photo `file_id` is stored).
 5. Local dev: `DATABASE_URL=... BOT_TOKEN=... ADMIN_JWT_SECRET=... npm run dev`
 
 ## Money flows (manual by design)

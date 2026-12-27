@@ -22,7 +22,14 @@ describe("discovery parsing", () => {
     const r = parseFeedQuery(queryOf({}));
     expect(r).toEqual({
       ok: true,
-      value: { q: null, category: null, tag: null, featuredOnly: false, sort: "ending_soon" },
+      value: {
+        q: null,
+        category: null,
+        tag: null,
+        featuredOnly: false,
+        sponsored: null,
+        sort: "ending_soon",
+      },
     });
   });
   it("accepts sorts and aliases, rejects unknown sort", () => {
