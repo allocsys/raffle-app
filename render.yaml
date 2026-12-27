@@ -17,6 +17,11 @@ services:
     runtime: node
     plan: free
     rootDir: apps/backend
+    buildFilter:
+      paths:
+        - apps/backend/**
+      ignoredPaths:
+        - "**/*.md"
     # Item 26: backend runs compiled JS (node dist/server.js via npm
     # start); the build step must compile dist/ or start has nothing to
     # run. NODE_VERSION pins Node 26 (engines/@types/node aligned).
@@ -63,6 +68,13 @@ services:
     name: raffle-app
     runtime: static
     rootDir: apps/miniapp
+    # This build also bundles the admin panel, so watch both apps.
+    buildFilter:
+      paths:
+        - apps/miniapp/**
+        - apps/admin/**
+      ignoredPaths:
+        - "**/*.md"
     buildCommand: npm ci && npm run build && cd ../admin && npm ci && npm run build && mkdir -p ../miniapp/dist/admin && cp -r dist/. ../miniapp/dist/admin/
     staticPublishPath: ./dist
     envVars:
