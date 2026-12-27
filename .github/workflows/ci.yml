@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  # Frontend apps (Beta-owned): unchanged Node 20 matrix.
+  # Frontend apps (Beta-owned): Node 26 matrix.
   check:
     runs-on: ubuntu-latest
     strategy:
@@ -19,13 +19,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
 
-  # Backend (item 17/26): Node 24 (engines + @types/node aligned), lint,
+  # Backend (item 17/26): Node 26 (engines + @types/node aligned), lint,
   # format, coverage floor, compiled-dist smoke (no tsx in prod).
   backend:
     runs-on: ubuntu-latest
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
           cache-dependency-path: apps/backend/package-lock.json
       - run: npm ci
@@ -93,7 +93,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
           cache-dependency-path: apps/backend/package-lock.json
       - run: npm ci
