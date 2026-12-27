@@ -113,6 +113,7 @@ describe("campaign response shaping", () => {
       channel_username: "chan",
       channel_title: "Chan",
       avatar_url: null,
+      avatar_file_id: null,
       subscriber_count: 10,
       status: "verified",
       verify_method: "manual",

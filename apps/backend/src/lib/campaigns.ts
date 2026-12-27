@@ -106,7 +106,7 @@ export function toSponsorResponse(
     channelId: row.channel_id,
     channelUsername: row.channel_username,
     channelTitle: row.channel_title,
-    avatarUrl: row.avatar_url,
+    avatarUrl: row.avatar_file_id ? `/api/sponsors/${row.channel_username}/avatar` : row.avatar_url,
     subscriberCount: row.subscriber_count ? Number(row.subscriber_count) : null,
     status: row.status,
     verifyMethod: row.verify_method,
@@ -377,12 +377,12 @@ export async function settleCampaignForItem(
   `;
   if (!campaign || campaign.status !== "live") return;
   const [sponsor] = await tx<SponsorRow[]>`
-    select id, user_id, channel_id, channel_username, channel_title, avatar_url,
+    select id, user_id, channel_id, channel_username, channel_title, avatar_url, avatar_file_id,
            subscriber_count, status, verify_method, verification_code,
            verification_code_expires_at, bot_verified_at, verified_at,
            reverify_required, first_successful_draw_at, reviewed_by, reviewed_at,
            review_note, banned_at, ban_reason, created_at, updated_at
-    from sponsors where id = ${campaign.sponsor_id}
+    from sponsors where id = ${campaign.sponsor_id} for update
   `;
   if (!sponsor) return;
   const [sponsorUser] = await tx<{ banned_at: Date | null }[]>`
@@ -495,15 +495,31 @@ export async function creditSponsorSettlement(
  * receipt already submitted (escrow_status='pending_review') never expires
  * under the sponsor — admin delay is not sponsor fault.
  */
+export const ESCROW_EXPIRY_BATCH = 100;
+
 export async function expireStaleEscrowCampaigns(tx: Tx): Promise<number> {
+  // Bounded batch + SKIP LOCKED: a campaign whose row is locked by a
+  // concurrent escrow-confirm/cancel is left for the next reconciler tick
+  // instead of blocking (or deadlocking against) the whole sweep. The
+  // status/escrow predicates are re-checked in the UPDATE, so a campaign
+  // that went live or got a receipt under review in the meantime is
+  // never expired. Idempotent: expired rows no longer match.
   const expired = await tx<{ id: string; title: string; user_id: string }[]>`
     update campaigns c
     set status = 'expired', escrow_status = 'expired', updated_at = now()
     from sponsors s
     where s.id = c.sponsor_id
+      and c.id in (
+        select id from campaigns
+        where status = 'awaiting_escrow'
+          and escrow_status = 'awaiting'
+          and escrow_expires_at is not null and escrow_expires_at <= now()
+        order by escrow_expires_at asc, id asc
+        limit ${ESCROW_EXPIRY_BATCH}
+        for update skip locked
+      )
       and c.status = 'awaiting_escrow'
       and c.escrow_status = 'awaiting'
-      and c.escrow_expires_at is not null and c.escrow_expires_at <= now()
     returning c.id, c.title, s.user_id
   `;
   for (const row of expired) {

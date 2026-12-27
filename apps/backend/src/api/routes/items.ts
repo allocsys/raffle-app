@@ -57,7 +57,9 @@ export function sponsorBadgeColumns(sql: Sql) {
     (select jsonb_build_object(
        'channelTitle', s.channel_title,
        'username', s.channel_username,
-       'avatarUrl', s.avatar_url,
+       'avatarUrl', case when s.avatar_file_id is not null
+         then '/api/sponsors/' || s.channel_username || '/avatar'
+         else s.avatar_url end,
        'subscriberCount', s.subscriber_count,
        'campaignsRun', (select count(*) from campaigns c
                         where c.sponsor_id = s.id and c.status = 'settled'),
@@ -158,7 +160,7 @@ itemsRoute.get("/", requireAuth("read"), async (c) => {
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   const page = parsePageParams((k) => c.req.query(k), 20, 100);
   if (!page) return c.json({ error: "invalid_pagination" }, 400);
-  const { q, category, tag, featuredOnly, sort } = parsed.value;
+  const { q, category, tag, featuredOnly, sponsored, sort } = parsed.value;
   if (page.cursor && !validCursor(sort, page.cursor)) {
     return c.json({ error: "invalid_cursor" }, 400);
   }
@@ -175,6 +177,7 @@ itemsRoute.get("/", requireAuth("read"), async (c) => {
     where status = 'open' and is_paused = false and ends_at > now()
       and (starts_at is null or starts_at <= now())
       ${featuredOnly ? sql`and is_featured = true` : sql``}
+      ${sponsored === true ? sql`and sponsor_id is not null` : sponsored === false ? sql`and sponsor_id is null` : sql``}
       ${category ? sql`and category = ${category}` : sql``}
       ${tag ? sql`and tags @> array[${tag}]::text[]` : sql``}
       ${

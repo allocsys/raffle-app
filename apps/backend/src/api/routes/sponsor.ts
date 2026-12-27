@@ -123,6 +123,7 @@ sponsorRoute.post(
       let channelId: number | null = null;
       let channelTitle: string | null = null;
       let subscriberCount: number | null = null;
+      let avatarFileId: string | null = null;
       if (sponsorVerificationApiEnabled(c.env)) {
         const result = await verifyChannelAdmin({
           botToken: c.env.BOT_TOKEN,
@@ -134,6 +135,7 @@ sponsorRoute.post(
         channelId = result.channelId;
         channelTitle = result.channelTitle;
         subscriberCount = result.subscriberCount;
+        avatarFileId = result.avatarFileId;
       }
       const code = generateVerificationCode();
       const codeExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -141,10 +143,12 @@ sponsorRoute.post(
         const [row] = await tx<SponsorRow[]>`
           insert into sponsors (
             user_id, channel_id, channel_username, channel_title, subscriber_count,
+            avatar_file_id,
             status, verify_method, verification_code, verification_code_expires_at,
             bot_verified_at
           ) values (
             ${userId}, ${channelId}, ${channel.username}, ${channelTitle}, ${subscriberCount},
+            ${avatarFileId},
             'pending', ${botVerified ? "bot_admin" : null}, ${code}, ${codeExpiresAt},
             ${botVerified ? new Date() : null}
           )
@@ -153,6 +157,7 @@ sponsorRoute.post(
             channel_username = excluded.channel_username,
             channel_title = coalesce(excluded.channel_title, sponsors.channel_title),
             subscriber_count = coalesce(excluded.subscriber_count, sponsors.subscriber_count),
+            avatar_file_id = coalesce(excluded.avatar_file_id, sponsors.avatar_file_id),
             status = case when sponsors.status = 'verified' then 'verified' else 'pending' end,
             verify_method = coalesce(excluded.verify_method, sponsors.verify_method),
             verification_code = excluded.verification_code,
@@ -577,6 +582,15 @@ sponsorRoute.post(
           select ${sponsorColumns(tx)} from sponsors where user_id = ${userId}
         `;
         if (!sponsor) throw new RouteError(404, "campaign_not_found");
+        // Lock order item -> campaign (draw consumer locks item first).
+        const [peek] = await tx<{ item_id: string | null }[]>`
+          select item_id from campaigns where id = ${id} and sponsor_id = ${sponsor.id}
+        `;
+        const [lockedItem] = peek?.item_id
+          ? await tx<ItemRow[]>`
+              select ${itemColumns(tx)} from items where id = ${peek.item_id} for update
+            `
+          : [undefined];
         const [row] = await tx<CampaignRow[]>`
           select ${campaignColumns(tx)} from campaigns
           where id = ${id} and sponsor_id = ${sponsor.id} for update
@@ -593,9 +607,7 @@ sponsorRoute.post(
           return updated ?? row;
         }
         if (row.status === "live" && row.item_id) {
-          const [item] = await tx<ItemRow[]>`
-            select ${itemColumns(tx)} from items where id = ${row.item_id} for update
-          `;
+          const item = lockedItem;
           const notStarted = item?.starts_at && new Date(item.starts_at).getTime() > Date.now();
           if (item && notStarted && item.tickets_sold === 0 && item.status === "open") {
             await tx`update items set status = 'refunded', is_paused = true where id = ${item.id}`;
@@ -709,7 +721,12 @@ sponsorRoute.get("/campaigns/:id/stats", requireAuth("read"), async (c) => {
     item = row ?? null;
   }
   const ticketsSold = item?.tickets_sold ?? 0;
-  const revenueUsd = Math.round(ticketsSold * quote.ticketPriceUsd * 100) / 100;
+  const terminal = ["settled", "refunded", "voided"].includes(campaign.status);
+  const revenueUsd =
+    terminal && campaign.revenue_usd !== null
+      ? Number(campaign.revenue_usd)
+      : Math.round(ticketsSold * Number(item?.ticket_price_usd ?? quote.ticketPriceUsd) * 100) /
+        100;
   const shareLink =
     campaign.item_id && c.env.BOT_USERNAME
       ? `https://t.me/${c.env.BOT_USERNAME.replace(/^@/, "")}?startapp=campaign_${campaign.item_id}`
@@ -721,12 +738,19 @@ sponsorRoute.get("/campaigns/:id/stats", requireAuth("read"), async (c) => {
       ticketsTotal: item?.ticket_count ?? quote.ticketCount,
       thresholdTicketCount: item?.reroll_threshold ?? quote.thresholdTicketCount,
       revenueUsd,
-      projectedReimbursementUsd: Math.min(revenueUsd, Number(campaign.prize_value_usd)),
+      // Terminal campaigns report the recorded settlement, never a
+      // projection (refunded/voided revenue was returned to buyers).
+      projectedReimbursementUsd:
+        terminal && campaign.reimbursement_usd !== null
+          ? Number(campaign.reimbursement_usd)
+          : Math.min(revenueUsd, Number(campaign.prize_value_usd)),
       projectedSponsorShareUsd:
-        Math.floor(
-          Math.max(0, revenueUsd - Number(campaign.prize_value_usd)) *
-            ((campaign.share_bps ?? economics.shareBps) / 100),
-        ) / 100,
+        terminal && campaign.sponsor_share_usd !== null
+          ? Number(campaign.sponsor_share_usd)
+          : Math.floor(
+              Math.max(0, revenueUsd - Number(campaign.prize_value_usd)) *
+                ((campaign.share_bps ?? economics.shareBps) / 100),
+            ) / 100,
       endsAt: item ? new Date(item.ends_at).getTime() : null,
       itemStatus: item?.status ?? null,
       isPaused: item?.is_paused ?? false,

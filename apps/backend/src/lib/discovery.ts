@@ -15,6 +15,8 @@ export interface FeedQuery {
   category: string | null;
   tag: string | null;
   featuredOnly: boolean;
+  /** null = all, true = sponsored only, false = platform only. */
+  sponsored: boolean | null;
   sort: FeedSort;
 }
 
@@ -72,10 +74,17 @@ export function parseFeedQuery(
   }
   const featuredOnly = rawFeatured === "true" || rawFeatured === "1";
 
+  const rawSponsored = query("sponsored");
+  if (rawSponsored !== undefined && !["true", "false", "1", "0"].includes(rawSponsored)) {
+    return { ok: false, error: "invalid_sponsored" };
+  }
+  const sponsored =
+    rawSponsored === undefined ? null : rawSponsored === "true" || rawSponsored === "1";
+
   const rawSort = query("sort") ?? "ending_soon";
   const sortAlias: Record<string, FeedSort> = { price: "price_asc", popular: "most_popular" };
   const sort = (sortAlias[rawSort] ?? rawSort) as FeedSort;
   if (!FEED_SORTS.includes(sort)) return { ok: false, error: "invalid_sort" };
 
-  return { ok: true, value: { q, category, tag, featuredOnly, sort } };
+  return { ok: true, value: { q, category, tag, featuredOnly, sponsored, sort } };
 }

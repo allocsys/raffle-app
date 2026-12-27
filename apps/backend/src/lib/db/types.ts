@@ -247,6 +247,7 @@ export interface SponsorRow {
   channel_username: string;
   channel_title: string | null;
   avatar_url: string | null;
+  avatar_file_id: string | null;
   subscriber_count: string | null; // bigint comes back as string
   status: "pending" | "verified" | "rejected" | "banned";
   verify_method: "manual" | "bot_admin" | "code" | null;

@@ -15,7 +15,8 @@
 // The fetch implementation is injectable so unit/integration tests never
 // touch the live Telegram API. Avatar URLs are deliberately NOT fetched:
 // Bot API file URLs embed the bot token, which must never be stored or
-// served. avatarUrl stays null until a token-free avatar source exists.
+// served. Only the photo file_id is stored; bytes are proxied server-side
+// (GET /api/sponsors/:username/avatar) so the token never leaves the API.
 import { telegramFetch } from "@/lib/telegramDelivery";
 
 export interface ChannelVerificationResult {
@@ -24,6 +25,8 @@ export interface ChannelVerificationResult {
   channelId: number | null;
   channelTitle: string | null;
   subscriberCount: number | null;
+  /** Channel photo file_id (token-free; served via avatar proxy). */
+  avatarFileId: string | null;
   /** Why verification did not pass (for admin review note / logs). */
   reason: string | null;
 }
@@ -81,16 +84,17 @@ export async function verifyChannelAdmin(input: {
     channelId: null,
     channelTitle: null,
     subscriberCount: null,
+    avatarFileId: null,
     reason,
   });
   if (!Number.isSafeInteger(botUserId) || botUserId <= 0) return fail("bot_token_malformed");
 
-  const chat = await callTelegram<{ id: number; title?: string; type?: string }>(
-    fetchFn,
-    input.botToken,
-    "getChat",
-    { chat_id: chatId },
-  );
+  const chat = await callTelegram<{
+    id: number;
+    title?: string;
+    type?: string;
+    photo?: { big_file_id?: string; small_file_id?: string };
+  }>(fetchFn, input.botToken, "getChat", { chat_id: chatId });
   if (!chat) return fail("channel_not_found_or_bot_not_added");
   if (chat.type !== "channel") return fail("not_a_channel");
 
@@ -105,6 +109,7 @@ export async function verifyChannelAdmin(input: {
       ...fail("requester_not_channel_admin"),
       channelId: chat.id,
       channelTitle: chat.title ?? null,
+      avatarFileId: chat.photo?.big_file_id ?? chat.photo?.small_file_id ?? null,
     };
   }
   const botMember = await callTelegram<{ status: string }>(
@@ -118,6 +123,7 @@ export async function verifyChannelAdmin(input: {
       ...fail("bot_not_channel_admin"),
       channelId: chat.id,
       channelTitle: chat.title ?? null,
+      avatarFileId: chat.photo?.big_file_id ?? chat.photo?.small_file_id ?? null,
     };
   }
   const subscriberCount = await callTelegram<number>(
@@ -131,6 +137,7 @@ export async function verifyChannelAdmin(input: {
     channelId: chat.id,
     channelTitle: chat.title ?? null,
     subscriberCount: typeof subscriberCount === "number" ? subscriberCount : null,
+    avatarFileId: chat.photo?.big_file_id ?? chat.photo?.small_file_id ?? null,
     reason: null,
   };
 }
