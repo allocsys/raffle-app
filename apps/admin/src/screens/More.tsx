@@ -1,11 +1,14 @@
-// More hub (27 Dec 2026 admin v2): Settings, audit Activity, Broadcast and
-// CSV Export behind one bottom-tab destination on phones (and one desktop
+// More hub (27 Dec 2026 admin v2): Settings, audit Activity, Broadcast,
+// Failed jobs (outbox DLQ) and CSV Export behind one bottom-tab destination
+// on phones (and one desktop
 // nav tab), each a section of this screen so nothing needs a second nav row.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   IconActivity,
+  IconAlertTriangle,
   IconDownload,
   IconHistory,
+  IconRefresh,
   IconSpeakerphone,
   IconSettings,
 } from "@tabler/icons-react";
@@ -14,20 +17,26 @@ import {
   downloadExport,
   EXPORT_KINDS,
   fetchAuditPage,
+  fetchFailedJobs,
+  formatAge,
+  IdempotencyAttempt,
+  requeueJob,
   sendBroadcast,
   validateBroadcast,
   type AuditEntry,
   type ExportKind,
+  type FailedJob,
 } from "@/lib/management";
 import { ConfirmDialog, useToast } from "@/components/feedback";
 import { Settings } from "@/screens/Settings";
 
-export type MoreSection = "settings" | "activity" | "broadcast" | "export";
+export type MoreSection = "settings" | "activity" | "broadcast" | "failed" | "export";
 
 const SECTIONS: Array<{ key: MoreSection; label: string; icon: typeof IconSettings }> = [
   { key: "settings", label: "Settings", icon: IconSettings },
   { key: "activity", label: "Activity", icon: IconHistory },
   { key: "broadcast", label: "Broadcast", icon: IconSpeakerphone },
+  { key: "failed", label: "Failed jobs", icon: IconAlertTriangle },
   { key: "export", label: "Export", icon: IconDownload },
 ];
 
@@ -43,7 +52,7 @@ export function More({
       <div className="page-head">
         <div>
           <h1 className="page-title">More</h1>
-          <p className="page-sub">Settings, audit activity, broadcasts and data export.</p>
+          <p className="page-sub">Settings, audit activity, broadcasts, failed jobs and data export.</p>
         </div>
       </div>
       <div className="section-tabs" role="group" aria-label="More sections">
@@ -62,6 +71,7 @@ export function More({
       {section === "settings" && <Settings />}
       {section === "activity" && <Activity />}
       {section === "broadcast" && <Broadcast />}
+      {section === "failed" && <FailedJobs />}
       {section === "export" && <ExportData />}
     </div>
   );
@@ -179,6 +189,9 @@ function Broadcast() {
   const [formError, setFormError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  // One Idempotency-Key per compose attempt: retries reuse it (backend
+  // replays instead of double-sending), edits/success mint a fresh one.
+  const attemptRef = useRef(new IdempotencyAttempt());
 
   async function doSend() {
     if (!token) return;
@@ -186,12 +199,20 @@ function Broadcast() {
     if (!parsed.ok) return;
     setBusy(true);
     try {
-      const recipients = await sendBroadcast(token, parsed.value.title, parsed.value.body);
+      const result = await sendBroadcast(
+        token,
+        parsed.value.title,
+        parsed.value.body,
+        attemptRef.current.current(),
+      );
+      attemptRef.current.invalidate();
       toast(
         "success",
-        recipients === null
-          ? "Broadcast sent."
-          : `Broadcast sent to ${recipients.toLocaleString()} recipient${recipients === 1 ? "" : "s"}.`,
+        result.idempotentReplay
+          ? "Already sent — this broadcast wasn't sent twice."
+          : result.recipients === null
+            ? "Broadcast sent."
+            : `Broadcast sent to ${result.recipients.toLocaleString()} recipient${result.recipients === 1 ? "" : "s"}.`,
       );
       setTitle("");
       setBody("");
@@ -217,7 +238,7 @@ function Broadcast() {
             className="input"
             value={title}
             maxLength={120}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => { setTitle(e.target.value); attemptRef.current.invalidate(); }}
             placeholder="e.g. New raffle just dropped 🎟️"
           />
           <span className="field-hint">{title.trim().length}/120</span>
@@ -229,7 +250,7 @@ function Broadcast() {
             value={body}
             maxLength={2000}
             rows={4}
-            onChange={(e) => setBody(e.target.value)}
+            onChange={(e) => { setBody(e.target.value); attemptRef.current.invalidate(); }}
             placeholder="What should players know?"
             style={{ resize: "vertical" }}
           />
@@ -266,6 +287,154 @@ function Broadcast() {
         />
       )}
     </section>
+  );
+}
+
+function FailedJobs() {
+  const { token } = useAuth();
+  const toast = useToast();
+  const [jobs, setJobs] = useState<FailedJob[] | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [nonce, setNonce] = useState(0);
+  const [confirmJob, setConfirmJob] = useState<FailedJob | null>(null);
+  const [requeueingId, setRequeueingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    fetchFailedJobs(token)
+      .then((page) => {
+        if (cancelled) return;
+        setJobs(page.jobs);
+        setNextCursor(page.nextCursor);
+        setError(null);
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setError(err.message || "Couldn't load failed jobs.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, nonce]);
+
+  async function loadMore() {
+    if (!token || !nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await fetchFailedJobs(token, nextCursor);
+      setJobs((prev) => {
+        const seen = new Set((prev ?? []).map((j) => j.id));
+        return [...(prev ?? []), ...page.jobs.filter((j) => !seen.has(j.id))];
+      });
+      setNextCursor(page.nextCursor);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't load more failed jobs.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  async function doRequeue(job: FailedJob) {
+    if (!token || requeueingId) return;
+    setRequeueingId(job.id);
+    try {
+      await requeueJob(token, job.id);
+      setJobs((prev) => (prev ?? []).filter((j) => j.id !== job.id));
+      setConfirmJob(null);
+      toast("success", `${humanizeAction(job.type)} job requeued.`);
+    } catch (err) {
+      toast("error", err instanceof Error ? err.message : "Couldn't requeue this job.");
+      setConfirmJob(null);
+    } finally {
+      setRequeueingId(null);
+    }
+  }
+
+  if (error && jobs === null) {
+    return (
+      <div className="alert-error" role="alert" style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+        <span>{error}</span>
+        <button className="btn" onClick={() => setNonce((n) => n + 1)}>Retry</button>
+      </div>
+    );
+  }
+  if (jobs === null) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }} role="status" aria-label="Loading failed jobs">
+        {[0, 1, 2].map((i) => <div key={i} className="skeleton" style={{ height: 72 }} />)}
+      </div>
+    );
+  }
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: 0, lineHeight: 1.5 }}>
+        Background jobs that exhausted their retries. Requeueing puts a job back in the
+        outbox to run again — it's recorded in the audit activity.
+      </p>
+      {jobs.length === 0 ? (
+        <div className="empty-state">
+          <IconActivity size={30} stroke={1.5} style={{ marginBottom: 8 }} />
+          <p style={{ margin: 0, fontSize: 14 }}>No failed jobs — the queue is clear.</p>
+        </div>
+      ) : (
+        <div className="row-list">
+          {jobs.map((job) => {
+            const age = formatAge(job.updatedAt ?? job.createdAt);
+            return (
+              <div key={job.id} className="row-item">
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <strong style={{ fontSize: 14 }}>{humanizeAction(job.type)}</strong>
+                  {job.attempts !== undefined && (
+                    <span className="pill pill-coral">
+                      {job.attempts} attempt{job.attempts === 1 ? "" : "s"}
+                    </span>
+                  )}
+                  {age && (
+                    <span style={{ fontSize: 12, color: "var(--text-muted)", whiteSpace: "nowrap" }}>
+                      failed {age}
+                    </span>
+                  )}
+                  <button
+                    className="btn"
+                    style={{ marginInlineStart: "auto", minHeight: 44 }}
+                    disabled={requeueingId !== null}
+                    onClick={() => setConfirmJob(job)}
+                  >
+                    <IconRefresh size={16} stroke={2} />
+                    {requeueingId === job.id ? "Requeueing…" : "Requeue"}
+                  </button>
+                </div>
+                {job.lastError && (
+                  <p style={{ margin: "6px 0 0", fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5, overflowWrap: "anywhere" }}>
+                    {job.lastError}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {error && <p className="alert-error" role="alert">{error}</p>}
+      {nextCursor && (
+        <button className="btn" onClick={() => void loadMore()} disabled={loadingMore} style={{ alignSelf: "center" }}>
+          {loadingMore ? "Loading…" : "Load more"}
+        </button>
+      )}
+      {confirmJob && (
+        <ConfirmDialog
+          request={{
+            title: "Requeue this job?",
+            body: `${humanizeAction(confirmJob.type)}${confirmJob.attempts !== undefined ? ` after ${confirmJob.attempts} attempt${confirmJob.attempts === 1 ? "" : "s"}` : ""} will run again from the outbox.`,
+            confirmLabel: "Requeue job",
+          }}
+          busy={requeueingId !== null}
+          onCancel={() => setConfirmJob(null)}
+          onConfirm={() => void doRequeue(confirmJob)}
+        />
+      )}
+    </div>
   );
 }
 

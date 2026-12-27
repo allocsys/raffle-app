@@ -13,7 +13,7 @@
 import { useEffect, useState } from "react";
 import { IconCash, IconHeadset, IconRefresh, IconSettings, IconStar, IconTicket } from "@tabler/icons-react";
 import { useToast } from "@/components/feedback";
-import { apiFetch } from "@/lib/api";
+import { apiErrorMessage, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
   PAYMENT_INSTRUCTION_KEYS,
@@ -41,10 +41,7 @@ function formatUpdatedAt(iso: string): string {
 }
 
 function extractMessage(body: unknown, fallback: string): string {
-  if (body && typeof body === "object" && typeof (body as Record<string, unknown>).message === "string") {
-    return (body as { message: string }).message;
-  }
-  return fallback;
+  return apiErrorMessage(body, fallback);
 }
 
 export function Settings() {

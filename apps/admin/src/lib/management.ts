@@ -2,7 +2,7 @@
 // broadcast, CSV export. Charlie builds the backend in parallel against
 // these shapes, so every normalizer tolerates wrapper/alias variants and
 // never invents data — unknown fields stay undefined and the UI hides them.
-import { apiFetch } from "@/lib/api";
+import { apiErrorMessage, apiFetch } from "@/lib/api";
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
@@ -26,9 +26,12 @@ function str(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value : undefined;
 }
 
-function extractMessage(body: unknown, fallback: string): string {
-  const record = asRecord(body);
-  return str(record.message) ?? str(record.error) ?? fallback;
+function extractMessage(
+  body: unknown,
+  fallback: string,
+  res?: Pick<Response, "status" | "headers">,
+): string {
+  return apiErrorMessage(body, fallback, res?.status, res?.headers);
 }
 
 async function requestJson(
@@ -39,7 +42,7 @@ async function requestJson(
 ): Promise<unknown> {
   const res = await apiFetch(path, { token, method: options.method ?? "GET", body: options.body, headers: options.headers });
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(extractMessage(data, fallback));
+  if (!res.ok) throw new Error(extractMessage(data, fallback, res));
   return data;
 }
 
@@ -282,18 +285,57 @@ export function broadcastRecipients(data: unknown): number | null {
   return value === undefined ? null : value;
 }
 
+/**
+ * One Idempotency-Key per compose attempt: retries of the same attempt
+ * (double-tap, network retry, confirm re-opened without edits) reuse the
+ * key so the backend can replay instead of double-sending; editing the
+ * copy or a successful send starts a fresh attempt with a fresh key.
+ */
+export class IdempotencyAttempt {
+  private key: string | null = null;
+
+  constructor(private readonly generate: () => string = () => crypto.randomUUID()) {}
+
+  /** Key for the current attempt, minting one on first use. */
+  current(): string {
+    this.key ??= this.generate();
+    return this.key;
+  }
+
+  /** Copy edited or attempt completed — next send is a new attempt. */
+  invalidate(): void {
+    this.key = null;
+  }
+}
+
+export interface BroadcastResult {
+  recipients: number | null;
+  /** Backend replayed an earlier send with the same Idempotency-Key. */
+  idempotentReplay: boolean;
+}
+
 export async function sendBroadcast(
   token: string,
   title: string,
   body: string,
-): Promise<number | null> {
+  idempotencyKey: string,
+): Promise<BroadcastResult> {
   const data = await requestJson(
     token,
     "/api/admin/broadcast",
-    { method: "POST", body: { title, body } },
+    {
+      method: "POST",
+      body: { title, body },
+      headers: { "Idempotency-Key": idempotencyKey },
+    },
     "Couldn't send broadcast.",
   );
-  return broadcastRecipients(data);
+  const r = asRecord(data);
+  const nested = asRecord(r.broadcast ?? r.result);
+  return {
+    recipients: broadcastRecipients(data),
+    idempotentReplay: Boolean(r.idempotentReplay ?? nested.idempotentReplay),
+  };
 }
 
 // --- CSV export ------------------------------------------------------------------
@@ -320,7 +362,7 @@ export async function downloadExport(token: string, kind: ExportKind): Promise<v
   const res = await apiFetch(exportPath(kind), { token });
   if (!res.ok) {
     const data = await res.json().catch(() => null);
-    throw new Error(extractMessage(data, `Couldn't export ${kind}.`));
+    throw new Error(extractMessage(data, `Couldn't export ${kind}.`, res));
   }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
@@ -334,4 +376,98 @@ export async function downloadExport(token: string, kind: ExportKind): Promise<v
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+// --- Failed jobs (outbox DLQ) --------------------------------------------------
+// GET /api/admin/outbox?status=failed&limit=&cursor= ; POST /:id/requeue
+// (audit-logged server-side). Shapes normalized defensively like the rest.
+
+export interface FailedJob {
+  id: string;
+  type: string;
+  attempts?: number;
+  lastError?: string;
+  status?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export function normalizeFailedJob(raw: unknown, index = 0): FailedJob {
+  const r = asRecord(raw);
+  const error = pick(r, ["lastError", "last_error", "error", "errorMessage", "failureReason"]);
+  return {
+    id: String(pick(r, ["id", "_id", "jobId"]) ?? `job-${index}`),
+    type: str(pick(r, ["type", "jobType", "kind", "eventType", "name"])) ?? "job",
+    attempts: num(pick(r, ["attempts", "attemptCount", "attempt_count", "retries"])),
+    lastError:
+      typeof error === "string" && error.trim()
+        ? error.trim()
+        : error && typeof error === "object"
+          ? str(asRecord(error).message)
+          : undefined,
+    status: str(pick(r, ["status", "state"])),
+    createdAt: str(pick(r, ["createdAt", "created_at", "queuedAt", "enqueuedAt"])),
+    updatedAt: str(pick(r, ["updatedAt", "updated_at", "failedAt", "lastAttemptAt"])),
+  };
+}
+
+export function normalizeOutboxPage(data: unknown): {
+  jobs: FailedJob[];
+  nextCursor: string | null;
+} {
+  const r = asRecord(data);
+  const rows = Array.isArray(data)
+    ? data
+    : Array.isArray(r.jobs)
+      ? r.jobs
+      : Array.isArray(r.outbox)
+        ? r.outbox
+        : Array.isArray(r.items)
+          ? r.items
+          : Array.isArray(r.entries)
+            ? r.entries
+            : Array.isArray(r.results)
+              ? r.results
+              : [];
+  const cursor = pick(r, ["nextCursor", "next_cursor", "cursor"]);
+  return {
+    jobs: rows.map((row, i) => normalizeFailedJob(row, i)),
+    nextCursor: cursor === undefined || cursor === null ? null : String(cursor),
+  };
+}
+
+export async function fetchFailedJobs(
+  token: string,
+  cursor?: string | null,
+  limit = 30,
+): Promise<{ jobs: FailedJob[]; nextCursor: string | null }> {
+  const params = new URLSearchParams({ status: "failed", limit: String(limit) });
+  if (cursor) params.set("cursor", cursor);
+  return normalizeOutboxPage(
+    await requestJson(token, `/api/admin/outbox?${params}`, {}, "Couldn't load failed jobs."),
+  );
+}
+
+export async function requeueJob(token: string, id: string): Promise<void> {
+  await requestJson(
+    token,
+    `/api/admin/outbox/${encodeURIComponent(id)}/requeue`,
+    { method: "POST" },
+    "Couldn't requeue this job.",
+  );
+}
+
+/** Compact age for a job timestamp: "just now", "5m ago", "3h ago", "2d ago". */
+export function formatAge(iso: string | undefined, nowMs = Date.now()): string | null {
+  if (!iso) return null;
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return null;
+  const seconds = Math.max(0, Math.floor((nowMs - at) / 1000));
+  if (seconds < 60) return "just now";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
 }

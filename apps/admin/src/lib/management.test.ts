@@ -3,7 +3,11 @@ import {
   broadcastRecipients,
   exportFilename,
   exportPath,
+  formatAge,
+  IdempotencyAttempt,
   normalizeAuditPage,
+  normalizeFailedJob,
+  normalizeOutboxPage,
   normalizeUser,
   normalizeUsers,
   validateBalanceAdjustment,
@@ -96,5 +100,62 @@ describe("nav badge", () => {
     expect(badgeLabel(0)).toBeNull();
     expect(badgeLabel(7)).toBe("7");
     expect(badgeLabel(150)).toBe("99+");
+  });
+});
+
+describe("failed jobs (outbox DLQ) normalizer", () => {
+  it("maps canonical and alias shapes", () => {
+    const page = normalizeOutboxPage({
+      jobs: [
+        {
+          id: "j1",
+          type: "telegram.notify",
+          attempts: 5,
+          last_error: "chat not found",
+          status: "failed",
+          createdAt: "2026-12-27T00:00:00Z",
+          updatedAt: "2026-12-27T01:00:00Z",
+        },
+        { jobId: 9, jobType: "draw.settle", attemptCount: "3", error: { message: "timeout" } },
+      ],
+      nextCursor: "c2",
+    });
+    expect(page.nextCursor).toBe("c2");
+    expect(page.jobs[0]).toMatchObject({
+      id: "j1",
+      type: "telegram.notify",
+      attempts: 5,
+      lastError: "chat not found",
+    });
+    expect(page.jobs[1]).toMatchObject({ id: "9", attempts: 3, lastError: "timeout" });
+  });
+
+  it("tolerates wrappers, bare arrays and empty pages", () => {
+    expect(normalizeOutboxPage({ outbox: [{ id: "a" }] }).jobs).toHaveLength(1);
+    expect(normalizeOutboxPage([{ id: "b" }]).jobs[0].type).toBe("job");
+    expect(normalizeOutboxPage({})).toEqual({ jobs: [], nextCursor: null });
+    expect(normalizeFailedJob(null, 2).id).toBe("job-2");
+  });
+
+  it("formats ages compactly", () => {
+    const now = Date.parse("2026-12-27T12:00:00Z");
+    expect(formatAge("2026-12-27T11:59:30Z", now)).toBe("just now");
+    expect(formatAge("2026-12-27T11:45:00Z", now)).toBe("15m ago");
+    expect(formatAge("2026-12-27T09:00:00Z", now)).toBe("3h ago");
+    expect(formatAge("2026-12-25T12:00:00Z", now)).toBe("2d ago");
+    expect(formatAge(undefined, now)).toBeNull();
+    expect(formatAge("not-a-date", now)).toBeNull();
+  });
+});
+
+describe("broadcast idempotency attempt key", () => {
+  it("reuses the key across retries, mints fresh after invalidate", () => {
+    let n = 0;
+    const attempt = new IdempotencyAttempt(() => `key-${++n}`);
+    expect(attempt.current()).toBe("key-1");
+    expect(attempt.current()).toBe("key-1"); // retry of same attempt
+    attempt.invalidate(); // edit or success
+    expect(attempt.current()).toBe("key-2");
+    expect(attempt.current()).toBe("key-2");
   });
 });

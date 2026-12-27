@@ -62,3 +62,75 @@ function apiFetchUncached(path: string, options: ApiFetchOptions): Promise<Respo
     options.signal,
   );
 }
+
+// --- Error messages (incl. 429 rate limiting) --------------------------------
+// Backend 429 shape: { error, retryAfterSeconds, message } + Retry-After
+// header. Every admin error toast should say when to retry, never raw codes.
+
+/** Seconds to wait before retrying, from the 429 body or Retry-After header
+ *  (delta-seconds or HTTP-date). Undefined when neither is present/valid. */
+export function retryAfterSeconds(
+  body: unknown,
+  headers?: Pick<Headers, "get"> | null,
+  nowMs = Date.now(),
+): number | undefined {
+  if (body && typeof body === "object") {
+    const raw = (body as Record<string, unknown>).retryAfterSeconds;
+    const n = Number(raw);
+    if (raw !== undefined && raw !== null && raw !== "" && Number.isFinite(n) && n >= 0) {
+      return Math.ceil(n);
+    }
+  }
+  const header = headers?.get("Retry-After")?.trim();
+  if (header) {
+    const n = Number(header);
+    if (Number.isFinite(n) && n >= 0) return Math.ceil(n);
+    const at = Date.parse(header);
+    if (Number.isFinite(at)) return Math.max(0, Math.ceil((at - nowMs) / 1000));
+  }
+  return undefined;
+}
+
+export function formatRetryDelay(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.ceil(seconds / 60);
+  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+}
+
+function isRateLimited(status: number | undefined, body: unknown): boolean {
+  if (status === 429) return true;
+  if (body && typeof body === "object") {
+    const record = body as Record<string, unknown>;
+    if (record.retryAfterSeconds !== undefined) return true;
+    const code = typeof record.error === "string" ? record.error : "";
+    return /rate.?limit|too.?many/i.test(code);
+  }
+  return false;
+}
+
+/** Human error message for a failed admin API call. 429s always carry a
+ *  "Retry in …" suffix when the backend says how long to wait. */
+export function apiErrorMessage(
+  body: unknown,
+  fallback: string,
+  status?: number,
+  headers?: Pick<Headers, "get"> | null,
+): string {
+  const record =
+    body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  const message =
+    typeof record.message === "string" && record.message.trim()
+      ? record.message.trim()
+      : undefined;
+  if (isRateLimited(status, body)) {
+    const base = message ?? "Too many requests — slow down a moment.";
+    const wait = retryAfterSeconds(body, headers);
+    if (wait === undefined || /retry/i.test(base)) return base;
+    return `${base.replace(/[.\s]+$/, "")}. Retry in ${formatRetryDelay(wait)}.`;
+  }
+  if (message) return message;
+  // Bare error codes (e.g. "invalid_credentials") are not user copy; only
+  // surface `error` when it already reads like a sentence.
+  const error = typeof record.error === "string" ? record.error.trim() : "";
+  return error.includes(" ") ? error : fallback;
+}
