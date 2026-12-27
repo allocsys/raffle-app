@@ -188,6 +188,8 @@ export interface AdminRow {
 
 export interface PlatformSettingsRow {
   usd_to_toman_rate: string;
+  usd_rate_auto: boolean;
+  usd_rate_synced_at: Date | null;
   default_ticket_price_usd: string;
   default_margin_pct: string;
   stars_to_usd_rate: string;

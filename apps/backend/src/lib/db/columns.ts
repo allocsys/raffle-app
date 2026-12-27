@@ -150,6 +150,8 @@ export function adminColumns(sql: Sql, alias?: string) {
 export const PLATFORM_SETTINGS_COLUMNS = [
   "id",
   "usd_to_toman_rate",
+  "usd_rate_auto",
+  "usd_rate_synced_at",
   "default_ticket_price_usd",
   "default_margin_pct",
   "stars_to_usd_rate",

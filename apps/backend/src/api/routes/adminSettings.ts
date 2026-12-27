@@ -58,6 +58,8 @@ function toSettingsResponse(row: PlatformSettingsRow & { updated_by_username: st
     referralBonusUsd: Number(row.referral_bonus_usd),
     sponsorEconomics: sponsorEconomicsFromSettings(row),
     ...toPaymentConfigResponse(paymentConfigFromRow(row)),
+    usdRateAuto: row.usd_rate_auto,
+    usdRateSyncedAt: row.usd_rate_synced_at?.toISOString() ?? null,
     updatedBy: row.updated_by_username, // null until the first real admin saves a change
     updatedAt: row.updated_at.toISOString(),
   };
@@ -75,6 +77,7 @@ adminSettingsRoute.get("/", requireAdminAuth(), async (c) => {
 adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
   const parsedBody = await parseSchemaBody(c.req, {
     usdToTomanRate: { type: "number", error: "invalid_rate" },
+    usdRateAuto: { type: "boolean", error: "invalid_rate" },
     defaultTicketPriceUsd: { type: "number", error: "invalid_ticket_price" },
     defaultMarginPct: { type: "number", error: "invalid_margin" },
     starsToUsdRate: { type: "number", error: "invalid_stars_rate" },
@@ -90,6 +93,9 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
   const body = parsedBody.body;
   const num = (v: unknown) => (typeof v === "number" ? v : NaN);
   const usdToTomanRate = num(body.usdToTomanRate);
+  // Absent keeps the stored mode. While auto is on, the submitted rate is
+  // ignored so a stale form can't overwrite the synced one.
+  const usdRateAuto = typeof body.usdRateAuto === "boolean" ? body.usdRateAuto : null;
   const defaultTicketPriceUsd = num(body.defaultTicketPriceUsd);
   const defaultMarginPct = num(body.defaultMarginPct);
   const starsToUsdRate = num(body.starsToUsdRate);
@@ -177,7 +183,9 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
   await sql.begin(async (tx) => {
     await tx`
       update platform_settings
-      set usd_to_toman_rate = ${usdToTomanRate},
+      set usd_to_toman_rate = case when coalesce(${usdRateAuto}::boolean, usd_rate_auto)
+            then usd_to_toman_rate else ${usdToTomanRate}::numeric end,
+          usd_rate_auto = coalesce(${usdRateAuto}::boolean, usd_rate_auto),
           default_ticket_price_usd = ${defaultTicketPriceUsd},
           default_margin_pct = ${defaultMarginPct / FRACTION_TO_PERCENT},
           stars_to_usd_rate = ${starsToUsdRate},
@@ -198,6 +206,7 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
       entityType: "platform_settings",
       metadata: {
         usdToTomanRate,
+        usdRateAuto,
         defaultTicketPriceUsd,
         defaultMarginPct,
         starsToUsdRate,
