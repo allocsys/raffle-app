@@ -31,11 +31,11 @@ import { useLanguage, Num, type Strings } from "@/lib/i18n";
 import {
   ManualTopUpForm,
   RialTopUpForm,
-  limitExceededMessage,
   type TopUpMethodId,
   type TopUpCompleteResult,
 } from "@/screens/TopUpDetail";
 import { apiFetch, newIdempotencyKey } from "@/lib/api";
+import { limitExceededMessage } from "@/lib/limitMessage";
 import {
   isQuoteExpired,
   normalizeNotificationsPage,

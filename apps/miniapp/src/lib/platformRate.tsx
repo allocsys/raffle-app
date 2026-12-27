@@ -4,7 +4,7 @@
 // the rate literal that used to live in App.tsx, ItemDetail.tsx, and Wallet.tsx (see plan.md
 // backlog: "580_000 toman/USD rate still a duplicated literal"). Follows the same
 // Provider/useX() shape as i18n.tsx's LanguageProvider/useLanguage for consistency.
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { apiFetch } from "@/lib/api";
 
 // Used only until the real fetch resolves (or if it fails) so screens always have a number to
@@ -25,7 +25,7 @@ export function PlatformRateProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let mounted = true;
-    apiFetch("/api/settings/rate")
+    apiFetch("/api/settings/rate", { cacheTtlMs: 60_000 })
       .then(async (res) => {
         if (!res.ok) throw new Error(`Failed to load platform rate (${res.status})`);
         const data = (await res.json()) as { usdToTomanRate?: number };
@@ -45,9 +45,8 @@ export function PlatformRateProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  return (
-    <PlatformRateContext.Provider value={{ usdToTomanRate }}>{children}</PlatformRateContext.Provider>
-  );
+  const value = useMemo(() => ({ usdToTomanRate }), [usdToTomanRate]);
+  return <PlatformRateContext.Provider value={value}>{children}</PlatformRateContext.Provider>;
 }
 
 export function usePlatformRate(): number {

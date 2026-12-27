@@ -2,6 +2,7 @@
 // category pills, gold sell-through bar, economics caption, 44px icon actions
 // (feature, clone, edit, pause/resume, delete).
 import { IconCopy, IconEdit, IconFlag, IconPhoto, IconPlayerPause, IconPlayerPlay, IconStar, IconStarFilled, IconTrash } from "@tabler/icons-react";
+import { memo } from "react";
 import type { Listing } from "@/lib/listings";
 
 interface ListingRowProps {
@@ -14,7 +15,7 @@ interface ListingRowProps {
   onEndListing?: (id: string) => void;
 }
 
-export function ListingRow({ listing, onEdit, onTogglePause, onDelete, onClone, onToggleFeatured, onEndListing }: ListingRowProps) {
+export const ListingRow = memo(function ListingRow({ listing, onEdit, onTogglePause, onDelete, onClone, onToggleFeatured, onEndListing }: ListingRowProps) {
   const progressPct =
     listing.ticketCount > 0
       ? Math.min(100, Math.round((listing.ticketsSold / listing.ticketCount) * 100))
@@ -34,7 +35,7 @@ export function ListingRow({ listing, onEdit, onTogglePause, onDelete, onClone, 
         }}
       >
         {listing.imageUrl ? (
-          <img src={listing.imageUrl} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+          <img src={listing.imageUrl} alt="" loading="lazy" decoding="async" sizes="72px" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
         ) : (
           <IconPhoto size={26} stroke={1.5} />
         )}
@@ -131,7 +132,7 @@ export function ListingRow({ listing, onEdit, onTogglePause, onDelete, onClone, 
       </div>
     </div>
   );
-}
+});
 
 function StatusPill({ status }: { status: Listing["status"] }) {
   if (status === "active") return <span className="pill pill-teal">Active</span>;

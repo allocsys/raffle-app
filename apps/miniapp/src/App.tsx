@@ -1,18 +1,33 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from "react";
 import { BottomTabBar, type TabKey } from "@/components/BottomTabBar";
 import { Feed } from "@/screens/Feed";
-import { Watchlist } from "@/screens/Watchlist";
-import { MyTickets } from "@/screens/MyTickets";
-import { Wallet } from "@/screens/Wallet";
-import { ItemDetail } from "@/screens/ItemDetail";
-import { Draw } from "@/screens/Draw";
-import { Settings } from "@/screens/Settings";
-import { Referral } from "@/screens/Referral";
-import { Kyc } from "@/screens/Kyc";
-import { TopUpDetail, type TopUpCompleteResult, type TopUpMethodId } from "@/screens/TopUpDetail";
-import { FirstChargeBonus } from "@/screens/FirstChargeBonus";
-import { Outcome } from "@/screens/Outcome";
-import { ShareCard, type ShareCardVariant } from "@/screens/ShareCard";
+import type { TopUpCompleteResult, TopUpMethodId } from "@/screens/TopUpDetail";
+import type { ShareCardVariant } from "@/screens/ShareCard";
+
+// Code-splitting (item 19): Feed is first paint and stays eager; every other
+// screen loads on first navigation.
+const Watchlist = lazy(() => import("@/screens/Watchlist").then((m) => ({ default: m.Watchlist })));
+const MyTickets = lazy(() => import("@/screens/MyTickets").then((m) => ({ default: m.MyTickets })));
+const Wallet = lazy(() => import("@/screens/Wallet").then((m) => ({ default: m.Wallet })));
+const ItemDetail = lazy(() => import("@/screens/ItemDetail").then((m) => ({ default: m.ItemDetail })));
+const Draw = lazy(() => import("@/screens/Draw").then((m) => ({ default: m.Draw })));
+const Settings = lazy(() => import("@/screens/Settings").then((m) => ({ default: m.Settings })));
+const Referral = lazy(() => import("@/screens/Referral").then((m) => ({ default: m.Referral })));
+const Kyc = lazy(() => import("@/screens/Kyc").then((m) => ({ default: m.Kyc })));
+const TopUpDetail = lazy(() => import("@/screens/TopUpDetail").then((m) => ({ default: m.TopUpDetail })));
+const FirstChargeBonus = lazy(() => import("@/screens/FirstChargeBonus").then((m) => ({ default: m.FirstChargeBonus })));
+const Outcome = lazy(() => import("@/screens/Outcome").then((m) => ({ default: m.Outcome })));
+const ShareCard = lazy(() => import("@/screens/ShareCard").then((m) => ({ default: m.ShareCard })));
+
+function ScreenFallback() {
+  return (
+    <div role="status" aria-label="Loading" style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 16 }}>
+      <div className="skeleton" style={{ height: 180, borderRadius: "var(--radius-card)" }} />
+      <div className="skeleton" style={{ height: 56, borderRadius: "var(--radius-sm)" }} />
+      <div className="skeleton" style={{ height: 56, borderRadius: "var(--radius-sm)" }} />
+    </div>
+  );
+}
 import { type Item } from "@/components/ItemCard";
 import { apiFetch } from "@/lib/api";
 import { normalizeWatchlist } from "@/lib/contracts";
@@ -54,16 +69,19 @@ function AppInner() {
   const [itemsLoading, setItemsLoading] = useState(true);
   const [itemsError, setItemsError] = useState(false);
 
-  const loadItems = useCallback(async (initial: boolean) => {
+  const loadSeq = useRef(0);
+  const loadItems = useCallback(async (initial: boolean, force = false) => {
+    const seq = ++loadSeq.current;
     if (initial) {
       setItemsLoading(true);
       setItemsError(false);
     }
     try {
-      const res = await apiFetch("/api/items?limit=100");
+      const res = await apiFetch("/api/items?limit=100", { cacheTtlMs: 15_000, forceRefresh: force });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { items: any[] };
-      setRawItems(data.items.map(mapRawItem));
+      const data = (await res.json()) as { items?: unknown[] };
+      if (seq !== loadSeq.current) return; // newer load superseded this one
+      setRawItems((data.items ?? []).map(mapRawItem));
       setItemsError(false);
     } catch {
       // Never surface raw backend error detail to users (audit); the Feed shows
@@ -74,7 +92,7 @@ function AppInner() {
         setItemsLoading(false);
         // First load settled (success or error): dismiss the static intro
         // splash that covered backend cold-start time.
-        (window as any).__raffleSplashDone?.();
+        window.__raffleSplashDone?.();
       }
     }
   }, []);
@@ -162,7 +180,7 @@ function AppInner() {
       missing.map(async (id) => {
         const res = await apiFetch(`/api/items/${id}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as { item: any };
+        const data = (await res.json()) as { item?: Record<string, unknown> };
         return mapRawItem(data.item);
       }),
     ).then((results) => {
@@ -182,17 +200,26 @@ function AppInner() {
     };
   }, [rawItems, watchlistedIds, watchlistExtraItems]);
 
-  const items: Item[] = rawItems.map((item) => ({
-    ...item,
-    priceToman: Math.round(item.priceUsd * usdToTomanRate),
-    watchlisted: watchlistedIds.has(item.id),
-  }));
+  // Memoized so React.memo(ItemCard) rows only re-render when data changes.
+  const items: Item[] = useMemo(
+    () =>
+      rawItems.map((item) => ({
+        ...item,
+        priceToman: Math.round(item.priceUsd * usdToTomanRate),
+        watchlisted: watchlistedIds.has(item.id),
+      })),
+    [rawItems, usdToTomanRate, watchlistedIds],
+  );
 
-  const watchlistItems: Item[] = [...rawItems, ...watchlistExtraItems.filter((e) => !rawItems.some((r) => r.id === e.id))].map((item) => ({
-    ...item,
-    priceToman: Math.round(item.priceUsd * usdToTomanRate),
-    watchlisted: watchlistedIds.has(item.id),
-  }));
+  const watchlistItems: Item[] = useMemo(
+    () =>
+      [...rawItems, ...watchlistExtraItems.filter((e) => !rawItems.some((r) => r.id === e.id))].map((item) => ({
+        ...item,
+        priceToman: Math.round(item.priceUsd * usdToTomanRate),
+        watchlisted: watchlistedIds.has(item.id),
+      })),
+    [rawItems, watchlistExtraItems, usdToTomanRate, watchlistedIds],
+  );
 
   // Shared by Wallet's onStarsComplete (stars) --
   // all four top-up methods should trigger the same FirstChargeBonus modal the same way, whether
@@ -209,8 +236,10 @@ function AppInner() {
     }
   }
 
-  function toggleWatchlist(id: string) {
-    const isCurrentlyWatchlisted = watchlistedIds.has(id);
+  const watchlistedIdsRef = useRef(watchlistedIds);
+  watchlistedIdsRef.current = watchlistedIds;
+  const toggleWatchlist = useCallback((id: string) => {
+    const isCurrentlyWatchlisted = watchlistedIdsRef.current.has(id);
     setWatchlistedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -238,7 +267,12 @@ function AppInner() {
           return reverted;
         });
       });
-  }
+  }, []);
+
+  const selectItem = useCallback(
+    (itemId: string) => setRoute({ screen: "itemDetail", itemId }),
+    [],
+  );
 
   function renderTabContent() {
     switch (activeTab) {
@@ -249,14 +283,14 @@ function AppInner() {
             loading={itemsLoading}
             error={itemsError}
             onToggleWatchlist={toggleWatchlist}
-            onSelectItem={(itemId) => setRoute({ screen: "itemDetail", itemId })}
-            onRefresh={() => void loadItems(true)}
+            onSelectItem={selectItem}
+            onRefresh={() => void loadItems(true, true)}
           />
         );
       case "tickets":
         return (
           <MyTickets
-            onSelectItem={(itemId) => setRoute({ screen: "itemDetail", itemId })}
+            onSelectItem={selectItem}
             onNavigateToFeed={() => setActiveTab("feed")}
           />
         );
@@ -267,9 +301,9 @@ function AppInner() {
             loading={itemsLoading}
             error={itemsError}
             onToggleWatchlist={toggleWatchlist}
-            onSelectItem={(itemId) => setRoute({ screen: "itemDetail", itemId })}
+            onSelectItem={selectItem}
             onNavigateToFeed={() => setActiveTab("feed")}
-            onRefresh={() => void loadItems(true)}
+            onRefresh={() => void loadItems(true, true)}
           />
         );
       case "wallet":
@@ -293,6 +327,7 @@ function AppInner() {
   return (
     <div className="app-shell">
       <main className="app-content">
+        <Suspense fallback={<ScreenFallback />}>
         {route.screen === "itemDetail" && (
           <ItemDetail
             itemId={route.itemId}
@@ -338,35 +373,40 @@ function AppInner() {
           />
         )}
         {route.screen === "tabs" && renderTabContent()}
+        </Suspense>
       </main>
       {route.screen === "tabs" && <BottomTabBar active={activeTab} onChange={setActiveTab} />}
       {bonusDetails && (
+        <Suspense fallback={null}>
         <FirstChargeBonus
           topUpUsd={bonusDetails.topUpUsd}
           bonusUsd={bonusDetails.bonusUsd}
           onContinue={() => setBonusDetails(null)}
         />
+        </Suspense>
       )}
     </div>
   );
 }
 
 
-function mapRawItem(raw: any): FetchedItem {
+function mapRawItem(entry: unknown): FetchedItem {
+  const raw: Record<string, unknown> =
+    entry && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
   const priceUsd = Number(raw.priceUsd ?? 1);
   return {
-    id: raw.id,
-    title: raw.title,
+    id: String(raw.id ?? ""),
+    title: typeof raw.title === "string" ? raw.title : "",
     description: typeof raw.description === "string" ? raw.description : undefined,
-    imageUrl: raw.imageUrl,
+    imageUrl: typeof raw.imageUrl === "string" ? raw.imageUrl : undefined,
     priceUsd,
-    oddsDenominator: raw.oddsDenominator ?? raw.ticketsTotal ?? 100,
+    oddsDenominator: Number(raw.oddsDenominator ?? raw.ticketsTotal ?? 100),
     timeLeftLabel: "",
     endsAt: Number(raw.endsAt ?? Date.now()),
-    ticketsSold: raw.ticketsSold ?? 0,
-    ticketsTotal: raw.ticketsTotal ?? 100,
-    isPaused: raw.isPaused,
-    status: raw.status,
+    ticketsSold: Number(raw.ticketsSold ?? 0),
+    ticketsTotal: Number(raw.ticketsTotal ?? 100),
+    isPaused: typeof raw.isPaused === "boolean" ? raw.isPaused : undefined,
+    status: typeof raw.status === "string" ? raw.status : undefined,
     valueUsd: raw.valueUsd != null ? Number(raw.valueUsd) : undefined,
     rerollThreshold: raw.rerollThreshold != null ? Number(raw.rerollThreshold) : undefined,
     drawSeedHash: typeof raw.drawSeedHash === "string" ? raw.drawSeedHash : undefined,

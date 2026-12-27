@@ -1,13 +1,28 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, lazy, Suspense, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { AdminNav, type AdminTab } from "@/components/AdminNav";
 import { Login } from "@/screens/Login";
 import { Overview } from "@/screens/Overview";
-import { Listings } from "@/screens/Listings";
-import { Users } from "@/screens/Users";
-import { More, type MoreSection } from "@/screens/More";
-import { Reviews } from "@/screens/Reviews";
-import { ListingForm } from "@/screens/ListingForm";
+import type { MoreSection } from "@/screens/More";
+
+// Code-splitting (item 19): Overview/Login are landing screens and stay
+// eager; the rest load on first navigation.
+const Listings = lazy(() => import("@/screens/Listings").then((m) => ({ default: m.Listings })));
+const Users = lazy(() => import("@/screens/Users").then((m) => ({ default: m.Users })));
+const More = lazy(() => import("@/screens/More").then((m) => ({ default: m.More })));
+const Reviews = lazy(() => import("@/screens/Reviews").then((m) => ({ default: m.Reviews })));
+const ListingForm = lazy(() => import("@/screens/ListingForm").then((m) => ({ default: m.ListingForm })));
+
+function ScreenFallback() {
+  return (
+    <div role="status" aria-label="Loading">
+      <div className="skeleton" style={{ height: 52, marginBottom: 18 }} />
+      <div className="stat-grid">
+        {[0, 1, 2, 3].map((i) => <div key={i} className="skeleton" style={{ height: 118 }} />)}
+      </div>
+    </div>
+  );
+}
 import type { Listing } from "@/lib/listings";
 import { fetchListings, pauseListing, resumeListing, endListing, deleteListing, cloneListing, setListingFeatured } from "@/lib/itemsApi";
 import { fetchStats, type PlatformStats } from "@/lib/reviewsApi";
@@ -51,31 +66,56 @@ function AppInner() {
   const [stats, setStats] = useState<PlatformStats | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
 
-  function loadStats(authToken: string) {
+  const loadSeq = useRef(0);
+  const loadStats = useCallback((authToken: string) => {
+    const seq = ++loadSeq.current;
     fetchStats(authToken)
-      .then((loaded) => { setStats(loaded); setStatsError(null); })
-      .catch((err: Error) => setStatsError(err.message || "Couldn't load platform stats."));
-  }
+      .then((loaded) => { if (seq === loadSeq.current) { setStats(loaded); setStatsError(null); } })
+      .catch((err: Error) => { if (seq === loadSeq.current) setStatsError(err.message || "Couldn't load platform stats."); });
+  }, []);
 
-  function loadListings(authToken: string) {
-    setIsLoadingListings(true);
-    setLoadError(null);
+  const listingsSeq = useRef(0);
+  const loadListings = useCallback((authToken: string, background = false) => {
+    const seq = ++listingsSeq.current;
+    if (!background) {
+      setIsLoadingListings(true);
+      setLoadError(null);
+    }
     fetchListings(authToken)
-      .then(setListings)
-      .catch((err: Error) => setLoadError(err.message || "Couldn't load listings."))
-      .finally(() => setIsLoadingListings(false));
-  }
+      .then((loaded) => { if (seq === listingsSeq.current) setListings(loaded); })
+      .catch((err: Error) => { if (seq === listingsSeq.current && !background) setLoadError(err.message || "Couldn't load listings."); })
+      .finally(() => { if (seq === listingsSeq.current) setIsLoadingListings(false); });
+  }, []);
 
   useEffect(() => {
     if (!token) return; // still restoring the session — re-runs once it's ready
     loadListings(token);
     loadStats(token);
-  }, [token]);
+  }, [token, loadListings, loadStats]);
 
   useEffect(() => {
     if (token) loadStats(token);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab]);
+  }, [activeTab, token, loadStats]);
+
+  // Light polling + focus refetch (item 28): badge/stats/listings stay fresh
+  // while the panel is open, without hammering -- 60s, visible-only, and
+  // TTL caches absorb focus bursts.
+  useEffect(() => {
+    if (!token) return;
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      loadStats(token);
+      loadListings(token, true);
+    };
+    const interval = setInterval(refresh, 60_000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [token, loadStats, loadListings]);
 
   // Avoid flashing the login form while a stored session token is still being checked against
   // GET /admin/auth/me (apps/admin/src/lib/auth.tsx) on first load.
@@ -277,6 +317,7 @@ function AppInner() {
     <div className="admin-shell">
       <AdminNav active={activeTab} onChange={setActiveTab} pendingCount={pendingTotal(stats)} />
       <main className="admin-content screen-enter" key={formRoute.open ? "form" : activeTab}>
+        <Suspense fallback={<ScreenFallback />}>
         {formRoute.open ? (
           <ListingForm
             listing={formRoute.listing}
@@ -291,6 +332,7 @@ function AppInner() {
             {renderTabContent()}
           </>
         )}
+              </Suspense>
       </main>
       {deleteTarget && (
         <ConfirmDialog

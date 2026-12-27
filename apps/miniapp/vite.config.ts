@@ -13,7 +13,7 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
-    sourcemap: true,
+    sourcemap: false, // no public prod sourcemaps (item 19); re-enable only with a private upload pipeline
   },
   server: {
     port: 5173,

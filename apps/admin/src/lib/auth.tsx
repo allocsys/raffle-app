@@ -5,7 +5,7 @@
 // XSS blast radius; sessionStorage clears when the tab closes). A stored token is re-validated
 // against GET /admin/auth/me on mount, and an expired `exp` claim is dropped without a request.
 // The backend should still shorten TTL / add revocation + MFA.
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { apiFetch } from "@/lib/api";
 
 const TOKEN_STORAGE_KEY = "admin_session_token";
@@ -82,7 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setIsRestoringSession(false));
   }, []);
 
-  async function login(identifier: string, password: string): Promise<LoginResult> {
+  const login = useCallback(async (identifier: string, password: string): Promise<LoginResult> => {
     try {
       const res = await apiFetch("/api/admin/auth/login", { method: "POST", body: { identifier, password } });
       const data = await res.json();
@@ -96,21 +96,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       return { ok: false, error: "Couldn't reach the server. Check your connection and try again." };
     }
-  }
+  }, []);
 
-  function logout() {
+  const logout = useCallback(() => {
     sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     setAdmin(null);
     setToken(null);
-  }
+  }, []);
 
-  return (
-    <AuthContext.Provider
-      value={{ isAuthenticated: admin !== null, isRestoringSession, admin, token, login, logout }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo<AuthContextValue>(
+    () => ({ isAuthenticated: admin !== null, isRestoringSession, admin, token, login, logout }),
+    [admin, isRestoringSession, token, login, logout],
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextValue {

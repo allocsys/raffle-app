@@ -26,13 +26,16 @@ export function normalizeWithdrawals(data: unknown): Withdrawal[] {
        (data as Record<string, unknown>)?.items ??
        []);
   if (!Array.isArray(list)) return [];
-  return list.map((raw: any) => ({
+  return list.map((entry) => {
+    const raw: Record<string, unknown> =
+      entry && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
+    return {
     id: String(raw.id),
     amountUsd: Number(raw.amountUsd ?? raw.usdHeld ?? raw.amount ?? 0),
     status: String(raw.status ?? "pending"),
-    method: raw.method,
-    destination: raw.destination,
-    createdAt: raw.createdAt,
+    method: typeof raw.method === "string" ? raw.method : undefined,
+    destination: typeof raw.destination === "string" ? raw.destination : undefined,
+    createdAt: raw.createdAt as number | string | undefined,
     currency: typeof raw.currency === "string" ? raw.currency : undefined,
     amountRial: raw.amountRial != null ? Number(raw.amountRial) : undefined,
     amountToman:
@@ -48,7 +51,8 @@ export function normalizeWithdrawals(data: unknown): Withdrawal[] {
           ? Number(raw.lockedRate)
           : undefined,
     usdHeld: raw.usdHeld != null ? Number(raw.usdHeld) : undefined,
-  }));
+    };
+  });
 }
 
 const PENDING_STATUSES = new Set(["pending", "processing", "under_review", "review", "created"]);
