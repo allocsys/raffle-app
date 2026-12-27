@@ -3,6 +3,7 @@
 // daily buckets — no invented data; chart hides behind an error+retry if the
 // endpoint fails), money-flow bars + pending donut from aggregate stats, and
 // a listings preview. Stats are fetched once in App (shared with nav badge).
+import type { ReviewSection } from "@/screens/ReviewsHub";
 import { useEffect, useState } from "react";
 import { IconCash, IconInbox, IconList, IconPlus, IconTicket, IconUsers } from "@tabler/icons-react";
 import type { Listing } from "@/lib/listings";
@@ -28,8 +29,7 @@ interface OverviewProps {
   stats: PlatformStats | null;
   statsError: string | null;
   onRetryStats: () => void;
-  onOpenReviews: () => void;
-  onOpenMoreSection: (section: "sponsors" | "campaigns") => void;
+  onOpenQueue: (section: ReviewSection) => void;
   onOpenListings: () => void;
   onEditListing: (id: string) => void;
   onTogglePause: (id: string) => void;
@@ -41,7 +41,7 @@ interface OverviewProps {
 }
 
 export function Overview(props: OverviewProps) {
-  const { listings, stats, statsError, onRetryStats, onOpenReviews, onOpenMoreSection, onOpenListings, onNewListing } = props;
+  const { listings, stats, statsError, onRetryStats, onOpenQueue, onOpenListings, onNewListing } = props;
   const { token } = useAuth();
   const [series, setSeries] = useState<TimeseriesDay[] | null>(null);
   const [seriesError, setSeriesError] = useState<string | null>(null);
@@ -108,25 +108,25 @@ export function Overview(props: OverviewProps) {
             <IconInbox size={18} stroke={2} aria-hidden="true" /> Needs your attention
           </strong>
           {stats.pendingEscrow > 0 && (
-            <button className="btn btn-gold" style={{ minHeight: 48, justifyContent: "space-between" }} onClick={() => onOpenMoreSection("campaigns")}>
+            <button className="btn btn-gold" style={{ minHeight: 48, justifyContent: "space-between" }} onClick={() => onOpenQueue("campaigns")}>
               <span>Confirm escrow receipt{stats.pendingEscrow === 1 ? "" : "s"} — campaign goes live after this</span>
               <span className="nav-badge">{stats.pendingEscrow}</span>
             </button>
           )}
           {stats.pendingCampaigns > 0 && (
-            <button className="btn" style={{ minHeight: 48, justifyContent: "space-between" }} onClick={() => onOpenMoreSection("campaigns")}>
+            <button className="btn" style={{ minHeight: 48, justifyContent: "space-between" }} onClick={() => onOpenQueue("campaigns")}>
               <span>Review campaign request{stats.pendingCampaigns === 1 ? "" : "s"}</span>
               <span className="nav-badge">{stats.pendingCampaigns}</span>
             </button>
           )}
           {stats.pendingSponsors > 0 && (
-            <button className="btn" style={{ minHeight: 48, justifyContent: "space-between" }} onClick={() => onOpenMoreSection("sponsors")}>
+            <button className="btn" style={{ minHeight: 48, justifyContent: "space-between" }} onClick={() => onOpenQueue("sponsors")}>
               <span>Review sponsor application{stats.pendingSponsors === 1 ? "" : "s"}</span>
               <span className="nav-badge">{stats.pendingSponsors}</span>
             </button>
           )}
           {pending > 0 && (
-            <button className="btn" style={{ minHeight: 48, justifyContent: "space-between" }} onClick={onOpenReviews}>
+            <button className="btn" style={{ minHeight: 48, justifyContent: "space-between" }} onClick={() => onOpenQueue(stats.pendingTopups > 0 ? "topups" : stats.pendingWithdrawals > 0 ? "withdrawals" : "kyc")}>
               <span>{stats.pendingTopups} top-ups · {stats.pendingWithdrawals} withdrawals ({formatUsd(stats.pendingWithdrawalsUsd)}) · {stats.pendingKyc} KYC</span>
               <span className="nav-badge">{pending}</span>
             </button>

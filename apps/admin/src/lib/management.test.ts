@@ -14,7 +14,7 @@ import {
   validateBroadcast,
 } from "./management";
 import { badgeLabel } from "@/components/AdminNav";
-import { humanizeAction } from "@/screens/More";
+import { humanizeAction } from "@/screens/System";
 
 describe("users normalizer", () => {
   it("maps canonical and alias shapes, banned via flag or status", () => {

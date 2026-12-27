@@ -1,4 +1,4 @@
-// Raffle Hub P3: sponsored campaign queue (More > Campaigns). Review
+// Raffle Hub P3: sponsored campaign queue (Reviews > Campaigns). Review
 // requests, then confirm escrow receipts before a campaign goes live —
 // no escrow, no campaign. Quote line uses backend figures when sent,
 // otherwise derives them from the prize (threshold = prize / ticket
@@ -170,7 +170,7 @@ export function Campaigns() {
       <div className="page-head">
         <div>
           <div className="queue-title-row">
-            <h2 className="page-title" style={{ fontSize: 22 }}>Campaigns</h2>
+            <h1 className="page-title">Campaigns</h1>
             {/* Reserved slot: the pending badge loading in/out never shifts the header. */}
             <span className="queue-pending-slot">
               {badgeText(pendingCount) && (
