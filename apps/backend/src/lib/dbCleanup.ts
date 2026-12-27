@@ -13,7 +13,15 @@ export const CLEANUP_SECTIONS: Record<string, Section> = {
   listings: {
     label: "Listings and draws",
     description: "Listings, tickets, draws, campaigns, watchlists and views",
-    tables: ["items", "tickets", "draws", "campaigns", "watchlist_items", "watchlist_alerts", "item_views"],
+    tables: [
+      "items",
+      "tickets",
+      "draws",
+      "campaigns",
+      "watchlist_items",
+      "watchlist_alerts",
+      "item_views",
+    ],
     // Deleting tickets or campaigns alone would strand money in the ledger.
     requires: ["money"],
   },
@@ -75,7 +83,9 @@ export async function cleanupOverview(sql: postgres.Sql) {
     Object.entries(CLEANUP_SECTIONS).map(async ([key, s]) => {
       let count = 0;
       for (const table of s.tables) {
-        const [row] = await sql.unsafe<{ n: number }[]>(`select count(*)::int as n from "${table}"`);
+        const [row] = await sql.unsafe<{ n: number }[]>(
+          `select count(*)::int as n from "${table}"`,
+        );
         count += row?.n ?? 0;
       }
       return { key, label: s.label, description: s.description, requires: s.requires, count };

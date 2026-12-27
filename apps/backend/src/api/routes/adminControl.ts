@@ -747,9 +747,11 @@ adminControlRoute.post(
   async (c) => {
     if (c.var.principal?.type !== "admin") return c.json({ error: "admin_required" }, 403);
     if (c.env.ADMIN_DB_CLEANUP !== "on") return c.json({ error: "cleanup_disabled" }, 403);
-    const body = (await c.req.json().catch(() => null)) as
-      | { sections?: unknown; password?: unknown; confirm?: unknown }
-      | null;
+    const body = (await c.req.json().catch(() => null)) as {
+      sections?: unknown;
+      password?: unknown;
+      confirm?: unknown;
+    } | null;
     const sections = expandSections(body?.sections);
     if (!sections || body?.confirm !== "DELETE") return c.json({ error: "invalid_request" }, 400);
     const sql = db(c);
