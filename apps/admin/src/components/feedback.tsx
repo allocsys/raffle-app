@@ -59,24 +59,25 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               alignItems: "flex-start",
               gap: 8,
               background: "var(--surface-2)",
-              border: `1px solid ${toast.kind === "error" ? "var(--danger)" : "var(--success)"}`,
+              border: `1px solid ${toast.kind === "error" ? "var(--danger)" : "var(--teal)"}`,
+              borderInlineStart: `5px solid ${toast.kind === "error" ? "var(--danger)" : "var(--teal)"}`,
               borderRadius: "var(--radius-card)",
               padding: "12px 14px",
               fontSize: 13,
-              boxShadow: "0 12px 32px rgba(0,0,0,0.18)",
+              boxShadow: "var(--shadow-pop)",
               color: "var(--text-primary)",
             }}
           >
             {toast.kind === "error" ? (
               <IconAlertTriangle size={16} color="var(--danger)" style={{ flexShrink: 0, marginTop: 1 }} />
             ) : (
-              <IconCheck size={16} color="var(--success)" style={{ flexShrink: 0, marginTop: 1 }} />
+              <IconCheck size={16} color="var(--teal-text)" style={{ flexShrink: 0, marginTop: 1 }} />
             )}
             <span style={{ flex: 1 }}>{toast.message}</span>
             <button
               aria-label="Dismiss"
               onClick={() => setToasts((prev) => prev.filter((t) => t.id !== toast.id))}
-              style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", padding: 2, display: "flex" }}
+              className="icon-btn" style={{ minWidth: 44, minHeight: 44, margin: -8 }}
             >
               <IconX size={14} />
             </button>
@@ -147,9 +148,10 @@ export function ConfirmDialog({
     width: "100%",
     border: "1px solid var(--border)",
     borderRadius: "var(--radius-sm)",
-    padding: "10px 12px",
+    padding: "11px 13px",
+    minHeight: 44,
     fontSize: 14,
-    background: "var(--surface-1)",
+    background: "var(--surface-2)",
     color: "var(--text-primary)",
   };
 
@@ -183,10 +185,10 @@ export function ConfirmDialog({
           display: "flex",
           flexDirection: "column",
           gap: 14,
-          boxShadow: "0 24px 60px rgba(0,0,0,0.3)",
+          boxShadow: "var(--shadow-pop)",
         }}
       >
-        <h2 style={{ fontSize: 16, margin: 0 }}>{request.title}</h2>
+        <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0 }}>{request.title}</h2>
         {request.body && (
           <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: 0, lineHeight: 1.55 }}>{request.body}</p>
         )}
@@ -217,41 +219,19 @@ export function ConfirmDialog({
           </label>
         )}
         {error && (
-          <p role="alert" style={{ fontSize: 13, color: "var(--danger)", margin: 0 }}>
+          <p className="alert-error" role="alert" style={{ margin: 0 }}>
             {error}
           </p>
         )}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <button
-            onClick={onCancel}
-            disabled={busy}
-            style={{
-              background: "none",
-              border: "1px solid var(--border)",
-              borderRadius: "var(--radius-sm)",
-              padding: "10px 16px",
-              fontSize: 13,
-              fontWeight: 600,
-              minHeight: 44,
-              color: "var(--text-primary)",
-            }}
-          >
+          <button onClick={onCancel} disabled={busy} className="btn">
             Cancel
           </button>
           <button
             onClick={submit}
             disabled={busy}
-            style={{
-              background: request.danger ? "var(--danger)" : "var(--accent)",
-              color: "var(--on-accent)",
-              border: "none",
-              borderRadius: "var(--radius-sm)",
-              padding: "10px 18px",
-              fontSize: 13,
-              fontWeight: 700,
-              minHeight: 44,
-              opacity: busy ? 0.65 : 1,
-            }}
+            className={`btn ${request.danger ? "btn-danger" : "btn-gold"}`}
+            style={{ padding: "10px 22px" }}
           >
             {busy ? "Working…" : request.confirmLabel}
           </button>

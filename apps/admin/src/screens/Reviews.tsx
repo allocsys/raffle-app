@@ -212,6 +212,19 @@ export function Reviews() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">Reviews</h1>
+          <p className="page-sub">
+            {totalPending === 0
+              ? "All caught up — no requests waiting."
+              : `${totalPending} request${totalPending === 1 ? "" : "s"} waiting. Money moves outside the app; approving records it.`}
+          </p>
+        </div>
+        <button onClick={() => void load()} className="btn">
+          <IconRefresh size={16} /> Refresh
+        </button>
+      </div>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
         <div style={{ display: "flex", gap: 6 }} role="tablist" aria-label="Queue filter">
           {[{ key: "all" as const, label: `All (${totalPending} pending)` }, ...SECTIONS.map((s) => ({
@@ -223,17 +236,7 @@ export function Reviews() {
               role="tab"
               aria-selected={kindFilter === tab.key}
               onClick={() => setKindFilter(tab.key)}
-              style={{
-                background: kindFilter === tab.key ? "var(--accent)" : "none",
-                color: kindFilter === tab.key ? "#fff" : "var(--text-secondary)",
-                border: "1px solid var(--border)",
-                borderRadius: 999,
-                padding: "8px 14px",
-                fontSize: 13,
-                fontWeight: 600,
-                minHeight: 40,
-                cursor: "pointer",
-              }}
+              className="chip"
             >
               {tab.label}
             </button>
@@ -250,20 +253,10 @@ export function Reviews() {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search user, receipt, destination…"
             aria-label="Search review queues"
-            style={{
-              width: "100%",
-              border: "1px solid var(--border)",
-              borderRadius: 999,
-              padding: "10px 14px 10px 36px",
-              fontSize: 13,
-              background: "var(--surface-2)",
-              minHeight: 40,
-            }}
+            className="input"
+            style={{ borderRadius: 999, paddingInlineStart: 38 }}
           />
         </label>
-        <button onClick={() => void load()} style={{ ...smallButtonStyle, display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <IconRefresh size={15} /> Refresh
-        </button>
       </div>
 
       {visibleSections.map(({ kind, title, empty }) => {
@@ -273,23 +266,36 @@ export function Reviews() {
         return (
           <section key={kind}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, gap: 10, flexWrap: "wrap" }}>
-              <p style={{ fontSize: 14, fontWeight: 600, margin: 0 }}>
+              <h2 style={{ fontSize: 16, fontWeight: 700, margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
                 {title}
-                {pendingItems.length > 0 && (
-                  <span style={{ color: "var(--text-muted)", fontWeight: 400 }}> ({pendingItems.length} pending)</span>
-                )}
-              </p>
+                {pendingItems.length > 0 && <span className="pill pill-gold">{pendingItems.length} pending</span>}
+              </h2>
+              {pendingItems.length > 1 && (
+                <button
+                  className="btn btn-ghost"
+                  onClick={() =>
+                    setSelected((prev) => {
+                      const next = new Set(prev);
+                      const allSelected = pendingItems.every((i) => next.has(i.id));
+                      pendingItems.forEach((i) => (allSelected ? next.delete(i.id) : next.add(i.id)));
+                      return next;
+                    })
+                  }
+                >
+                  {pendingItems.every((i) => selected.has(i.id)) ? "Clear selection" : "Select all pending"}
+                </button>
+              )}
               {selectedHere.length > 0 && (
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                   <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>{selectedHere.length} selected</span>
                   <button
-                    style={{ ...smallButtonStyle, background: "var(--accent)", color: "var(--on-accent)", border: "none" }}
+                    className="btn btn-teal"
                     onClick={() => setPending({ type: "bulk", kind, items: selectedHere, action: "approve" })}
                   >
                     Approve selected
                   </button>
                   <button
-                    style={{ ...smallButtonStyle, color: "var(--danger)" }}
+                    className="btn btn-danger-ghost"
                     onClick={() => setPending({ type: "bulk", kind, items: selectedHere, action: "reject" })}
                   >
                     Reject selected
@@ -298,27 +304,24 @@ export function Reviews() {
               )}
             </div>
             {errors[kind] ? (
-              <p role="alert" style={{ fontSize: 13, color: "var(--danger)", margin: 0 }}>
-                {errors[kind]}{" "}
-                <button onClick={() => void load()} style={{ ...smallButtonStyle, marginInlineStart: 8 }}>
-                  Retry
-                </button>
-              </p>
+              <div className="alert-error" role="alert" style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+                <span>{errors[kind]}</span>
+                <button onClick={() => void load()} className="btn">Retry</button>
+              </div>
             ) : items.length === 0 ? (
-              <p style={{ fontSize: 13, color: "var(--text-muted)", margin: 0, padding: "20px 0", textAlign: "center", border: "1px dashed var(--border)", borderRadius: "var(--radius-card)" }}>
-                {search ? "No requests match your search." : empty}
-              </p>
+              <div className="empty-state" style={{ padding: "28px 20px" }}>
+                <p style={{ margin: 0, fontSize: 14 }}>{search ? "No requests match your search." : empty}</p>
+              </div>
             ) : (
-              <div style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-card)", overflow: "hidden" }}>
-                {items.map((item, i) => (
+              <div className="row-list">
+                {items.map((item) => (
                   <div
                     key={item.id}
+                    className="row-item"
                     style={{
-                      borderTop: i === 0 ? "none" : "1px solid var(--border)",
-                      padding: "12px 14px",
                       display: "flex",
                       gap: 12,
-                      background: selected.has(item.id) ? "var(--bg-accent)" : "var(--surface-2)",
+                      background: selected.has(item.id) ? "var(--bg-accent)" : undefined,
                     }}
                   >
                     {item.status === "pending" && (
@@ -327,12 +330,12 @@ export function Reviews() {
                         checked={selected.has(item.id)}
                         onChange={() => toggleSelected(item.id)}
                         aria-label={`Select request ${item.id}`}
-                        style={{ width: 20, height: 20, marginTop: 2, flexShrink: 0, accentColor: "var(--accent)" }}
+                        style={{ width: 22, height: 22, marginTop: 2, flexShrink: 0, accentColor: "var(--gold-bright)" }}
                       />
                     )}
                     <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
                       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-                        <span style={{ fontSize: 14, fontWeight: 600 }}>
+                        <span style={{ fontSize: 16, fontWeight: 700 }}>
                           {isRialReviewItem(item) && item.amountToman != null
                             ? `${item.amountToman.toLocaleString("en-US")} toman${item.amountUsd !== undefined ? ` · $${item.amountUsd.toFixed(2)}` : ""}`
                             : item.amountUsd !== undefined
@@ -340,24 +343,11 @@ export function Reviews() {
                               : "Verification"}
                           {item.userLabel ? ` · ${item.userLabel}` : ""}
                         </span>
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 700,
-                            textTransform: "uppercase",
-                            letterSpacing: "0.04em",
-                            color:
-                              item.status === "pending"
-                                ? "var(--gold)"
-                                : item.status === "rejected"
-                                  ? "var(--danger)"
-                                  : "var(--success)",
-                          }}
-                        >
+                        <span className={`pill ${item.status === "pending" ? "pill-gold" : item.status === "rejected" ? "pill-coral" : "pill-teal"}`}>
                           {item.status}
                         </span>
                       </div>
-                      <div style={{ fontSize: 12, color: "var(--text-muted)", display: "flex", flexDirection: "column", gap: 2, wordBreak: "break-word" }}>
+                      <div style={{ fontSize: 12.5, color: "var(--text-secondary)", display: "flex", flexDirection: "column", gap: 2, wordBreak: "break-word", lineHeight: 1.55 }}>
                         {item.method && <span>Method: {item.method}</span>}
                         {isRialReviewItem(item) && item.lockedRateTomanPerUsd != null && (
                           <span>
@@ -380,14 +370,14 @@ export function Reviews() {
                           <button
                             disabled={busy}
                             onClick={() => setPending({ type: "single", kind, item, action: "approve" })}
-                            style={{ ...smallButtonStyle, background: "var(--accent)", color: "var(--on-accent)", border: "none" }}
+                            className="btn btn-teal"
                           >
                             Approve
                           </button>
                           <button
                             disabled={busy}
                             onClick={() => setPending({ type: "single", kind, item, action: "reject" })}
-                            style={{ ...smallButtonStyle, color: "var(--danger)" }}
+                            className="btn btn-danger-ghost"
                           >
                             Reject
                           </button>
@@ -414,14 +404,3 @@ export function Reviews() {
   );
 }
 
-const smallButtonStyle: React.CSSProperties = {
-  background: "none",
-  border: "1px solid var(--border)",
-  borderRadius: "var(--radius-sm)",
-  padding: "8px 14px",
-  fontSize: 13,
-  fontWeight: 600,
-  minHeight: 40,
-  cursor: "pointer",
-  color: "var(--text-primary)",
-};

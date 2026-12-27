@@ -69,3 +69,48 @@ describe("listingSellThrough", () => {
     expect(listingSellThrough([])).toEqual({ sold: 0, total: 0, pct: 0 });
   });
 });
+
+import { formatUsd, normalizeTimeseries, pendingTotal, timeseriesBars } from "./charts";
+
+describe("pendingTotal / formatting", () => {
+  it("sums pending queues and tolerates null stats", () => {
+    expect(pendingTotal(null)).toBe(0);
+    expect(
+      pendingTotal(normalizeStats({ stats: { pendingTopups: 2, pendingWithdrawals: 3, pendingKyc: 1 } })),
+    ).toBe(6);
+  });
+  it("formats USD with grouping", () => {
+    expect(formatUsd(1234.5)).toBe("$1,234.5");
+  });
+});
+
+describe("timeseries", () => {
+  const series = normalizeTimeseries({
+    days: 3,
+    series: [
+      { date: "2026-12-24", ticketSalesUsd: 10, ticketsSold: 2 },
+      { date: "2026-12-25", ticketSalesUsd: 30, ticketsSold: 6 },
+      { date: "2026-12-26", ticketSalesUsd: 0, ticketsSold: 0 },
+    ],
+  });
+  it("normalizes daily buckets with zero defaults", () => {
+    expect(series).toHaveLength(3);
+    expect(series[0].newUsers).toBe(0);
+    expect(series[1].ticketSalesUsd).toBe(30);
+  });
+  it("computes bar fractions and totals", () => {
+    const bars = timeseriesBars(series, "ticketSalesUsd");
+    expect(bars.total).toBe(40);
+    expect(bars.max).toBe(30);
+    expect(bars.fractions[1]).toBe(1);
+    expect(bars.fractions[2]).toBe(0);
+  });
+  it("all-zero series gives zero fractions, not NaN", () => {
+    const bars = timeseriesBars(normalizeTimeseries({ series: [{ date: "x" }] }), "newUsers");
+    expect(bars.fractions).toEqual([0]);
+  });
+  it("tolerates malformed payloads", () => {
+    expect(normalizeTimeseries(null)).toEqual([]);
+    expect(normalizeTimeseries({ series: "nope" })).toEqual([]);
+  });
+});

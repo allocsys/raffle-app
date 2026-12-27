@@ -22,7 +22,7 @@
 // collected here at all.
 import { useEffect, useRef, useState } from "react";
 import { IconAlertTriangle, IconPhoto } from "@tabler/icons-react";
-import { deriveTicketCount, rerollRequiredTickets, validateListingInput, type Listing } from "@/lib/listings";
+import { deriveTicketCount, isValidSlug, parseTagsInput, rerollRequiredTickets, validateListingInput, type Listing } from "@/lib/listings";
 import { rerollThresholdPct, createListing, updateListing, type ListingInput } from "@/lib/itemsApi";
 import { useAuth } from "@/lib/auth";
 import { apiFetch } from "@/lib/api";
@@ -118,6 +118,10 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
     listing ? String(listing.ticketCount) : null,
   );
   const [endsAt, setEndsAt] = useState(listing ? isoToDatetimeLocal(listing.endsAt) : "");
+  const [category, setCategory] = useState(listing?.category ?? "");
+  const [tagsInput, setTagsInput] = useState((listing?.tags ?? []).join(", "));
+  const [isFeatured, setIsFeatured] = useState(Boolean(listing?.isFeatured));
+  const [startsAt, setStartsAt] = useState(listing?.startsAt ? isoToDatetimeLocal(listing.startsAt) : "");
   const [error, setError] = useState<string | null>(null);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [imageError, setImageError] = useState(false);
@@ -161,6 +165,20 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
       setError(validationError);
       return;
     }
+    if (category.trim() && !isValidSlug(category)) {
+      setError("Category must be a slug (a-z, 0-9, -, _; max 64 characters).");
+      return;
+    }
+    const tags = parseTagsInput(tagsInput);
+    if (tags.some((t) => !isValidSlug(t))) {
+      setError("Tags must be slugs (a-z, 0-9, -, _), separated by commas, max 10.");
+      return;
+    }
+    const startsAtIso = startsAt ? datetimeLocalToIso(startsAt) : null;
+    if (startsAt && (!startsAtIso || startsAtIso >= (endsAtIso ?? ""))) {
+      setError("Start time must be before the end time.");
+      return;
+    }
     if (!endsAtIso) return; // covered by validation; satisfies the type checker
     if (!token) {
       setError("Session not ready yet — try again in a moment.");
@@ -179,6 +197,10 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
       ticketPriceUsd: ticketPriceNum,
       ticketCountOverride: isOverridden ? effectiveTicketCount : null,
       endsAt: endsAtIso,
+      category: category.trim() ? category.trim().toLowerCase() : null,
+      tags,
+      isFeatured,
+      startsAt: startsAtIso,
     };
 
     try {
@@ -198,20 +220,22 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
   return (
     <form
       onSubmit={handleSubmit}
+      className="card"
       style={{
-        background: "var(--surface-2)",
-        border: "1px solid var(--border)",
-        borderRadius: "var(--radius-card)",
-        padding: 24,
+        padding: 26,
         display: "flex",
         flexDirection: "column",
         gap: 20,
-        maxWidth: 560,
+        maxWidth: 720,
       }}
     >
-      <h1 style={{ fontSize: 17, fontWeight: 500, margin: 0 }}>
-        {isEditMode ? "Edit listing" : "New listing"}
-      </h1>
+      <div>
+        <h1 className="page-title" style={{ fontSize: 23 }}>{isEditMode ? "Edit listing" : "New listing"}</h1>
+        <p className="page-sub">
+          {isEditMode ? "Update the prize, economics and discovery settings." : "Set the prize and economics — ticket count is derived for you."}
+        </p>
+      </div>
+      <h2 className="section-title">Basics</h2>
       {economicsFrozen && (
         <WarningBanner text="Tickets have already sold (or this listing has ended), so value, margin, ticket price, ticket count, and end time are frozen to protect existing buyers. Title, description, and image can still be edited." />
       )}
@@ -262,6 +286,7 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
           style={inputStyle}
         />
       </Field>
+      <hr className="stub-divider" />
       <div
         aria-label="Image preview"
         style={{
@@ -292,6 +317,7 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
         )}
       </div>
 
+      <h2 className="section-title">Economics</h2>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         <Field label="Item value (USD)" error={touched.value && valueNum <= 0 ? "Enter a value above $0." : null}>
           <input
@@ -352,6 +378,44 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
             disabled={economicsFrozen} onChange={(e) => setEndsAt(e.target.value)} style={inputStyle} />
       </Field>
 
+      <h2 className="section-title">Schedule &amp; discovery</h2>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <Field label="Starts at (optional)" hint="Leave blank to go live immediately.">
+          <input type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} style={inputStyle} />
+        </Field>
+        <Field
+          label="Category (optional)"
+          error={category.trim() && !isValidSlug(category) ? "Use a slug: a-z, 0-9, -, _." : null}
+          hint="e.g. phones, cars, cash"
+        >
+          <input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="phones" style={inputStyle} />
+        </Field>
+      </div>
+      <Field label="Tags (optional)" hint="Comma-separated slugs, max 10. e.g. iphone, apple, flagship">
+        <input value={tagsInput} onChange={(e) => setTagsInput(e.target.value)} placeholder="iphone, apple" style={inputStyle} />
+      </Field>
+      <label
+        style={{
+          display: "flex", alignItems: "center", gap: 12, cursor: "pointer",
+          border: "1px solid var(--border)", borderRadius: "var(--radius-sm)",
+          padding: "12px 14px", minHeight: 52,
+          background: isFeatured ? "var(--bg-accent)" : "var(--surface-2)",
+        }}
+      >
+        <input
+          type="checkbox"
+          checked={isFeatured}
+          onChange={(e) => setIsFeatured(e.target.checked)}
+          style={{ width: 22, height: 22, accentColor: "var(--gold-bright)", flexShrink: 0 }}
+        />
+        <span>
+          <strong style={{ fontSize: 14 }}>Featured listing</strong>
+          <br />
+          <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>Pinned at the top of the Mini App feed.</span>
+        </span>
+        {isFeatured && <span className="pill pill-gold" style={{ marginInlineStart: "auto" }}>Featured</span>}
+      </label>
+
       {showOverrideWarning && (
         <WarningBanner text="Overridden ticket count is below the derived value — this reduces the item's revenue cushion." />
       )}
@@ -361,9 +425,10 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
 
       <div
         style={{
-          background: "var(--surface-1)",
+          background: "var(--gradient-hero)",
+          border: "1px solid var(--border)",
           borderRadius: "var(--radius-sm)",
-          padding: "12px 14px",
+          padding: "14px 16px",
           display: "flex",
           flexDirection: "column",
           gap: 8,
@@ -387,11 +452,11 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
 
       {error && <p role="alert" style={{ fontSize: 13, color: "var(--danger)", margin: 0, border: "1px solid var(--danger)", borderRadius: "var(--radius-sm)", padding: "10px 12px" }}>{error}</p>}
 
-      <div style={{ display: "flex", gap: 12 }}>
-        <button type="submit" disabled={isSaving} style={{ ...primaryButtonStyle, opacity: isSaving ? 0.7 : 1 }}>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+        <button type="submit" disabled={isSaving} className="btn btn-gold" style={{ padding: "13px 26px", fontSize: 14.5 }}>
           {isSaving ? "Saving…" : isEditMode ? "Save changes" : "Create listing"}
         </button>
-        <button type="button" onClick={onCancel} style={secondaryButtonStyle}>
+        <button type="button" onClick={onCancel} className="btn" style={{ padding: "13px 22px" }}>
           Cancel
         </button>
       </div>
@@ -406,9 +471,10 @@ function WarningBanner({ text }: { text: string }) {
         display: "flex",
         gap: 8,
         alignItems: "flex-start",
-        background: "var(--surface-1)",
+        background: "var(--bg-danger)",
+        border: "1px solid var(--danger)",
         borderRadius: "var(--radius-sm)",
-        padding: "10px 12px",
+        padding: "11px 13px",
       }}
     >
       <IconAlertTriangle size={16} stroke={1.75} color="var(--danger)" style={{ flexShrink: 0, marginTop: 2 }} />
@@ -453,29 +519,12 @@ function Field({
 const inputStyle: React.CSSProperties = {
   border: "1px solid var(--border)",
   borderRadius: "var(--radius-sm)",
-  padding: "10px 12px",
+  padding: "11px 13px",
+  minHeight: 44,
   fontSize: 14,
   background: "var(--surface-2)",
   color: "var(--text-primary)",
   width: "100%",
 };
 
-const primaryButtonStyle: React.CSSProperties = {
-  background: "var(--accent)",
-  color: "var(--on-accent)",
-  border: "none",
-  borderRadius: "var(--radius-sm)",
-  padding: "12px 20px",
-  fontSize: 14,
-  fontWeight: 500,
-};
 
-const secondaryButtonStyle: React.CSSProperties = {
-  background: "none",
-  color: "var(--text-secondary)",
-  border: "1px solid var(--border)",
-  borderRadius: "var(--radius-sm)",
-  padding: "12px 20px",
-  fontSize: 14,
-  fontWeight: 500,
-};

@@ -11,6 +11,8 @@
 // Backed by GET/PUT /admin/settings. Response contract: usdToTomanRate,
 // defaultTicketPriceUsd, defaultMarginPct as a whole percent, updatedBy/updatedAt.
 import { useEffect, useState } from "react";
+import { IconCash, IconRefresh, IconSettings, IconStar, IconTicket } from "@tabler/icons-react";
+import { useToast } from "@/components/feedback";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -19,6 +21,7 @@ interface SettingsApiShape {
   defaultTicketPriceUsd: number;
   defaultMarginPct: number;
   starsToUsdRate: number;
+  referralBonusUsd?: number;
   updatedBy: string | null;
   updatedAt: string; // ISO
 }
@@ -36,21 +39,26 @@ function extractMessage(body: unknown, fallback: string): string {
 
 export function Settings() {
   const { token } = useAuth();
+  const toast = useToast();
 
   const [settings, setSettings] = useState<SettingsApiShape | null>(null);
   const [rateInput, setRateInput] = useState("");
   const [ticketPriceInput, setTicketPriceInput] = useState("");
   const [marginInput, setMarginInput] = useState("");
   const [starsRateInput, setStarsRateInput] = useState("");
+  const [referralBonusInput, setReferralBonusInput] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
+  const [loadNonce, setLoadNonce] = useState(0);
   useEffect(() => {
     if (!token) return; // still restoring the session — the effect re-runs once it's ready
     let cancelled = false;
+    setIsLoading(true);
+    setLoadError(null);
 
     apiFetch("/api/admin/settings", { token })
       .then(async (res) => {
@@ -63,6 +71,7 @@ export function Settings() {
         setTicketPriceInput(String(loaded.defaultTicketPriceUsd));
         setMarginInput(String(loaded.defaultMarginPct));
         setStarsRateInput(String(loaded.starsToUsdRate));
+        setReferralBonusInput(String(loaded.referralBonusUsd ?? 0));
       })
       .catch((err: Error) => {
         if (!cancelled) setLoadError(err.message || "Couldn't reach the server.");
@@ -74,7 +83,7 @@ export function Settings() {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, loadNonce]);
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -82,6 +91,7 @@ export function Settings() {
     const ticketPrice = Number(ticketPriceInput);
     const margin = Number(marginInput);
     const starsRate = Number(starsRateInput);
+    const referralBonus = Number(referralBonusInput);
 
     if (!Number.isFinite(rate) || rate <= 0 || rate > 100_000_000) {
       setError("Exchange rate must be between 0 and 100,000,000.");
@@ -97,6 +107,10 @@ export function Settings() {
     }
     if (!Number.isFinite(starsRate) || starsRate <= 0 || starsRate > 1) {
       setError("Stars-to-USD rate must be between 0 and 1.");
+      return;
+    }
+    if (!Number.isFinite(referralBonus) || referralBonus < 0 || referralBonus > 1000) {
+      setError("Referral bonus must be between $0 and $1,000.");
       return;
     }
     if (!token) {
@@ -115,6 +129,7 @@ export function Settings() {
           defaultTicketPriceUsd: ticketPrice,
           defaultMarginPct: margin,
           starsToUsdRate: starsRate,
+          referralBonusUsd: referralBonus,
         },
       });
       const data = await res.json().catch(() => null);
@@ -124,6 +139,7 @@ export function Settings() {
       }
       setSettings(data.settings as SettingsApiShape);
       setSavedNote("Saved.");
+      toast("success", "Settings saved.");
       setTimeout(() => setSavedNote(null), 2500);
     } catch {
       setError("Couldn't reach the server. Check your connection and try again.");
@@ -133,22 +149,47 @@ export function Settings() {
   }
 
   if (isLoading) {
-    return <p style={{ fontSize: 13, color: "var(--text-secondary)" }}>Loading settings…</p>;
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 640 }} role="status" aria-label="Loading settings">
+        <div className="skeleton" style={{ height: 44, width: 220 }} />
+        {[0, 1, 2].map((i) => <div key={i} className="skeleton" style={{ height: 132 }} />)}
+      </div>
+    );
   }
 
   if (loadError || !settings) {
-    return <p style={{ fontSize: 13, color: "var(--danger)" }}>{loadError ?? "Couldn't load settings."}</p>;
+    return (
+      <div className="alert-error" role="alert" style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap", maxWidth: 640 }}>
+        <span>{loadError ?? "Couldn't load settings."}</span>
+        <button className="btn" onClick={() => setLoadNonce((n) => n + 1)}>
+          <IconRefresh size={16} /> Retry
+        </button>
+      </div>
+    );
   }
 
+  const isDirty =
+    rateInput !== String(settings.usdToTomanRate) ||
+    ticketPriceInput !== String(settings.defaultTicketPriceUsd) ||
+    marginInput !== String(settings.defaultMarginPct) ||
+    starsRateInput !== String(settings.starsToUsdRate) ||
+    referralBonusInput !== String(settings.referralBonusUsd ?? 0);
+
   return (
-    <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 560 }}>
+    <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 640 }}>
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">Settings</h1>
+          <p className="page-sub">Platform-wide rates and defaults. Changes apply to new requests and listings only.</p>
+        </div>
+        {isDirty && <span className="pill pill-gold">Unsaved changes</span>}
+      </div>
       <section>
-        <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: "0 0 8px" }}>Exchange rate (toman per USD)</p>
+        <h2 className="section-title" style={{ margin: "0 0 8px", display: "flex", alignItems: "center", gap: 7 }}><IconCash size={16} color="var(--gold-text)" /> Exchange rate (toman per USD)</h2>
         <div
+          className="card"
           style={{
-            background: "var(--surface-1)",
-            borderRadius: "var(--radius-card)",
-            padding: 16,
+            padding: 18,
             display: "flex",
             flexDirection: "column",
             gap: 10,
@@ -188,12 +229,11 @@ export function Settings() {
       </section>
 
       <section>
-        <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: "0 0 8px" }}>Telegram Stars rate</p>
+        <h2 className="section-title" style={{ margin: "0 0 8px", display: "flex", alignItems: "center", gap: 7 }}><IconStar size={16} color="var(--gold-text)" /> Telegram Stars rate</h2>
         <div
+          className="card"
           style={{
-            background: "var(--surface-1)",
-            borderRadius: "var(--radius-card)",
-            padding: 16,
+            padding: 18,
             display: "flex",
             flexDirection: "column",
             gap: 10,
@@ -220,12 +260,11 @@ export function Settings() {
       </section>
 
       <section>
-        <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: "0 0 8px" }}>New listing defaults</p>
+        <h2 className="section-title" style={{ margin: "0 0 8px", display: "flex", alignItems: "center", gap: 7 }}><IconTicket size={16} color="var(--gold-text)" /> New listing defaults</h2>
         <div
+          className="card"
           style={{
-            background: "var(--surface-1)",
-            borderRadius: "var(--radius-card)",
-            padding: 16,
+            padding: 18,
             display: "flex",
             flexDirection: "column",
             gap: 10,
@@ -260,25 +299,33 @@ export function Settings() {
         </div>
       </section>
 
-      {error && <p style={{ fontSize: 13, color: "var(--danger)", margin: 0 }}>{error}</p>}
-      {savedNote && <p style={{ fontSize: 13, color: "var(--text-success)", margin: 0 }}>{savedNote}</p>}
+      <section>
+        <h2 className="section-title" style={{ margin: "0 0 8px", display: "flex", alignItems: "center", gap: 7 }}>
+          <IconSettings size={16} color="var(--gold-text)" /> Referral bonus
+        </h2>
+        <div className="card" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ fontSize: 13, color: "var(--text-muted)" }}>Bonus =</span>
+            <input
+              type="number" min="0" max="1000" step="0.01"
+              value={referralBonusInput}
+              onChange={(e) => setReferralBonusInput(e.target.value)}
+              aria-label="Referral bonus in USD"
+              style={{ ...inputStyle, flex: 1 }}
+            />
+            <span style={{ fontSize: 13, color: "var(--text-muted)" }}>USD</span>
+          </div>
+          <p style={{ fontSize: 11.5, color: "var(--text-muted)", margin: 0, lineHeight: 1.55 }}>
+            Credited for each qualifying referral. Set to $0 to pause referral bonuses.
+          </p>
+        </div>
+      </section>
 
-      <button
-        type="submit"
-        disabled={isSaving}
-        style={{
-          background: "var(--text-primary)",
-          color: "var(--surface-1)",
-          border: "none",
-          borderRadius: "var(--radius-sm)",
-          padding: "12px 0",
-          fontSize: 14,
-          fontWeight: 500,
-          width: "100%",
-          opacity: isSaving ? 0.7 : 1,
-        }}
-      >
-        {isSaving ? "Saving…" : "Save settings"}
+      {error && <p className="alert-error" role="alert" style={{ margin: 0 }}>{error}</p>}
+      {savedNote && <p role="status" style={{ fontSize: 13, color: "var(--text-success)", fontWeight: 700, margin: 0 }}>{savedNote}</p>}
+
+      <button type="submit" disabled={isSaving || !isDirty} className="btn btn-gold" style={{ width: "100%", padding: "13px 0", fontSize: 14.5 }}>
+        {isSaving ? "Saving…" : isDirty ? "Save settings" : "No changes to save"}
       </button>
     </form>
   );
@@ -296,7 +343,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 const inputStyle: React.CSSProperties = {
   border: "1px solid var(--border)",
   borderRadius: "var(--radius-sm)",
-  padding: "10px 12px",
+  padding: "11px 13px",
+  minHeight: 44,
   fontSize: 14,
   background: "var(--surface-2)",
   color: "var(--text-primary)",
