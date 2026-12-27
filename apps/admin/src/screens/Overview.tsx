@@ -29,6 +29,7 @@ interface OverviewProps {
   statsError: string | null;
   onRetryStats: () => void;
   onOpenReviews: () => void;
+  onOpenMoreSection: (section: "sponsors" | "campaigns") => void;
   onOpenListings: () => void;
   onEditListing: (id: string) => void;
   onTogglePause: (id: string) => void;
@@ -40,7 +41,7 @@ interface OverviewProps {
 }
 
 export function Overview(props: OverviewProps) {
-  const { listings, stats, statsError, onRetryStats, onOpenReviews, onOpenListings, onNewListing } = props;
+  const { listings, stats, statsError, onRetryStats, onOpenReviews, onOpenMoreSection, onOpenListings, onNewListing } = props;
   const { token } = useAuth();
   const [series, setSeries] = useState<TimeseriesDay[] | null>(null);
   const [seriesError, setSeriesError] = useState<string | null>(null);
@@ -101,27 +102,36 @@ export function Overview(props: OverviewProps) {
         </div>
       ) : null}
 
-      {stats && pending > 0 && (
-        <button
-          onClick={onOpenReviews}
-          className="card hero-card"
-          style={{
-            display: "flex", alignItems: "center", gap: 14, textAlign: "start",
-            padding: "16px 18px", cursor: "pointer", color: "var(--text-primary)", width: "100%",
-          }}
-        >
-          <span className="stat-icon" style={{ background: "var(--gradient-gold)", color: "var(--on-accent)", width: 42, height: 42, borderRadius: 12 }}>
-            <IconInbox size={21} stroke={2} />
-          </span>
-          <span style={{ flex: 1 }}>
-            <strong style={{ fontSize: 15 }}>{pending} request{pending === 1 ? "" : "s"} waiting for review</strong>
-            <br />
-            <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>
-              {stats.pendingTopups} top-ups · {stats.pendingWithdrawals} withdrawals ({formatUsd(stats.pendingWithdrawalsUsd)}) · {stats.pendingKyc} KYC — tap to open the queues.
-            </span>
-          </span>
-          <span className="nav-badge">{pending > 99 ? "99+" : pending}</span>
-        </button>
+      {stats && (pending > 0 || stats.pendingSponsors > 0 || stats.pendingCampaigns > 0 || stats.pendingEscrow > 0) && (
+        <section className="card hero-card" style={{ padding: "16px 18px", display: "flex", flexDirection: "column", gap: 10 }} aria-label="Needs attention">
+          <strong style={{ fontSize: 15, display: "flex", alignItems: "center", gap: 8 }}>
+            <IconInbox size={18} stroke={2} aria-hidden="true" /> Needs your attention
+          </strong>
+          {stats.pendingEscrow > 0 && (
+            <button className="btn btn-gold" style={{ minHeight: 48, justifyContent: "space-between" }} onClick={() => onOpenMoreSection("campaigns")}>
+              <span>Confirm escrow receipt{stats.pendingEscrow === 1 ? "" : "s"} — campaign goes live after this</span>
+              <span className="nav-badge">{stats.pendingEscrow}</span>
+            </button>
+          )}
+          {stats.pendingCampaigns > 0 && (
+            <button className="btn" style={{ minHeight: 48, justifyContent: "space-between" }} onClick={() => onOpenMoreSection("campaigns")}>
+              <span>Review campaign request{stats.pendingCampaigns === 1 ? "" : "s"}</span>
+              <span className="nav-badge">{stats.pendingCampaigns}</span>
+            </button>
+          )}
+          {stats.pendingSponsors > 0 && (
+            <button className="btn" style={{ minHeight: 48, justifyContent: "space-between" }} onClick={() => onOpenMoreSection("sponsors")}>
+              <span>Review sponsor application{stats.pendingSponsors === 1 ? "" : "s"}</span>
+              <span className="nav-badge">{stats.pendingSponsors}</span>
+            </button>
+          )}
+          {pending > 0 && (
+            <button className="btn" style={{ minHeight: 48, justifyContent: "space-between" }} onClick={onOpenReviews}>
+              <span>{stats.pendingTopups} top-ups · {stats.pendingWithdrawals} withdrawals ({formatUsd(stats.pendingWithdrawalsUsd)}) · {stats.pendingKyc} KYC</span>
+              <span className="nav-badge">{pending}</span>
+            </button>
+          )}
+        </section>
       )}
 
       <section className="card" style={{ padding: 18 }} aria-label="Activity last 30 days">

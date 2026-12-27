@@ -299,6 +299,7 @@ function AppInner() {
             statsError={statsError}
             onRetryStats={() => token && loadStats(token)}
             onOpenReviews={() => setActiveTab("reviews")}
+            onOpenMoreSection={(section) => { setMoreSection(section); setActiveTab("more"); }}
             onOpenListings={() => setActiveTab("listings")}
             onEditListing={handleEditListing}
             onTogglePause={handleTogglePause}
