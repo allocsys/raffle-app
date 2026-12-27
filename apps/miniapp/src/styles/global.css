@@ -2,7 +2,7 @@
 :root {
   --void: #12101C;
   --card: #1E1B2E;
-  --gold: #F5B935;
+  --gold: #A855F7;
   --teal: #2FBF8F;
   --coral: #FF6B4A;
   --text-1: #F4F2FA;
@@ -18,9 +18,9 @@
   --text-secondary: #9490AE;
   --text-muted: #9a96b5;
 
-  --accent: #F5B935;
-  --text-accent: #F5B935;
-  --bg-accent: rgba(245, 185, 53, 0.15);
+  --accent: #A855F7;
+  --text-accent: #A855F7;
+  --bg-accent: rgba(168, 85, 247, 0.15);
 
   --success: #2FBF8F;
   --text-success: #2FBF8F;
@@ -130,14 +130,14 @@ a { color: var(--gold); }
 
 /* ---- 27 Dec 2026 upgrades: identity, light theme, motion, a11y ---- */
 :root {
-  --gold-2: #ffd166;
+  --gold-2: #D8B4FE;
   --violet: #7c5cff;
   --shadow-card: 0 10px 30px rgba(0, 0, 0, 0.35);
-  --gradient-hero: linear-gradient(135deg, #2a2148 0%, #1e1b2e 55%, #33270f 130%);
-  --gradient-gold: linear-gradient(135deg, var(--gold-2), var(--gold) 55%, #e09a1f);
+  --gradient-hero: linear-gradient(135deg, #2a2148 0%, #1e1b2e 55%, #241040 130%);
+  --gradient-gold: linear-gradient(135deg, var(--gold-2), var(--gold) 55%, #7C3AED);
   /* Text-safe variants of brand colors (raw gold/teal/coral fail AA as
      small text on light surfaces; these pass in both schemes). */
-  --gold-text: #f5b935;
+  --gold-text: #A855F7;
   --teal-text: #2fbf8f;
   --coral-text: #ff8a70;
   /* Raw --violet is 3.24:1 as small text on its tint; this passes AA. */
@@ -157,9 +157,9 @@ a { color: var(--gold); }
   --text-primary: var(--text-1);
   --text-secondary: var(--text-2);
   --text-muted: var(--text-3);
-  --gradient-hero: linear-gradient(135deg, #fff7e0, #ffffff 60%, #f3efff);
+  --gradient-hero: linear-gradient(135deg, #f5f0ff, #ffffff 60%, #f3efff);
   --shadow-card: 0 10px 26px rgba(60, 45, 0, 0.12);
-  --gold-text: #8a5a00;
+  --gold-text: #7C3AED;
   --teal-text: #0e7a55;
   --coral-text: #b93312;
   --violet-text: #5b3df0;
@@ -168,7 +168,7 @@ a { color: var(--gold); }
 body {
   background:
     radial-gradient(560px 320px at 85% -60px, rgba(124, 92, 255, 0.16), transparent 60%),
-    radial-gradient(480px 300px at -10% 0%, rgba(245, 185, 53, 0.1), transparent 55%),
+    radial-gradient(480px 300px at -10% 0%, rgba(168, 85, 247, 0.1), transparent 55%),
     var(--void);
   background-attachment: fixed;
 }
@@ -189,11 +189,11 @@ body {
   border: 1px solid var(--hairline); background: var(--card); color: var(--text-2);
   font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.15s ease;
 }
-.chip[data-active="true"] { background: var(--gradient-gold); color: #3d2c05; border-color: transparent; }
+.chip[data-active="true"] { background: var(--gradient-gold); color: #ffffff; border-color: transparent; }
 .btn-gold {
-  background: var(--gradient-gold); color: #3d2c05; border: none; border-radius: var(--radius-sm);
+  background: var(--gradient-gold); color: #ffffff; border: none; border-radius: var(--radius-sm);
   font-family: var(--font-heading); font-weight: 700; cursor: pointer; min-height: 48px;
-  box-shadow: 0 6px 18px rgba(245, 185, 53, 0.28); transition: transform 0.12s ease, opacity 0.12s ease;
+  box-shadow: 0 6px 18px rgba(168, 85, 247, 0.28); transition: transform 0.12s ease, opacity 0.12s ease;
 }
 .btn-gold:active { transform: scale(0.98); }
 .btn-gold:disabled { opacity: 0.65; cursor: default; }
@@ -205,7 +205,7 @@ body {
   width: 100%; min-height: 48px; border-radius: 100px; border: 1px solid var(--hairline);
   background: var(--card); color: var(--text-1); padding: 12px 18px; font-size: 15px; outline: none;
 }
-.search-input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(245, 185, 53, 0.22); }
+.search-input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.22); }
 .progress-track { height: 7px; border-radius: 100px; background: var(--surface-1); overflow: hidden; }
 .progress-fill { height: 100%; border-radius: 100px; background: var(--gradient-gold); transition: width 0.5s ease; }
 .progress-fill.hot { background: linear-gradient(90deg, var(--gold), var(--coral)); }
@@ -263,7 +263,7 @@ body {
   position: fixed; inset: 0; z-index: 70; overflow-y: auto;
   background:
     radial-gradient(560px 340px at 85% -60px, rgba(124, 92, 255, 0.2), transparent 60%),
-    radial-gradient(480px 320px at -10% 0%, rgba(245, 185, 53, 0.14), transparent 55%),
+    radial-gradient(480px 320px at -10% 0%, rgba(168, 85, 247, 0.14), transparent 55%),
     var(--void);
   color: var(--text-1);
   animation: ob-fade-in 0.24s ease both;
