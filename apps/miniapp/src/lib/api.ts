@@ -21,6 +21,8 @@ export interface ApiFetchOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   headers?: Record<string, string>;
+  /** Set false for public no-auth endpoints (e.g. payment-config). */
+  auth?: boolean;
 }
 
 interface Session {
@@ -102,6 +104,7 @@ async function buildHeaders(
   // /api/winners, /api/wallet/notifications). Public reads still work: with
   // no initData there is no exchange and no header is sent.
   void isWrite;
+  if (options.auth === false) return headers;
   const active = await exchangeSession();
   if (active) {
     headers.Authorization = `Bearer ${active.token}`;

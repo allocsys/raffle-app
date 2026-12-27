@@ -100,6 +100,9 @@ export interface Strings {
       itemNotOpen: string;
       itemPaused: string;
       notEnoughTicketsRemaining: string;
+      dailyLimitExceeded: string;
+      limitRemainingWord: string;
+      limitResetsWord: string;
       generic: string;
     };
   };
@@ -217,6 +220,14 @@ export interface Strings {
     rialPayoutWord: string;
     withdrawCurrencyLabel: string;
     invalidRialAmount: string;
+    markAllRead: string;
+    loadMore: string;
+    starsIndicative: string;
+    starsQuoteExpired: string;
+    starsRequote: string;
+    depositLimitExceeded: string;
+    limitRemainingWord: string;
+    limitResetsWord: string;
   };
   settings: {
     verification: string;
@@ -234,6 +245,20 @@ export interface Strings {
     kycUnknown: string;
     termsUnavailable: string;
     supportUnavailable: string;
+    limitsTitle: string;
+    limitsBody: string;
+    dailyDepositLimit: string;
+    dailyTicketSpendLimit: string;
+    noLimitWord: string;
+    usedTodayWord: string;
+    remainingTodayWord: string;
+    resetsWord: string;
+    saveLimits: string;
+    clearLimits: string;
+    limitsSaved: string;
+    limitsLoadError: string;
+    limitInvalid: string;
+    limitPlaceholder: string;
   };
   referral: {
     title: string;
@@ -287,6 +312,7 @@ export interface Strings {
     invalidAmount: string;
     receiptRequired: string;
     submitFailed: string;
+    paymentInstructionsTitle: string;
   };
   kyc: {
     title: string;
@@ -452,6 +478,9 @@ const en: Strings = {
       itemNotOpen: "This item is no longer open for purchase.",
       itemPaused: "This item is temporarily paused.",
       notEnoughTicketsRemaining: "Not enough tickets remaining -- try a smaller quantity.",
+      dailyLimitExceeded: "Daily ticket-spend limit reached.",
+      limitRemainingWord: "Remaining today",
+      limitResetsWord: "Resets",
       generic: "Couldn't complete the purchase. Try again shortly.",
     },
   },
@@ -568,6 +597,14 @@ const en: Strings = {
     rialPayoutWord: "Toman payout",
     withdrawCurrencyLabel: "Payout currency",
     invalidRialAmount: "Minimum deposit is 10,000 toman; minimum withdrawal is 1,000,000 toman.",
+    markAllRead: "Mark all read",
+    loadMore: "Load more",
+    starsIndicative: "Indicative quote — final USD is fixed when you confirm.",
+    starsQuoteExpired: "This quote has expired.",
+    starsRequote: "Get a new quote",
+    depositLimitExceeded: "Daily deposit limit reached.",
+    limitRemainingWord: "Remaining today",
+    limitResetsWord: "Resets",
     starsQuote: "Quoted",
   },
   settings: {
@@ -586,6 +623,20 @@ const en: Strings = {
     kycUnknown: "Status unavailable",
     termsUnavailable: "Terms are not published in the app yet. They will appear here once available.",
     supportUnavailable: "Support contact is not configured yet. Please check back soon.",
+    limitsTitle: "Daily limits",
+    limitsBody: "Optional caps you set for yourself. Leave empty for no limit.",
+    dailyDepositLimit: "Daily deposit limit (USD)",
+    dailyTicketSpendLimit: "Daily ticket-spend limit (USD)",
+    noLimitWord: "No limit",
+    usedTodayWord: "Used today",
+    remainingTodayWord: "Remaining today",
+    resetsWord: "Resets",
+    saveLimits: "Save limits",
+    clearLimits: "Clear limits",
+    limitsSaved: "Limits saved.",
+    limitsLoadError: "Couldn't load your limits.",
+    limitInvalid: "Enter a positive amount, or leave empty for no limit.",
+    limitPlaceholder: "No limit",
   },
   referral: {
     title: "Referral program",
@@ -639,6 +690,7 @@ const en: Strings = {
     invalidAmount: "Minimum deposit is $1.",
     receiptRequired: "Enter the receipt or transaction reference.",
     submitFailed: "Couldn't submit. Check your connection and try again.",
+    paymentInstructionsTitle: "Payment instructions",
   },
   kyc: {
     title: "Verification",
@@ -809,6 +861,9 @@ const fa: Strings = {
       itemNotOpen: "این آیتم دیگر برای خرید باز نیست.",
       itemPaused: "این آیتم موقتاً متوقف شده است.",
       notEnoughTicketsRemaining: "بلیت کافی باقی نمانده -- تعداد کمتری امتحان کنید.",
+      dailyLimitExceeded: "به سقف روزانه خرید بلیت رسیده‌اید.",
+      limitRemainingWord: "باقی‌مانده امروز",
+      limitResetsWord: "بازنشانی",
       generic: "خرید انجام نشد. کمی بعد دوباره امتحان کنید.",
     },
   },
@@ -925,6 +980,14 @@ const fa: Strings = {
     rialPayoutWord: "پرداخت تومانی",
     withdrawCurrencyLabel: "ارز پرداخت",
     invalidRialAmount: "حداقل واریز ۱۰٬۰۰۰ تومان و حداقل برداشت ۱٬۰۰۰٬۰۰۰ تومان است.",
+    markAllRead: "خواندن همه",
+    loadMore: "نمایش بیشتر",
+    starsIndicative: "نرخ تقریبی است — مبلغ دقیق دلاری هنگام تأیید ثابت می‌شود.",
+    starsQuoteExpired: "این نرخ منقضی شده است.",
+    starsRequote: "دریافت نرخ جدید",
+    depositLimitExceeded: "به سقف روزانه واریز رسیده‌اید.",
+    limitRemainingWord: "باقی‌مانده امروز",
+    limitResetsWord: "بازنشانی",
     starsQuote: "نرخ اعلام‌شده",
   },
   settings: {
@@ -943,6 +1006,20 @@ const fa: Strings = {
     kycUnknown: "وضعیت در دسترس نیست",
     termsUnavailable: "قوانین هنوز در برنامه منتشر نشده است و پس از آماده شدن اینجا نمایش داده می‌شود.",
     supportUnavailable: "راه تماس با پشتیبانی هنوز تنظیم نشده است. کمی بعد دوباره سر بزنید.",
+    limitsTitle: "سقف‌های روزانه",
+    limitsBody: "سقف‌های اختیاری که خودتان تعیین می‌کنید. برای بدون سقف، خالی بگذارید.",
+    dailyDepositLimit: "سقف واریز روزانه (دلار)",
+    dailyTicketSpendLimit: "سقف خرید بلیت روزانه (دلار)",
+    noLimitWord: "بدون سقف",
+    usedTodayWord: "استفاده امروز",
+    remainingTodayWord: "باقی‌مانده امروز",
+    resetsWord: "بازنشانی",
+    saveLimits: "ذخیره سقف‌ها",
+    clearLimits: "حذف سقف‌ها",
+    limitsSaved: "سقف‌ها ذخیره شد.",
+    limitsLoadError: "بارگذاری سقف‌ها انجام نشد.",
+    limitInvalid: "مبلغی مثبت وارد کنید یا برای بدون سقف خالی بگذارید.",
+    limitPlaceholder: "بدون سقف",
   },
   referral: {
     title: "برنامه معرفی دوستان",
@@ -996,6 +1073,7 @@ const fa: Strings = {
     invalidAmount: "حداقل واریز ۱ دلار است.",
     receiptRequired: "شماره رسید یا تراکنش را وارد کنید.",
     submitFailed: "ارسال انجام نشد. اتصال خود را بررسی و دوباره امتحان کنید.",
+    paymentInstructionsTitle: "راهنمای پرداخت",
   },
   kyc: {
     title: "احراز هویت",

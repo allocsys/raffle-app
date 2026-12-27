@@ -17,10 +17,18 @@ import {
   IconFileText,
   IconHeadset,
 } from "@tabler/icons-react";
-import { useLanguage } from "@/lib/i18n";
+import { useLanguage, Num } from "@/lib/i18n";
 import { getTelegramUser, haptic } from "@/lib/telegram";
 import { apiFetch } from "@/lib/api";
 import { normalizeKycStatus, type KycStatus } from "@/screens/Kyc";
+import {
+  normalizeLimits,
+  safeExternalUrl,
+  supportLink,
+  usagePct,
+  type LimitsPayload,
+} from "@/lib/contracts";
+import { usePaymentConfig } from "@/lib/paymentConfig";
 
 
 interface SettingsProps {
@@ -66,8 +74,13 @@ export function Settings({ onOpenReferral, onOpenKyc }: SettingsProps) {
             ? `${strings.settings.kycOptional} · ${strings.settings.kycNotSubmitted}`
             : strings.settings.kycUnknown;
   const kycColor = kycStatus === "verified" ? "var(--text-success)" : "var(--text-muted)";
-  const termsUrl = import.meta.env.VITE_TERMS_URL as string | undefined;
-  const supportUrl = import.meta.env.VITE_SUPPORT_URL as string | undefined;
+  const paymentConfig = usePaymentConfig();
+  const termsUrl =
+    safeExternalUrl(paymentConfig?.termsUrl) ??
+    safeExternalUrl(import.meta.env.VITE_TERMS_URL as string | undefined);
+  const supportUrl =
+    supportLink(paymentConfig) ??
+    safeExternalUrl(import.meta.env.VITE_SUPPORT_URL as string | undefined);
 
   return (
     <div
@@ -156,6 +169,8 @@ export function Settings({ onOpenReferral, onOpenKyc }: SettingsProps) {
         </div>
       </div>
 
+      <LimitsSection />
+
       {/* Links: referral program, terms, support — plain navigational row-list */}
       <div
         style={{
@@ -191,6 +206,255 @@ export function Settings({ onOpenReferral, onOpenKyc }: SettingsProps) {
         <p style={{ fontSize: 13, color: "var(--text-muted)", margin: 0, lineHeight: 1.5 }}>
           {openInfo === "terms" ? strings.settings.termsUnavailable : strings.settings.supportUnavailable}
         </p>
+      )}
+    </div>
+  );
+}
+
+function LimitsSection() {
+  const { strings } = useLanguage();
+  const [limits, setLimits] = useState<LimitsPayload | null>(null);
+  const [depositInput, setDepositInput] = useState("");
+  const [spendInput, setSpendInput] = useState("");
+  const [loadError, setLoadError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [nonce, setNonce] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoadError(false);
+    apiFetch("/api/me/limits")
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = normalizeLimits(await res.json().catch(() => null));
+        if (cancelled) return;
+        setLimits(data);
+        setDepositInput(data.dailyDepositLimitUsd?.toString() ?? "");
+        setSpendInput(data.dailyTicketSpendLimitUsd?.toString() ?? "");
+      })
+      .catch(() => {
+        if (!cancelled) setLoadError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [nonce]);
+
+  function parseLimit(raw: string): number | null | undefined {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) && n > 0 ? n : undefined;
+  }
+
+  async function save(deposit: number | null, spend: number | null) {
+    setSaving(true);
+    setError(null);
+    setSaved(false);
+    try {
+      const res = await apiFetch("/api/me/limits", {
+        method: "PUT",
+        body: { dailyDepositLimitUsd: deposit, dailyTicketSpendLimitUsd: spend },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = normalizeLimits(await res.json().catch(() => null));
+      setLimits(data);
+      setDepositInput(data.dailyDepositLimitUsd?.toString() ?? "");
+      setSpendInput(data.dailyTicketSpendLimitUsd?.toString() ?? "");
+      haptic("success");
+      setSaved(true);
+    } catch {
+      setError(strings.settings.limitsLoadError);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleSave() {
+    const deposit = parseLimit(depositInput);
+    const spend = parseLimit(spendInput);
+    if (deposit === undefined || spend === undefined) {
+      setError(strings.settings.limitInvalid);
+      return;
+    }
+    void save(deposit, spend);
+  }
+
+  const inputStyle: CSSProperties = {
+    background: "var(--surface-1)",
+    border: "1px solid var(--border)",
+    borderRadius: "var(--radius-sm)",
+    padding: "11px 13px",
+    minHeight: 48,
+    fontSize: 15,
+    color: "var(--text-1)",
+    width: "100%",
+  };
+
+  return (
+    <section aria-label={strings.settings.limitsTitle}>
+      <SectionLabel>{strings.settings.limitsTitle}</SectionLabel>
+      <p style={{ fontSize: 12, color: "var(--text-muted)", margin: "4px 0 0", lineHeight: 1.5 }}>
+        {strings.settings.limitsBody}
+      </p>
+      {loadError ? (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
+          <span style={{ fontSize: 13, color: "var(--coral-text)", flex: 1 }}>
+            {strings.settings.limitsLoadError}
+          </span>
+          <button className="btn-ghost" style={{ minHeight: 44 }} onClick={() => setNonce((n) => n + 1)}>
+            {strings.common.retry}
+          </button>
+        </div>
+      ) : !limits ? (
+        <div className="skeleton" style={{ height: 120, marginTop: 10 }} role="status" />
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 10 }}>
+          <LimitField
+            id="daily-deposit-limit"
+            label={strings.settings.dailyDepositLimit}
+            value={depositInput}
+            placeholder={strings.settings.limitPlaceholder}
+            onChange={setDepositInput}
+            used={limits.depositUsedTodayUsd}
+            limit={limits.dailyDepositLimitUsd}
+            remaining={limits.depositRemainingTodayUsd}
+            inputStyle={inputStyle}
+          />
+          <LimitField
+            id="daily-spend-limit"
+            label={strings.settings.dailyTicketSpendLimit}
+            value={spendInput}
+            placeholder={strings.settings.limitPlaceholder}
+            onChange={setSpendInput}
+            used={limits.ticketSpendUsedTodayUsd}
+            limit={limits.dailyTicketSpendLimitUsd}
+            remaining={limits.ticketSpendRemainingTodayUsd}
+            inputStyle={inputStyle}
+          />
+          {limits.resetsAt != null && (
+            <p style={{ fontSize: 12, color: "var(--text-muted)", margin: 0 }}>
+              {strings.settings.resetsWord}:{" "}
+              <Num>
+                {new Date(
+                  typeof limits.resetsAt === "number"
+                    ? limits.resetsAt < 1e11
+                      ? limits.resetsAt * 1000
+                      : limits.resetsAt
+                    : Date.parse(limits.resetsAt),
+                ).toLocaleString()}
+              </Num>
+            </p>
+          )}
+          {error && (
+            <p role="alert" style={{ fontSize: 13, color: "var(--coral-text)", margin: 0 }}>
+              {error}
+            </p>
+          )}
+          {saved && (
+            <p role="status" style={{ fontSize: 13, color: "var(--teal-text)", margin: 0, fontWeight: 600 }}>
+              {strings.settings.limitsSaved}
+            </p>
+          )}
+          <div style={{ display: "flex", gap: 10 }}>
+            <button
+              className="btn-gold"
+              onClick={handleSave}
+              disabled={saving}
+              style={{ flex: 1, minHeight: 48 }}
+            >
+              {strings.settings.saveLimits}
+            </button>
+            <button
+              className="btn-ghost"
+              onClick={() => void save(null, null)}
+              disabled={saving}
+              style={{ flex: 1, minHeight: 48 }}
+            >
+              {strings.settings.clearLimits}
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function LimitField({
+  id,
+  label,
+  value,
+  placeholder,
+  onChange,
+  used,
+  limit,
+  remaining,
+  inputStyle,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  placeholder: string;
+  onChange: (v: string) => void;
+  used: number;
+  limit: number | null;
+  remaining: number | null;
+  inputStyle: CSSProperties;
+}) {
+  const { strings } = useLanguage();
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <label htmlFor={id} style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+        {label}
+      </label>
+      <input
+        id={id}
+        type="number"
+        min="0"
+        step="0.01"
+        inputMode="decimal"
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        style={inputStyle}
+      />
+      {limit != null ? (
+        <>
+          <div
+            role="progressbar"
+            aria-valuenow={Math.round(usagePct(used, limit))}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label={label}
+            style={{
+              height: 8,
+              borderRadius: 100,
+              background: "var(--surface-1)",
+              border: "1px solid var(--border)",
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                width: `${usagePct(used, limit)}%`,
+                height: "100%",
+                background: "var(--gradient-gold)",
+              }}
+            />
+          </div>
+          <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+            {strings.settings.usedTodayWord}: <Num>${used.toFixed(2)}</Num> ·{" "}
+            {strings.settings.remainingTodayWord}:{" "}
+            <Num>${(remaining ?? Math.max(0, limit - used)).toFixed(2)}</Num>
+          </span>
+        </>
+      ) : (
+        <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+          {strings.settings.noLimitWord} · {strings.settings.usedTodayWord}:{" "}
+          <Num>${used.toFixed(2)}</Num>
+        </span>
       )}
     </div>
   );

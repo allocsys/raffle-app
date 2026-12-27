@@ -11,10 +11,20 @@
 // Backed by GET/PUT /admin/settings. Response contract: usdToTomanRate,
 // defaultTicketPriceUsd, defaultMarginPct as a whole percent, updatedBy/updatedAt.
 import { useEffect, useState } from "react";
-import { IconCash, IconRefresh, IconSettings, IconStar, IconTicket } from "@tabler/icons-react";
+import { IconCash, IconHeadset, IconRefresh, IconSettings, IconStar, IconTicket } from "@tabler/icons-react";
 import { useToast } from "@/components/feedback";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import {
+  PAYMENT_INSTRUCTION_KEYS,
+  PAYMENT_INSTRUCTION_LABELS,
+  emptyPaymentConfig,
+  normalizePaymentConfig,
+  paymentConfigBody,
+  validatePaymentConfig,
+  type PaymentConfig,
+  type PaymentInstructionKey,
+} from "@/lib/paymentConfig";
 
 interface SettingsApiShape {
   usdToTomanRate: number;
@@ -52,6 +62,13 @@ export function Settings() {
   const [error, setError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [paymentConfig, setPaymentConfig] = useState<PaymentConfig>(emptyPaymentConfig());
+  const [instructionInputs, setInstructionInputs] = useState<Record<PaymentInstructionKey, string>>(
+    () => Object.fromEntries(PAYMENT_INSTRUCTION_KEYS.map((k) => [k, ""])) as Record<PaymentInstructionKey, string>,
+  );
+  const [supportUrlInput, setSupportUrlInput] = useState("");
+  const [supportUsernameInput, setSupportUsernameInput] = useState("");
+  const [termsUrlInput, setTermsUrlInput] = useState("");
 
   const [loadNonce, setLoadNonce] = useState(0);
   useEffect(() => {
@@ -60,8 +77,11 @@ export function Settings() {
     setIsLoading(true);
     setLoadError(null);
 
-    apiFetch("/api/admin/settings", { token })
-      .then(async (res) => {
+    Promise.all([
+      apiFetch("/api/admin/settings", { token }),
+      apiFetch("/api/admin/settings/payment-config", { token }).catch(() => null),
+    ])
+      .then(async ([res, configRes]) => {
         const data = await res.json().catch(() => null);
         if (!res.ok) throw new Error(extractMessage(data, "Couldn't load settings."));
         if (cancelled) return;
@@ -72,6 +92,19 @@ export function Settings() {
         setMarginInput(String(loaded.defaultMarginPct));
         setStarsRateInput(String(loaded.starsToUsdRate));
         setReferralBonusInput(String(loaded.referralBonusUsd ?? 0));
+        if (configRes?.ok) {
+          const config = normalizePaymentConfig(await configRes.json().catch(() => null));
+          if (cancelled) return;
+          setPaymentConfig(config);
+          setInstructionInputs(
+            Object.fromEntries(
+              PAYMENT_INSTRUCTION_KEYS.map((k) => [k, config.paymentInstructions[k] ?? ""]),
+            ) as Record<PaymentInstructionKey, string>,
+          );
+          setSupportUrlInput(config.supportUrl ?? "");
+          setSupportUsernameInput(config.supportUsername ?? "");
+          setTermsUrlInput(config.termsUrl ?? "");
+        }
       })
       .catch((err: Error) => {
         if (!cancelled) setLoadError(err.message || "Couldn't reach the server.");
@@ -113,6 +146,15 @@ export function Settings() {
       setError("Referral bonus must be between $0 and $1,000.");
       return;
     }
+    const configError = validatePaymentConfig({
+      supportUrl: supportUrlInput,
+      supportUsername: supportUsernameInput,
+      termsUrl: termsUrlInput,
+    });
+    if (configError) {
+      setError(configError);
+      return;
+    }
     if (!token) {
       setError("Session not ready yet — try again in a moment.");
       return;
@@ -137,6 +179,24 @@ export function Settings() {
         setError(extractMessage(data, "Couldn't save settings."));
         return;
       }
+      const configBody = paymentConfigBody({
+        instructions: instructionInputs,
+        supportUrl: supportUrlInput,
+        supportUsername: supportUsernameInput,
+        termsUrl: termsUrlInput,
+      });
+      const configRes = await apiFetch("/api/admin/settings/payment-config", {
+        method: "PUT",
+        token,
+        body: configBody,
+      });
+      const configData = await configRes.json().catch(() => null);
+      if (!configRes.ok) {
+        setSettings(data.settings as SettingsApiShape);
+        setError(extractMessage(configData, "Rates saved, but payment config couldn't be saved."));
+        return;
+      }
+      setPaymentConfig(normalizePaymentConfig(configData ?? configBody));
       setSettings(data.settings as SettingsApiShape);
       setSavedNote("Saved.");
       toast("success", "Settings saved.");
@@ -173,7 +233,13 @@ export function Settings() {
     ticketPriceInput !== String(settings.defaultTicketPriceUsd) ||
     marginInput !== String(settings.defaultMarginPct) ||
     starsRateInput !== String(settings.starsToUsdRate) ||
-    referralBonusInput !== String(settings.referralBonusUsd ?? 0);
+    referralBonusInput !== String(settings.referralBonusUsd ?? 0) ||
+    PAYMENT_INSTRUCTION_KEYS.some(
+      (k) => instructionInputs[k] !== (paymentConfig.paymentInstructions[k] ?? ""),
+    ) ||
+    supportUrlInput !== (paymentConfig.supportUrl ?? "") ||
+    supportUsernameInput !== (paymentConfig.supportUsername ?? "") ||
+    termsUrlInput !== (paymentConfig.termsUrl ?? "");
 
   return (
     <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 640 }}>
@@ -318,6 +384,62 @@ export function Settings() {
           <p style={{ fontSize: 11.5, color: "var(--text-muted)", margin: 0, lineHeight: 1.55 }}>
             Credited for each qualifying referral. Set to $0 to pause referral bonuses.
           </p>
+        </div>
+      </section>
+
+
+      <section>
+        <h2 className="section-title" style={{ margin: "0 0 8px", display: "flex", alignItems: "center", gap: 7 }}>
+          <IconHeadset size={16} color="var(--gold-text)" /> Payment instructions & support
+        </h2>
+        <div className="card" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 12 }}>
+          <p style={{ fontSize: 11.5, color: "var(--text-muted)", margin: 0, lineHeight: 1.55 }}>
+            Shown to users as plain text in the matching top-up sheet. Leave a field blank to
+            hide it (users then see the generic support-instructions note).
+          </p>
+          {PAYMENT_INSTRUCTION_KEYS.map((key) => (
+            <Field key={key} label={PAYMENT_INSTRUCTION_LABELS[key]}>
+              <textarea
+                value={instructionInputs[key]}
+                onChange={(e) =>
+                  setInstructionInputs((prev) => ({ ...prev, [key]: e.target.value }))
+                }
+                rows={3}
+                maxLength={2000}
+                placeholder="Plain text only — e.g. account/card details and what to put in the receipt reference."
+                style={{ ...inputStyle, resize: "vertical", fontFamily: "inherit" }}
+              />
+            </Field>
+          ))}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <Field label="Support URL (https)">
+              <input
+                type="url"
+                value={supportUrlInput}
+                onChange={(e) => setSupportUrlInput(e.target.value)}
+                placeholder="https://…"
+                style={inputStyle}
+              />
+            </Field>
+            <Field label="Support Telegram username">
+              <input
+                type="text"
+                value={supportUsernameInput}
+                onChange={(e) => setSupportUsernameInput(e.target.value)}
+                placeholder="@username"
+                style={inputStyle}
+              />
+            </Field>
+          </div>
+          <Field label="Terms URL (https)">
+            <input
+              type="url"
+              value={termsUrlInput}
+              onChange={(e) => setTermsUrlInput(e.target.value)}
+              placeholder="https://…"
+              style={inputStyle}
+            />
+          </Field>
         </div>
       </section>
 

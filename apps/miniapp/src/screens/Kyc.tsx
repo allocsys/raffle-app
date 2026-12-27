@@ -10,6 +10,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { IconCamera, IconClock, IconCircleCheck, IconAlertTriangle } from "@tabler/icons-react";
 import { useLanguage } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
+import { mapKycErrorCode } from "@/lib/contracts";
 
 interface KycProps {
   onBack?: () => void;
@@ -129,7 +130,14 @@ export function Kyc({ onBack }: KycProps) {
             : {}),
         },
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const code = mapKycErrorCode(await res.json().catch(() => null));
+        if (code) {
+          setError(strings.kyc[code]);
+          return;
+        }
+        throw new Error(`HTTP ${res.status}`);
+      }
       setStatus("pending");
       setShowForm(false);
     } catch {

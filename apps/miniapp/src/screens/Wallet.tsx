@@ -28,13 +28,23 @@ import { BottomSheet, EmptyState, ErrorState, SectionHeader } from "@/components
 import { AmountSlider } from "@/components/AmountSlider";
 import { haptic, openTelegramInvoice } from "@/lib/telegram";
 import { useLanguage, Num, type Strings } from "@/lib/i18n";
-import { ManualTopUpForm, RialTopUpForm, type TopUpMethodId, type TopUpCompleteResult } from "@/screens/TopUpDetail";
+import {
+  ManualTopUpForm,
+  RialTopUpForm,
+  limitExceededMessage,
+  type TopUpMethodId,
+  type TopUpCompleteResult,
+} from "@/screens/TopUpDetail";
 import { apiFetch, newIdempotencyKey } from "@/lib/api";
 import {
-  normalizeNotifications,
+  isQuoteExpired,
+  normalizeNotificationsPage,
+  normalizeStarsIndicativeQuote,
   normalizeStarsQuote,
   normalizeTopUps,
+  parseLimitExceeded,
   type NotificationPayload,
+  type StarsIndicativeQuote,
   type StarsQuote,
   type TopUpPayload,
 } from "@/lib/contracts";
@@ -152,18 +162,16 @@ export function Wallet({ onStarsComplete }: WalletProps) {
   const [topUps, setTopUps] = useState<TopUpPayload[]>([]);
   const [notifications, setNotifications] = useState<NotificationPayload[]>([]);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [readNotificationIds, setReadNotificationIds] = useState<Set<string>>(() => {
-    try {
-      return new Set(JSON.parse(localStorage.getItem("read-notifications") ?? "[]") as string[]);
-    } catch {
-      return new Set();
-    }
-  });
+  // Server read-state (gap-fill contract): unreadCount + cursor paging.
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationsCursor, setNotificationsCursor] = useState<string | null>(null);
+  const [notificationsLoadingMore, setNotificationsLoadingMore] = useState(false);
 
   const [sheet, setSheet] = useState<SheetKind>(null);
   const [topUpStep, setTopUpStep] = useState<TopUpStep>("choose");
   const [starsAmount, setStarsAmount] = useState("100");
   const [starsQuote, setStarsQuote] = useState<StarsQuote | null>(null);
+  const [starsIndicative, setStarsIndicative] = useState<StarsIndicativeQuote | null>(null);
   const [starsCreating, setStarsCreating] = useState(false);
   const [starsError, setStarsError] = useState<string | null>(null);
   const starsPollAttempts = useRef(0);
@@ -226,12 +234,16 @@ export function Wallet({ onStarsComplete }: WalletProps) {
     try {
       const [topUpRes, notifRes] = await Promise.all([
         apiFetch("/api/wallet/topup"),
-        apiFetch("/api/wallet/notifications"),
+        apiFetch("/api/wallet/notifications?limit=20"),
       ]);
       if (!mountedRef.current) return;
       if (topUpRes.ok) setTopUps(normalizeTopUps(await topUpRes.json().catch(() => null)));
-      if (notifRes.ok)
-        setNotifications(normalizeNotifications(await notifRes.json().catch(() => null)));
+      if (notifRes.ok) {
+        const page = normalizeNotificationsPage(await notifRes.json().catch(() => null));
+        setNotifications(page.notifications);
+        setUnreadCount(page.unreadCount);
+        setNotificationsCursor(page.nextCursor);
+      }
     } catch {
       // Non-fatal sections.
     }
@@ -252,6 +264,53 @@ export function Wallet({ onStarsComplete }: WalletProps) {
     }, 60_000);
     return () => clearInterval(interval);
   }, [loadWallet, loadWithdrawals, loadTopUpsAndNotifications, refreshAll]);
+
+
+  async function markNotificationRead(id: string) {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    setUnreadCount((c) => Math.max(0, c - 1));
+    try {
+      await apiFetch(`/api/wallet/notifications/${encodeURIComponent(id)}/read`, {
+        method: "POST",
+        body: {},
+      });
+    } catch {
+      // Optimistic state stands until next refresh reconciles with server.
+    }
+  }
+
+  async function markAllNotificationsRead() {
+    haptic("tap");
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    setUnreadCount(0);
+    try {
+      await apiFetch("/api/wallet/notifications/read-all", { method: "POST", body: {} });
+    } catch {
+      // See above.
+    }
+  }
+
+  async function loadMoreNotifications() {
+    if (!notificationsCursor || notificationsLoadingMore) return;
+    setNotificationsLoadingMore(true);
+    try {
+      const res = await apiFetch(
+        `/api/wallet/notifications?limit=20&cursor=${encodeURIComponent(notificationsCursor)}`,
+      );
+      if (!res.ok || !mountedRef.current) return;
+      const page = normalizeNotificationsPage(await res.json().catch(() => null));
+      setNotifications((prev) => {
+        const seen = new Set(prev.map((n) => n.id));
+        return [...prev, ...page.notifications.filter((n) => !seen.has(n.id))];
+      });
+      setUnreadCount(page.unreadCount);
+      setNotificationsCursor(page.nextCursor);
+    } catch {
+      // Non-fatal.
+    } finally {
+      if (mountedRef.current) setNotificationsLoadingMore(false);
+    }
+  }
 
   // ---- Stars flow: amount -> quote (invoice created, USD shown) -> pay ----
   function stopStarsPolling() {
@@ -284,7 +343,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
         setSheet(null);
         refreshAll();
         onStarsComplete?.({
-          amountUsd: data.amountUsd ?? starsQuote?.quotedAmountUsd ?? null,
+          amountUsd: data.amountUsd ?? starsQuote?.quotedAmountUsd ?? starsIndicative?.quotedAmountUsd ?? null,
           isFirstChargeBonus: Boolean(data.isFirstChargeBonus),
           bonusAmountUsd: data.bonusAmountUsd,
         });
@@ -307,15 +366,22 @@ export function Wallet({ onStarsComplete }: WalletProps) {
     setStarsError(null);
     setStarsCreating(true);
     try {
-      const res = await apiFetch("/api/wallet/topup", {
+      // Quote-only: no invoice is created until the user confirms payment.
+      const res = await apiFetch("/api/wallet/topup/stars/quote", {
         method: "POST",
-        body: { method: "stars", amountStars: validated.amountStars },
+        body: { amountStars: validated.amountStars },
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = normalizeStarsQuote(await res.json().catch(() => null));
-      if (!data.invoiceUrl) throw new Error("missing invoiceUrl");
+      if (!res.ok) {
+        const limit = parseLimitExceeded(res.status, await res.json().catch(() => null));
+        if (limit) {
+          setStarsError(limitExceededMessage(limit, strings));
+          return;
+        }
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = normalizeStarsIndicativeQuote(await res.json().catch(() => null));
       if (!mountedRef.current) return;
-      setStarsQuote(data);
+      setStarsIndicative({ ...data, amountStars: data.amountStars || validated.amountStars });
       setTopUpStep("stars-quote");
     } catch {
       if (mountedRef.current) setStarsError(strings.wallet.starsFailed);
@@ -324,9 +390,41 @@ export function Wallet({ onStarsComplete }: WalletProps) {
     }
   }
 
-  function payStarsQuote() {
-    if (!starsQuote) return;
-    const quote = starsQuote;
+  async function confirmStarsPayment() {
+    if (!starsIndicative || starsCreating) return;
+    if (isQuoteExpired(starsIndicative)) {
+      setStarsError(strings.wallet.starsQuoteExpired);
+      return;
+    }
+    setStarsError(null);
+    setStarsCreating(true);
+    try {
+      // Invoice is created only now, on confirm.
+      const res = await apiFetch("/api/wallet/topup", {
+        method: "POST",
+        body: { method: "stars", amountStars: starsIndicative.amountStars },
+      });
+      if (!res.ok) {
+        const limit = parseLimitExceeded(res.status, await res.json().catch(() => null));
+        if (limit) {
+          setStarsError(limitExceededMessage(limit, strings));
+          return;
+        }
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = normalizeStarsQuote(await res.json().catch(() => null));
+      if (!data.invoiceUrl) throw new Error("missing invoiceUrl");
+      if (!mountedRef.current) return;
+      setStarsQuote(data);
+      payStarsInvoice(data);
+    } catch {
+      if (mountedRef.current) setStarsError(strings.wallet.starsFailed);
+    } finally {
+      if (mountedRef.current) setStarsCreating(false);
+    }
+  }
+
+  function payStarsInvoice(quote: StarsQuote) {
     const opened = openTelegramInvoice(quote.invoiceUrl, (status) => {
       if (!mountedRef.current) return;
       if (status === "paid") {
@@ -344,8 +442,6 @@ export function Wallet({ onStarsComplete }: WalletProps) {
       }
     });
     if (!opened) {
-      // Outside Telegram's WebView (e.g. local dev) — plain external link,
-      // no confirmation tracking.
       window.open(quote.invoiceUrl, "_blank", "noopener,noreferrer");
       setSheet(null);
     }
@@ -483,7 +579,6 @@ export function Wallet({ onStarsComplete }: WalletProps) {
   const requests = toWalletRequests(topUps, withdrawals);
   const pending = pendingRequests(requests);
   const settled = settledRequests(requests).slice(0, 10);
-  const unreadCount = notifications.filter((n) => !n.read && !readNotificationIds.has(n.id)).length;
   const withdrawDisabled = loading || error || balanceUsd <= 0;
   const chevron = dir === "rtl" ? { transform: "scaleX(-1)" } : undefined;
 
@@ -671,22 +766,23 @@ export function Wallet({ onStarsComplete }: WalletProps) {
           </button>
           {notificationsOpen && (
             <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
-              {notifications.slice(0, 10).map((n) => {
-                const unread = !n.read && !readNotificationIds.has(n.id);
+              {unreadCount > 0 && (
+                <button
+                  className="btn-ghost"
+                  onClick={() => void markAllNotificationsRead()}
+                  style={{ alignSelf: "flex-end", minHeight: 44 }}
+                >
+                  {strings.wallet.markAllRead}
+                </button>
+              )}
+              {notifications.map((n) => {
+                const unread = !n.read;
                 return (
                   <button
                     key={n.id}
                     onClick={() => {
                       haptic("tap");
-                      setReadNotificationIds((prev) => {
-                        const next = new Set(prev).add(n.id);
-                        try {
-                          localStorage.setItem("read-notifications", JSON.stringify([...next].slice(-100)));
-                        } catch {
-                          // Non-fatal.
-                        }
-                        return next;
-                      });
+                      if (unread) void markNotificationRead(n.id);
                     }}
                     aria-label={`${n.title}${unread ? ` (${strings.wallet.unreadWord})` : ""}`}
                     style={{
@@ -720,6 +816,16 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                   </button>
                 );
               })}
+              {notificationsCursor && (
+                <button
+                  className="btn-ghost"
+                  onClick={() => void loadMoreNotifications()}
+                  disabled={notificationsLoadingMore}
+                  style={{ minHeight: 44 }}
+                >
+                  {strings.wallet.loadMore}
+                </button>
+              )}
             </div>
           )}
         </section>
@@ -978,7 +1084,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
             </>
           )}
 
-          {topUpStep === "stars-quote" && starsQuote && (
+          {topUpStep === "stars-quote" && starsIndicative && (
             <>
               <div
                 style={{
@@ -995,23 +1101,48 @@ export function Wallet({ onStarsComplete }: WalletProps) {
               >
                 <IconStar size={28} color="var(--gold-text)" />
                 <p style={{ fontFamily: "var(--font-heading)", fontSize: 26, fontWeight: 800, margin: 0, color: "var(--text-1)" }}>
-                  <Num>{validateStarsAmount(starsAmount).ok ? (validateStarsAmount(starsAmount) as { amountStars: number }).amountStars : starsAmount}</Num> ★
+                  <Num>{starsIndicative.amountStars}</Num> ★
                 </p>
-                {starsQuote.quotedAmountUsd != null && (
+                {starsIndicative.quotedAmountUsd != null && (
                   <p style={{ fontSize: 14, color: "var(--text-2)", margin: 0 }}>
                     {strings.wallet.starsQuote}:{" "}
-                    <Num>${starsQuote.quotedAmountUsd.toFixed(2)}</Num>
-                    {starsQuote.quotedRate != null && (
+                    <Num>${starsIndicative.quotedAmountUsd.toFixed(2)}</Num>
+                    {starsIndicative.starsToUsdRate != null && (
                       <>
-                        {" "}· <Num>{starsQuote.quotedRate}</Num>
+                        {" "}· <Num>{starsIndicative.starsToUsdRate}</Num>
                       </>
                     )}
                   </p>
                 )}
+                <p style={{ fontSize: 12, color: "var(--text-2)", margin: 0, lineHeight: 1.5 }}>
+                  {strings.wallet.starsIndicative}
+                </p>
+                {isQuoteExpired(starsIndicative) && (
+                  <p role="alert" style={{ fontSize: 13, color: "var(--coral-text)", margin: 0 }}>
+                    {strings.wallet.starsQuoteExpired}
+                  </p>
+                )}
               </div>
-              <button className="btn-gold" onClick={payStarsQuote} style={{ width: "100%", fontSize: 15 }}>
-                {strings.wallet.starsPay}
-              </button>
+              {starsError && <InlineError message={starsError} />}
+              {isQuoteExpired(starsIndicative) ? (
+                <button
+                  className="btn-gold"
+                  onClick={createStarsQuote}
+                  disabled={starsCreating}
+                  style={{ width: "100%", fontSize: 15 }}
+                >
+                  {starsCreating ? strings.wallet.starsPreparing : strings.wallet.starsRequote}
+                </button>
+              ) : (
+                <button
+                  className="btn-gold"
+                  onClick={confirmStarsPayment}
+                  disabled={starsCreating}
+                  style={{ width: "100%", fontSize: 15 }}
+                >
+                  {starsCreating ? strings.wallet.starsPreparing : strings.wallet.starsPay}
+                </button>
+              )}
               <button
                 className="btn-ghost"
                 onClick={() => setTopUpStep("stars-amount")}
