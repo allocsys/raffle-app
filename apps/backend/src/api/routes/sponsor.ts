@@ -222,11 +222,51 @@ sponsorRoute.post(
   },
 );
 
+/** Sales/earnings figures shown per campaign (list and /stats). */
+function campaignStats(
+  campaign: CampaignRow,
+  item: ItemRow | null,
+  quote: ReturnType<typeof quoteForCampaign>,
+  economics: ReturnType<typeof sponsorEconomicsFromSettings>,
+) {
+  const ticketsSold = item?.tickets_sold ?? 0;
+  const terminal = ["settled", "refunded", "voided"].includes(campaign.status);
+  const revenueUsd =
+    terminal && campaign.revenue_usd !== null
+      ? Number(campaign.revenue_usd)
+      : Math.round(ticketsSold * Number(item?.ticket_price_usd ?? quote!.ticketPriceUsd) * 100) /
+        100;
+  return {
+    ticketsSold,
+    ticketsTotal: item?.ticket_count ?? quote!.ticketCount,
+    thresholdTicketCount: item?.reroll_threshold ?? quote!.thresholdTicketCount,
+    revenueUsd,
+    // Terminal campaigns report the recorded settlement, never a
+    // projection (refunded/voided revenue was returned to buyers).
+    projectedReimbursementUsd:
+      terminal && campaign.reimbursement_usd !== null
+        ? Number(campaign.reimbursement_usd)
+        : Math.min(revenueUsd, Number(campaign.prize_value_usd)),
+    projectedSponsorShareUsd:
+      terminal && campaign.sponsor_share_usd !== null
+        ? Number(campaign.sponsor_share_usd)
+        : Math.floor(
+            Math.max(0, revenueUsd - Number(campaign.prize_value_usd)) *
+              ((campaign.share_bps ?? economics.shareBps) / 100),
+          ) / 100,
+    endsAt: item ? new Date(item.ends_at).getTime() : null,
+    itemStatus: item?.status ?? null,
+    isPaused: item?.is_paused ?? false,
+  };
+}
+
 /** GET /api/sponsor/me -> { sponsor | null, economics, caps } */
 sponsorRoute.get("/me", requireAuth("read"), async (c) => {
   const sql = db(c);
-  const sponsor = await loadOwnSponsor(sql, c.var.telegramUser.id);
-  const settings = await loadSettings(sql);
+  const [sponsor, settings] = await Promise.all([
+    loadOwnSponsor(sql, c.var.telegramUser.id),
+    loadSettings(sql),
+  ]);
   const economics = sponsorEconomicsFromSettings(settings);
   const caps = sponsorCaps(economics, sponsor?.first_successful_draw_at != null);
   const stats = sponsor ? await loadSponsorStats(sql, sponsor.id) : undefined;
@@ -298,9 +338,11 @@ sponsorRoute.get("/campaigns", requireAuth("read"), async (c) => {
     return c.json({ error: "invalid_cursor" }, 400);
   }
   const sql = db(c);
-  const sponsor = await loadOwnSponsor(sql, c.var.telegramUser.id);
+  const [sponsor, settings] = await Promise.all([
+    loadOwnSponsor(sql, c.var.telegramUser.id),
+    loadSettings(sql),
+  ]);
   if (!sponsor) return c.json({ campaigns: [], nextCursor: null });
-  const settings = await loadSettings(sql);
   const economics = sponsorEconomicsFromSettings(settings);
   const rows = await sql<(CampaignRow & { cursor_ts: string })[]>`
     select ${campaignColumns(sql)},
@@ -313,14 +355,23 @@ sponsorRoute.get("/campaigns", requireAuth("read"), async (c) => {
     cursorTimestamp(r, r.created_at),
     r.id,
   ]);
+  // Stats ship with the list, so the hub needs no per-campaign request.
+  const itemIds = pageRows.flatMap((r) => (r.item_id ? [r.item_id] : []));
+  const items = itemIds.length
+    ? await sql<ItemRow[]>`
+        select ${itemColumns(sql)} from items where id = any(${itemIds}::uuid[])
+      `
+    : [];
+  const itemById = new Map(items.map((i) => [i.id, i]));
   return c.json({
-    campaigns: pageRows.map((r) =>
-      toCampaignResponse(
-        r,
-        quoteForCampaign(r, economics, Number(settings.default_ticket_price_usd)),
-        c.env.BOT_USERNAME,
-      ),
-    ),
+    campaigns: pageRows.map((r) => {
+      const quote = quoteForCampaign(r, economics, Number(settings.default_ticket_price_usd));
+      const item = r.item_id ? (itemById.get(r.item_id) ?? null) : null;
+      return {
+        ...toCampaignResponse(r, quote, c.env.BOT_USERNAME),
+        stats: campaignStats(r, item, quote, economics),
+      };
+    }),
     nextCursor,
   });
 });
@@ -744,41 +795,13 @@ sponsorRoute.get("/campaigns/:id/stats", requireAuth("read"), async (c) => {
     `;
     item = row ?? null;
   }
-  const ticketsSold = item?.tickets_sold ?? 0;
-  const terminal = ["settled", "refunded", "voided"].includes(campaign.status);
-  const revenueUsd =
-    terminal && campaign.revenue_usd !== null
-      ? Number(campaign.revenue_usd)
-      : Math.round(ticketsSold * Number(item?.ticket_price_usd ?? quote.ticketPriceUsd) * 100) /
-        100;
   const shareLink =
     campaign.item_id && c.env.BOT_USERNAME
       ? `https://t.me/${c.env.BOT_USERNAME.replace(/^@/, "")}?startapp=campaign_${campaign.item_id}`
       : null;
   return c.json({
     campaign: toCampaignResponse(campaign, quote, c.env.BOT_USERNAME),
-    stats: {
-      ticketsSold,
-      ticketsTotal: item?.ticket_count ?? quote.ticketCount,
-      thresholdTicketCount: item?.reroll_threshold ?? quote.thresholdTicketCount,
-      revenueUsd,
-      // Terminal campaigns report the recorded settlement, never a
-      // projection (refunded/voided revenue was returned to buyers).
-      projectedReimbursementUsd:
-        terminal && campaign.reimbursement_usd !== null
-          ? Number(campaign.reimbursement_usd)
-          : Math.min(revenueUsd, Number(campaign.prize_value_usd)),
-      projectedSponsorShareUsd:
-        terminal && campaign.sponsor_share_usd !== null
-          ? Number(campaign.sponsor_share_usd)
-          : Math.floor(
-              Math.max(0, revenueUsd - Number(campaign.prize_value_usd)) *
-                ((campaign.share_bps ?? economics.shareBps) / 100),
-            ) / 100,
-      endsAt: item ? new Date(item.ends_at).getTime() : null,
-      itemStatus: item?.status ?? null,
-      isPaused: item?.is_paused ?? false,
-    },
+    stats: campaignStats(campaign, item, quote, economics),
     shareLink,
     suggestedPostText: shareLink
       ? `🎟️ ${campaign.title} — win $${Number(campaign.prize_value_usd).toFixed(2)}! Prize escrowed and guaranteed. Enter here: ${shareLink}`

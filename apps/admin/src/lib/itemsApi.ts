@@ -99,10 +99,19 @@ function toWriteBody(input: ListingInput) {
 }
 
 export async function fetchListings(token: string): Promise<Listing[]> {
-  const res = await apiFetch("/api/admin/items", { token, cacheTtlMs: 15_000 });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(extractMessage(data, "Couldn't load listings."));
-  return (data.items as RawItem[]).map(toListing);
+  // Follow nextCursor so listings past the first page are not dropped.
+  const all: RawItem[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < 10; page++) {
+    const url: string = `/api/admin/items${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const res: Response = await apiFetch(url, { token, cacheTtlMs: 15_000 });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(extractMessage(data, "Couldn't load listings."));
+    all.push(...(data.items as RawItem[]));
+    cursor = data.nextCursor ?? null;
+    if (!cursor) break;
+  }
+  return all.map(toListing);
 }
 
 export async function createListing(token: string, input: ListingInput): Promise<Listing> {

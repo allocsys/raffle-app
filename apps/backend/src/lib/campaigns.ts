@@ -23,7 +23,7 @@ import {
   type SponsorEconomicsSettings,
 } from "@/lib/sponsor";
 import { generateDrawSeed, sha256Hex } from "@/lib/draw/fairness";
-import { enqueueNotification } from "@/lib/outbox";
+import { enqueueNotification, enqueueNotifications } from "@/lib/outbox";
 import { writeAdminAudit } from "@/lib/audit";
 import { RouteError } from "@/lib/errors";
 
@@ -193,6 +193,26 @@ export async function loadSponsorStats(
     campaignsRun: Number(row?.campaigns_run ?? 0),
     prizesPaidUsd: Number(row?.prizes_paid ?? 0),
   };
+}
+
+/** loadSponsorStats for a whole page of sponsors in one grouped query. */
+export async function loadSponsorStatsMany(
+  tx: Sql,
+  sponsorIds: string[],
+): Promise<Map<string, { campaignsRun: number; prizesPaidUsd: number }>> {
+  if (sponsorIds.length === 0) return new Map();
+  const rows = await tx<{ sponsor_id: string; campaigns_run: string; prizes_paid: string }[]>`
+    select sponsor_id, count(*) as campaigns_run,
+           coalesce(sum(prize_value_usd), 0) as prizes_paid
+    from campaigns where sponsor_id = any(${sponsorIds}::uuid[]) and status = 'settled'
+    group by sponsor_id
+  `;
+  return new Map(
+    rows.map((r) => [
+      r.sponsor_id,
+      { campaignsRun: Number(r.campaigns_run), prizesPaidUsd: Number(r.prizes_paid) },
+    ]),
+  );
 }
 
 /**
@@ -524,14 +544,15 @@ export async function expireStaleEscrowCampaigns(tx: Tx): Promise<number> {
       and c.escrow_status = 'awaiting'
     returning c.id, c.title, s.user_id
   `;
-  for (const row of expired) {
-    await enqueueNotification(tx, {
+  await enqueueNotifications(
+    tx,
+    expired.map((row) => ({
       userId: row.user_id,
       type: "campaign_escrow_expired",
       text: notificationText("campaign_escrow_expired", { title: row.title }),
       metadata: { campaignId: row.id },
-    });
-  }
+    })),
+  );
   return expired.length;
 }
 

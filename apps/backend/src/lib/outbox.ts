@@ -109,6 +109,29 @@ export async function enqueueOutbox(
   `;
 }
 
+/** enqueueOutbox for many jobs in one insert (same dedupe and priority rules). */
+export async function enqueueOutboxMany(
+  tx: Sql,
+  jobs: { message: DrawQueueMessage; notificationType?: string }[],
+): Promise<void> {
+  if (jobs.length === 0) return;
+  const rows = jobs.map(({ message, notificationType }) => ({
+    type: message.type,
+    payload: message,
+    dedupe_key: dedupeKeyForMessage(message),
+    priority: priorityForMessage(message, notificationType),
+  }));
+  await tx`
+    insert into outbox_events (type, payload, dedupe_key, priority)
+    select r.type, r.payload, r.dedupe_key, r.priority
+    from jsonb_to_recordset(${tx.json(JSON.parse(JSON.stringify(rows)))})
+      as r(type text, payload jsonb, dedupe_key text, priority int)
+    on conflict (dedupe_key)
+      where dedupe_key is not null and status in ('pending', 'processing')
+      do nothing
+  `;
+}
+
 // In-process job processor, registered by the server entrypoint (no external queue
 // on Render). dispatchOutbox executes pending events through it; failures stay
 // pending with backoff and the reconciler interval retries them.
@@ -191,6 +214,75 @@ export async function enqueueNotification(
       notificationType: input.type,
     });
   }
+}
+
+/**
+ * enqueueNotification for a batch: one preference/language read, one
+ * notifications insert, one outbox insert, however many recipients.
+ */
+export async function enqueueNotifications(
+  tx: Sql,
+  inputs: {
+    userId: string | number;
+    type: string;
+    text: LocalizedNotification;
+    metadata?: Record<string, unknown>;
+  }[],
+): Promise<void> {
+  if (inputs.length === 0) return;
+  const userIds = [...new Set(inputs.map((i) => String(i.userId)))];
+  const users = await tx<
+    {
+      telegram_id: string;
+      draw_results: boolean | null;
+      wallet_activity: boolean | null;
+      marketing: boolean | null;
+      language: string | null;
+    }[]
+  >`select u.telegram_id, p.draw_results, p.wallet_activity, p.marketing, u.language
+    from users u
+    left join notification_preferences p on p.user_id = u.telegram_id
+    where u.telegram_id = any(${userIds}::bigint[])`;
+  const byUser = new Map(users.map((u) => [String(u.telegram_id), u]));
+  const rows = inputs.map((input) => {
+    const user = byUser.get(String(input.userId));
+    const prefs: NotificationPreferences =
+      user && user.draw_results !== null
+        ? {
+            drawResults: user.draw_results,
+            walletActivity: user.wallet_activity ?? DEFAULT_NOTIFICATION_PREFERENCES.walletActivity,
+            marketing: user.marketing ?? DEFAULT_NOTIFICATION_PREFERENCES.marketing,
+          }
+        : { ...DEFAULT_NOTIFICATION_PREFERENCES };
+    const { title, body } = pickLocalized(input.text, effectiveLanguage(user?.language));
+    return {
+      user_id: String(input.userId),
+      type: input.type,
+      title,
+      body,
+      metadata: input.metadata ?? {},
+      status: shouldDeliver(input.type, prefs) ? "pending" : "skipped",
+      // Sent as text; Postgres casts it back to timestamptz.
+      expires_at: notificationExpiresAt(input.type),
+    };
+  });
+  const inserted = await tx<{ id: string; type: string; status: string }[]>`
+    insert into notifications (user_id, type, title, body, metadata, status, expires_at)
+    select r.user_id, r.type, r.title, r.body, r.metadata, r.status, r.expires_at
+    from jsonb_to_recordset(${tx.json(JSON.parse(JSON.stringify(rows)))})
+      as r(user_id bigint, type text, title text, body text, metadata jsonb,
+           status text, expires_at timestamptz)
+    returning id, type, status
+  `;
+  await enqueueOutboxMany(
+    tx,
+    inserted
+      .filter((n) => n.status === "pending")
+      .map((n) => ({
+        message: { type: "send_notification" as const, notificationId: n.id },
+        notificationType: n.type,
+      })),
+  );
 }
 
 interface ClaimedJob {

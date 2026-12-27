@@ -214,6 +214,10 @@ export function Wallet({ onStarsComplete }: WalletProps) {
     };
   }, []);
 
+  const hasPendingRef = useRef(false);
+  hasPendingRef.current =
+    topUps.some((t) => t.status === "pending") || withdrawals.some((w) => w.status === "pending");
+
   const loadWallet = useCallback(async (initial: boolean) => {
     if (initial && !walletCache) {
       setLoading(true);
@@ -277,8 +281,12 @@ export function Wallet({ onStarsComplete }: WalletProps) {
     void loadWallet(true);
     void loadWithdrawals();
     void loadTopUpsAndNotifications();
+    // Poll each minute only while money is in flight; otherwise every 5th tick.
+    let tick = 0;
     const interval = setInterval(() => {
-      if (document.visibilityState === "visible") refreshAll();
+      tick += 1;
+      if (document.visibilityState !== "visible") return;
+      if (hasPendingRef.current || tick % 5 === 0) refreshAll();
     }, 60_000);
     return () => clearInterval(interval);
   }, [loadWallet, loadWithdrawals, loadTopUpsAndNotifications, refreshAll]);
