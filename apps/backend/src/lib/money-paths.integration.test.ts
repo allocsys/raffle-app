@@ -35,6 +35,7 @@ suite("money paths (Postgres integration)", () => {
     await sql`delete from notification_preferences where user_id = ${userId}`;
     await sql`delete from watchlist_alerts where user_id = ${userId}`;
     await sql`delete from notifications where user_id = ${userId}`;
+    await sql`delete from admin_broadcasts where title = ${"integration-broadcast-" + userId}`;
     await sql`delete from items where id = ${itemId}`;
     await sql`delete from users where telegram_id = ${userId}`;
     await sql.end({ timeout: 5 });
@@ -141,5 +142,28 @@ suite("money paths (Postgres integration)", () => {
     expect(first.length).toBe(1);
     expect(second.length).toBe(0);
     expect(otherKind.length).toBe(1);
+  });
+
+  it("migration 0014: ban columns default null; admin_adjustment ledger + idempotency", async () => {
+    const [user] = await sql<{ banned_at: Date | null; ban_reason: string | null }[]>`
+      select banned_at, ban_reason from users where telegram_id = ${userId}`;
+    expect(user).toEqual({ banned_at: null, ban_reason: null });
+    const key = `admin_adjustment:integration-${userId}`;
+    await sql`insert into wallet_transactions (user_id, amount_usd, type, idempotency_key, metadata)
+      values (${userId}, 5, 'admin_adjustment', ${key},
+              ${sql.json({ reason: "integration", balanceAfterUsd: 5 })})`;
+    // Same namespaced key can never credit twice (adjust-balance replay guard).
+    await expect(
+      sql`insert into wallet_transactions (user_id, amount_usd, type, idempotency_key)
+        values (${userId}, 5, 'admin_adjustment', ${key})`,
+    ).rejects.toThrow();
+  });
+
+  it("migration 0014: broadcast row persists for the rate limit", async () => {
+    const [row] = await sql<{ recipients: number; total_users: number }[]>`
+      insert into admin_broadcasts (title, body, recipients, total_users)
+      values (${"integration-broadcast-" + userId}, 'hello', 1, 2)
+      returning recipients, total_users`;
+    expect(row).toEqual({ recipients: 1, total_users: 2 });
   });
 });

@@ -89,6 +89,11 @@ walletRoute.post("/topup/stars/quote", requireAuth("write"), async (c) => {
   const amount = validateStarsAmount(body.amountStars ?? body.requestedAmount);
   if (!amount.ok) return c.json({ error: amount.error }, 400);
   const sql = createDbClient(c.env);
+  const [quoter] = await sql<{ banned_at: Date | null }[]>`
+    select banned_at from users where telegram_id = ${c.var.telegramUser.id}
+    -- cache-bust: now()
+  `;
+  if (quoter?.banned_at) return c.json({ error: "account_suspended" }, 403);
   const [rateRow] = await sql<{ stars_to_usd_rate: string }[]>`
     select stars_to_usd_rate from platform_settings where id = true
     -- cache-bust: now()
@@ -116,7 +121,10 @@ walletRoute.post("/topup", requireAuth("write"), async (c) => {
     let created: { row: WalletTopupRequestRow; quotedRate: number; quotedAmountUsd: number };
     try {
       created = await sql.begin(async (tx) => {
-        await tx`select telegram_id from users where telegram_id = ${telegramUser.id} for update`;
+        const [actor] = await tx<{ banned_at: Date | null }[]>`
+          select banned_at from users where telegram_id = ${telegramUser.id} for update
+        `;
+        if (actor?.banned_at) throw new RouteError(403, "account_suspended");
         const [rateRow] = await tx<{ stars_to_usd_rate: string }[]>`
           select stars_to_usd_rate from platform_settings where id = true
         `;
@@ -192,7 +200,10 @@ walletRoute.post("/topup", requireAuth("write"), async (c) => {
       null;
     try {
       created = await sql.begin(async (tx) => {
-        await tx`select telegram_id from users where telegram_id = ${telegramUser.id} for update`;
+        const [actor] = await tx<{ banned_at: Date | null }[]>`
+          select banned_at from users where telegram_id = ${telegramUser.id} for update
+        `;
+        if (actor?.banned_at) throw new RouteError(403, "account_suspended");
         // Lock the settings row so the locked rate is the rate at submission,
         // serialized against an admin rate change.
         const [rateRow] = await tx<{ usd_to_toman_rate: string }[]>`
@@ -257,7 +268,10 @@ walletRoute.post("/topup", requireAuth("write"), async (c) => {
     let row: WalletTopupRequestRow | undefined;
     try {
       row = await sql.begin(async (tx) => {
-        await tx`select telegram_id from users where telegram_id = ${telegramUser.id} for update`;
+        const [actor] = await tx<{ banned_at: Date | null }[]>`
+          select banned_at from users where telegram_id = ${telegramUser.id} for update
+        `;
+        if (actor?.banned_at) throw new RouteError(403, "account_suspended");
         // Duplicate receipt references are blocked (same reference can't be claimed
         // twice while pending/confirmed; DB unique index backs this check).
         const [duplicate] = await tx<{ id: string }[]>`
@@ -400,7 +414,9 @@ walletRoute.post("/withdrawals", requireAuth("write"), async (c) => {
     const v = validated.value;
     try {
       const result = await sql.begin(async (tx) => {
-        await tx`select telegram_id from users where telegram_id = ${telegramUser.id} for update`;
+        const [actor] = await tx<{ banned_at: Date | null }[]>`
+          select banned_at from users where telegram_id = ${telegramUser.id} for update
+        `;
         if (idempotencyKey) {
           const [prior] = await tx<WithdrawalRequestRow[]>`
             select * from withdrawal_requests
@@ -408,6 +424,8 @@ walletRoute.post("/withdrawals", requireAuth("write"), async (c) => {
           `;
           if (prior) return { row: prior, replay: true };
         }
+        // Banned users cannot start withdrawals; pending ones stay admin-actionable.
+        if (actor?.banned_at) throw new RouteError(403, "account_suspended");
         const [rateRow] = await tx<{ usd_to_toman_rate: string }[]>`
           select usd_to_toman_rate from platform_settings where id = true for update
         `;
@@ -464,7 +482,9 @@ walletRoute.post("/withdrawals", requireAuth("write"), async (c) => {
 
   try {
     const result = await sql.begin(async (tx) => {
-      await tx`select telegram_id from users where telegram_id = ${telegramUser.id} for update`;
+      const [actor] = await tx<{ banned_at: Date | null }[]>`
+        select banned_at from users where telegram_id = ${telegramUser.id} for update
+      `;
       if (idempotencyKey) {
         const [prior] = await tx<WithdrawalRequestRow[]>`
           select * from withdrawal_requests
@@ -472,6 +492,7 @@ walletRoute.post("/withdrawals", requireAuth("write"), async (c) => {
         `;
         if (prior) return { row: prior, replay: true };
       }
+      if (actor?.banned_at) throw new RouteError(403, "account_suspended");
       const [wallet] = await tx<{ balance: string }[]>`
         select coalesce(sum(amount_usd), 0) as balance
         from wallet_transactions where user_id = ${telegramUser.id}

@@ -122,11 +122,50 @@ export async function updateListing(token: string, id: string, input: ListingInp
   return toListing(data.item as RawItem);
 }
 
-export async function togglePauseListing(token: string, id: string): Promise<Listing> {
-  const res = await apiFetch(`/api/admin/items/${id}/pause`, { method: "PATCH", token });
+/** Listing returned by an action, or null when the backend only acks —
+ *  caller refetches the list in that case. */
+function actionListing(data: unknown): Listing | null {
+  const item = (data as { item?: RawItem } | null)?.item;
+  return item ? toListing(item) : null;
+}
+
+/** POST /api/admin/items/:id/pause (admin v2 contract; was PATCH toggle). */
+export async function pauseListing(token: string, id: string): Promise<Listing | null> {
+  const res = await apiFetch(`/api/admin/items/${id}/pause`, { method: "POST", token, body: {} });
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(extractMessage(data, "Couldn't pause/resume listing."));
-  return toListing(data.item as RawItem);
+  if (!res.ok) throw new Error(extractMessage(data, "Couldn't pause listing."));
+  return actionListing(data);
+}
+
+/** POST /api/admin/items/:id/resume. */
+export async function resumeListing(token: string, id: string): Promise<Listing | null> {
+  const res = await apiFetch(`/api/admin/items/${id}/resume`, { method: "POST", token, body: {} });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(extractMessage(data, "Couldn't resume listing."));
+  return actionListing(data);
+}
+
+export interface EndListingResult {
+  listing: Listing | null;
+  /** Backend outcome wording when provided (drawn / refunded / message). */
+  outcome?: string;
+}
+
+/** POST /api/admin/items/:id/end — draw if threshold met, else refunds. */
+export async function endListing(token: string, id: string): Promise<EndListingResult> {
+  const res = await apiFetch(`/api/admin/items/${id}/end`, { method: "POST", token, body: {} });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(extractMessage(data, "Couldn't end listing."));
+  const record = (data ?? {}) as Record<string, unknown>;
+  const outcome =
+    typeof record.outcome === "string"
+      ? record.outcome
+      : typeof record.status === "string"
+        ? record.status
+        : typeof record.message === "string"
+          ? record.message
+          : undefined;
+  return { listing: actionListing(data), outcome };
 }
 
 export async function deleteListing(token: string, id: string): Promise<void> {

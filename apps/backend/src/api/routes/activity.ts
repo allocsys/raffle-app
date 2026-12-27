@@ -19,7 +19,7 @@ export const activityRoute = new Hono<{ Bindings: Env }>();
 const TX_TYPES = [
   "topup_crypto", "topup_stars", "topup_irr", "topup_manual", "ticket_purchase",
   "refund", "payout", "referral_bonus", "first_charge_bonus",
-  "withdrawal_hold", "withdrawal_refund",
+  "withdrawal_hold", "withdrawal_refund", "admin_adjustment",
 ] as const;
 
 /**

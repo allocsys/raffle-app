@@ -1,7 +1,7 @@
 // Listing row (27 Dec 2026 redesign): thumbnail, title + status/featured/
 // category pills, gold sell-through bar, economics caption, 44px icon actions
 // (feature, clone, edit, pause/resume, delete).
-import { IconCopy, IconEdit, IconPhoto, IconPlayerPause, IconPlayerPlay, IconStar, IconStarFilled, IconTrash } from "@tabler/icons-react";
+import { IconCopy, IconEdit, IconFlag, IconPhoto, IconPlayerPause, IconPlayerPlay, IconStar, IconStarFilled, IconTrash } from "@tabler/icons-react";
 import type { Listing } from "@/lib/listings";
 
 interface ListingRowProps {
@@ -11,9 +11,10 @@ interface ListingRowProps {
   onDelete: (id: string) => void;
   onClone?: (id: string) => void;
   onToggleFeatured?: (id: string, isFeatured: boolean) => void;
+  onEndListing?: (id: string) => void;
 }
 
-export function ListingRow({ listing, onEdit, onTogglePause, onDelete, onClone, onToggleFeatured }: ListingRowProps) {
+export function ListingRow({ listing, onEdit, onTogglePause, onDelete, onClone, onToggleFeatured, onEndListing }: ListingRowProps) {
   const progressPct =
     listing.ticketCount > 0
       ? Math.min(100, Math.round((listing.ticketsSold / listing.ticketCount) * 100))
@@ -76,6 +77,17 @@ export function ListingRow({ listing, onEdit, onTogglePause, onDelete, onClone, 
                 onClick={() => onTogglePause(listing.id)}
               >
                 {isPaused ? <IconPlayerPlay size={17} stroke={1.75} /> : <IconPlayerPause size={17} stroke={1.75} />}
+              </button>
+            )}
+            {!isEnded && onEndListing && (
+              <button
+                className="icon-btn"
+                aria-label="End listing now"
+                title="End now (draw or refund)"
+                onClick={() => onEndListing(listing.id)}
+                style={{ color: "var(--danger-text)" }}
+              >
+                <IconFlag size={17} stroke={1.75} />
               </button>
             )}
             <button

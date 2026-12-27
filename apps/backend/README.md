@@ -158,3 +158,37 @@ Gap-fill (migration `0013`, additive + idempotent):
   (`limitUsd`, `usedTodayUsd`, `remainingUsd`, `resetsAt`).
 - `GET /api/wallet/topup` and `GET /api/wallet/withdrawals` accept
   `?limit=&cursor=` and return `nextCursor` (default page unchanged at 50).
+
+Admin control (migration `0014`, additive + idempotent; all admin-auth,
+mutations + exports audit-logged; same handlers at `/admin/*` and `/api/admin/*`):
+
+- `POST /api/admin/users/:id/adjust-balance {amountUsd, reason}` with
+  `Idempotency-Key` header (required) — `:id` is the Telegram ID. Signed cent
+  amount (|amount| <= $100,000, reason required <=500 chars); debit never
+  below zero (`400 insufficient_balance`). One `admin_adjustment` ledger row
+  under the user row lock; same key+payload replays the original
+  `{userId, balanceUsd, adjustmentUsd}`, same key+different payload is `409`.
+  User notified (`walletActivity` preference).
+- `POST /api/admin/users/:id/ban {banned, reason?}` — banned users get
+  `403 account_suspended` on ticket purchase, top-up (incl. Stars quote), and
+  withdrawal creation; reads keep working. Pending top-ups/withdrawals stay
+  admin-actionable (never auto-cancelled). Unban clears `banned_at`/`ban_reason`.
+  Admin user list/detail add `banned`, `bannedAt` (epoch ms), `banReason`.
+- `POST /api/admin/items/:id/pause|resume|end` — idempotent; end claims the
+  item to `drawing` and enqueues the draw via the outbox (threshold met =
+  draw, else full refund; terminal items return current state). Legacy
+  `PATCH /admin/items/:id/pause` toggle still works.
+- `GET /api/admin/audit?limit=&cursor=` — newest first keyset pagination
+  (default 50, max 200): `{entries:[{id,adminId,action,targetType,targetId,
+  details,createdAt}],nextCursor}`.
+- `POST /api/admin/broadcast {title,body}` — announcement to all users.
+  `announcement` is marketing-category: Telegram delivery only for
+  marketing-opted-in users, others get the in-app record as `skipped`.
+  Returns `{recipients,totalUsers,skipped,broadcastId}`. Persisted rate
+  limit: 1/5min and 6/hour, else `429 broadcast_rate_limited` +
+  `retryAfterSeconds`. Title <=100, body <=2000 chars.
+- `GET /api/admin/export/{users|topups|withdrawals|tickets}.csv` — CSV
+  attachment, header row, RFC 4180 + formula guard, newest first, internally
+  keyset-batched and capped at 10,000 rows (`X-Export-Truncated` header when
+  capped). No KYC document data, password hashes, session tokens, or provider
+  charge IDs; withdrawal destinations included (admin-queue parity).

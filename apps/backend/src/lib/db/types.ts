@@ -1,4 +1,4 @@
-// Mirrors migrations 0001-0013. Hand-kept in sync (no codegen wired up yet).
+// Mirrors migrations 0001-0014. Hand-kept in sync (no codegen wired up yet).
 
 export interface UserRow {
   telegram_id: string; // bigint comes back as string from postgres.js by default
@@ -12,6 +12,9 @@ export interface UserRow {
   /** Migration 0013 responsible-play limits; null = no limit. */
   daily_deposit_limit_usd: string | null;
   daily_ticket_spend_limit_usd: string | null;
+  /** Migration 0014 admin ban state; banned_at null = not banned. */
+  banned_at: Date | null;
+  ban_reason: string | null;
   created_at: Date;
 }
 
@@ -66,7 +69,8 @@ export type WalletTransactionType =
   | "referral_bonus"
   | "first_charge_bonus"
   | "withdrawal_hold"
-  | "withdrawal_refund";
+  | "withdrawal_refund"
+  | "admin_adjustment";
 
 export interface WalletTransactionRow {
   id: string;
