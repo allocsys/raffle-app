@@ -77,7 +77,7 @@ referralRoute.get("/", requireAuth("read"), async (c) => {
     `,
   ]);
 
-  const botUsername = c.env.BOT_USERNAME ?? "RaffleAppBot";
+  const botUsername = c.env.BOT_USERNAME ?? "SpinLetbot";
   const code = me?.referral_code ?? "";
   return c.json({
     referralCode: code,

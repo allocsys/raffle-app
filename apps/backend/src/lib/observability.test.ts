@@ -174,7 +174,7 @@ describe("env validation (item 21)", () => {
     DATABASE_URL: "postgres://user:pass@host:5432/raffle",
     MINIAPP_ORIGIN: "https://raffle-app-8uts.onrender.com",
     ADMIN_ORIGIN: "https://raffle-app-8uts.onrender.com",
-    BOT_USERNAME: "MadRafflebot",
+    BOT_USERNAME: "SpinLetbot",
     BOT_TOKEN: "123456789:" + "A".repeat(35),
     ADMIN_JWT_SECRET: "s".repeat(48),
     TELEGRAM_WEBHOOK_SECRET: "w".repeat(32),

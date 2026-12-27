@@ -55,7 +55,7 @@ describe("SponsorHub apply flow", () => {
     renderHub();
 
     expect(await screen.findByText("Run a raffle for your channel")).toBeInTheDocument();
-    expect(screen.getByText(/Add @MadRafflebot as an admin/)).toBeInTheDocument();
+    expect(screen.getByText(/Add @SpinLetbot as an admin/)).toBeInTheDocument();
 
     const input = screen.getByLabelText(/Your channel username/);
     fireEvent.change(input, { target: { value: "bad name!" } });
@@ -139,7 +139,7 @@ describe("SponsorHub approved dashboard", () => {
     expect(screen.getByRole("button", { name: "Pay escrow from wallet" })).toBeEnabled();
     expect(screen.getByText(/\$150\.00/)).toBeInTheDocument();
     // Share kit for the live campaign.
-    expect(screen.getByText("https://t.me/MadRafflebot?startapp=item_i2")).toBeInTheDocument();
+    expect(screen.getByText("https://t.me/SpinLetbot?startapp=item_i2")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy English post" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy Persian post" })).toBeInTheDocument();
     // Earnings summary: live $50 campaign locks $50 escrow, share still $0

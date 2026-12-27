@@ -51,7 +51,7 @@ admins trust us (we handle money/draw/support, they earn a revenue share).
 ### 1. Become a sponsor
 1. User opens "For channels" / Sponsor hub in Mini App.
 2. Submits channel link/username. Verification (must prove admin):
-   - Preferred: add @MadRafflebot as channel admin -> bot checks via getChatMember /
+   - Preferred: add @SpinLetbot as channel admin -> bot checks via getChatMember /
      getChatAdministrators that requester is admin/creator and bot can read members.
    - Fallback: post a one-time verification code in channel -> bot reads it.
 3. Platform admin approves sponsor (or auto-approve if bot-verified, Joe decision).

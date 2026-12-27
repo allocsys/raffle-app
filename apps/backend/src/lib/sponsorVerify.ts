@@ -2,7 +2,7 @@
 //
 // Two proofs of channel admin, both best-effort and fail-closed to manual
 // review (never auto-verify on error, timeout, or ambiguous response):
-//  1. Bot-admin check: @MadRafflebot added as channel admin, then
+//  1. Bot-admin check: @SpinLetbot added as channel admin, then
 //     getChatMember(channel, requester) must say creator/administrator
 //     AND getChatMember(channel, bot) must say administrator/creator
 //     (bot can read the channel). Also fetches getChat (title) and

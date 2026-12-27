@@ -100,7 +100,7 @@ describe("campaign response shaping", () => {
     expect(quote.ticketCount).toBe(130);
     expect(quote.thresholdTicketCount).toBe(100);
     expect(quote.escrowDueUsd).toBe(100);
-    const response = toCampaignResponse(campaign, quote, "MadRafflebot");
+    const response = toCampaignResponse(campaign, quote, "SpinLetbot");
     expect(response.status).toBe("pending_review");
     expect(response.quote?.ticketCount).toBe(130);
   });

@@ -16,7 +16,7 @@ suite("raffle hub (Postgres integration)", () => {
   const env = makeTestEnv({
     DATABASE_URL: url as string,
     SPONSOR_VERIFICATION_API: "off",
-    BOT_USERNAME: "MadRafflebot",
+    BOT_USERNAME: "SpinLetbot",
   });
   const base = 8_100_000_000 + Math.floor(Math.random() * 500_000_000);
   const sponsorUser = base;
