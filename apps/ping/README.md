@@ -6,7 +6,14 @@ doesn't sleep and deadline draws and refunds run on time.
 Deploy once (needs a Cloudflare account):
 
     cd apps/ping
+    npx wrangler@4 login
     npx wrangler@4 deploy
+
+Config is in `wrangler.jsonc`. If you deploy from the Cloudflare dashboard with a
+connected Git repo, set the root directory to `apps/ping`.
+
+Test locally with `npx wrangler@4 dev --test-scheduled`, then open
+`http://localhost:8787/__scheduled`.
 
 Check it under Workers > raffle-ping > Observability.
 
