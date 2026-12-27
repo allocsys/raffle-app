@@ -31,7 +31,11 @@ suite("sponsor channel proof (Postgres integration)", () => {
   const channel = `proof${base % 1_000_000}`;
 
   async function apply(userId: number) {
-    return request(env, "/api/sponsor/apply", jsonInit({ channel }, await sessionHeaders(userId, env)));
+    return request(
+      env,
+      "/api/sponsor/apply",
+      jsonInit({ channel }, await sessionHeaders(userId, env)),
+    );
   }
 
   afterAll(async () => {
@@ -53,7 +57,9 @@ suite("sponsor channel proof (Postgres integration)", () => {
       values (${squatter}, ${channel}, 'pending')`;
     proven.add(owner);
     expect((await apply(owner)).status).toBe(201);
-    const [old] = await sql<{ status: string }[]>`select status from sponsors where user_id = ${squatter}`;
+    const [old] = await sql<
+      { status: string }[]
+    >`select status from sponsors where user_id = ${squatter}`;
     expect(old?.status).toBe("rejected");
 
     proven.add(squatter);
