@@ -60,6 +60,8 @@ a 60s reconciler interval claims deadlines and retries pending outbox events
   ledger; the admin rate `platform_settings.usd_to_toman_rate` (toman per USD,
   1 toman = 10 rial, read via `GET /api/settings/rate`) is **locked at
   submission/request** and never re-read for that request.
+  With the opt-in auto mode (migration `0023`), the backend refreshes it every
+  5 minutes from Wallex, falling back to Nerkhsanj (`src/lib/usdRate.ts`).
   - Top-up: `POST /api/wallet/topup {method:"irr", amountRial, receiptReference, note?}`
     (`amountToman` alias x10; both must agree). Bounds 100,000..10^12 integer rial (0012).
     Quoted USD = `floor(amountRial/10/rate)` to the cent, credited exactly once on

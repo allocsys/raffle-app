@@ -3,13 +3,13 @@
 // different app, no relation. See design.md pattern notes: two stacked surface-1 cards ("Exchange
 // rate" and "New listing defaults"), each with a 13px text-secondary section label above (matching
 // wallet's section-label pattern); exchange rate card has inline currency labels either side of
-// the input plus a muted last-updated-by/when caption stating the rate is manual, not live-fed;
+// the input, an auto-update toggle and a muted last-updated/synced caption;
 // new-listing-defaults card is a 2-col ticket-price/margin grid with a caption clarifying it only
 // seeds new listings; single full-width save button, inline validation (danger text below field)
 // rather than a blocking disabled state.
 //
 // Backed by GET/PUT /admin/settings. Response contract: usdToTomanRate,
-// defaultTicketPriceUsd, defaultMarginPct as a whole percent, updatedBy/updatedAt.
+// usdRateAuto, usdRateSyncedAt, defaultTicketPriceUsd, defaultMarginPct as a whole percent, updatedBy/updatedAt.
 import { useEffect, useRef, useState } from "react";
 import { IconCash, IconChartBar, IconHeadset, IconRefresh, IconSettings, IconStar, IconTicket } from "@tabler/icons-react";
 import { useToast } from "@/components/feedback";
@@ -44,6 +44,8 @@ interface SettingsApiShape {
   defaultMarginPct: number;
   starsToUsdRate: number;
   referralBonusUsd?: number;
+  usdRateAuto?: boolean;
+  usdRateSyncedAt?: string | null;
   updatedBy: string | null;
   updatedAt: string; // ISO
 }
@@ -71,6 +73,7 @@ export function Settings() {
 
   const [settings, setSettings] = useState<SettingsApiShape | null>(null);
   const [rateInput, setRateInput] = useState("");
+  const [rateAuto, setRateAuto] = useState(false);
   const [ticketPriceInput, setTicketPriceInput] = useState("");
   const [marginInput, setMarginInput] = useState("");
   const [starsRateInput, setStarsRateInput] = useState("");
@@ -121,6 +124,7 @@ export function Settings() {
         const loaded = data.settings as SettingsApiShape;
         setSettings(loaded);
         setRateInput(String(loaded.usdToTomanRate));
+        setRateAuto(loaded.usdRateAuto ?? false);
         setTicketPriceInput(String(loaded.defaultTicketPriceUsd));
         setMarginInput(String(loaded.defaultMarginPct));
         setStarsRateInput(String(loaded.starsToUsdRate));
@@ -217,6 +221,7 @@ export function Settings() {
         token,
         body: {
           usdToTomanRate: rate,
+          usdRateAuto: rateAuto,
           defaultTicketPriceUsd: ticketPrice,
           defaultMarginPct: margin,
           starsToUsdRate: starsRate,
@@ -250,6 +255,8 @@ export function Settings() {
         : economicsResult.value;
       setEconomics(savedEconomics);
       setEconomicsInput(economicsInputs(savedEconomics));
+      // In auto mode the server keeps its own rate, so resync the field.
+      setRateInput(String((data.settings as SettingsApiShape).usdToTomanRate));
       if (!configRes.ok) {
         setSettings(data.settings as SettingsApiShape);
         setError(extractMessage(configData, "Rates saved, but payment config couldn't be saved."));
@@ -289,6 +296,7 @@ export function Settings() {
 
   const isDirty =
     rateInput !== String(settings.usdToTomanRate) ||
+    rateAuto !== (settings.usdRateAuto ?? false) ||
     ticketPriceInput !== String(settings.defaultTicketPriceUsd) ||
     marginInput !== String(settings.defaultMarginPct) ||
     starsRateInput !== String(settings.starsToUsdRate) ||
@@ -338,22 +346,33 @@ export function Settings() {
               min="0"
               step="1"
               value={rateInput}
+              disabled={rateAuto}
               onChange={(e) => setRateInput(e.target.value)}
               style={{ ...inputStyle, flex: 1 }}
             />
             <span style={{ fontSize: 13, color: "var(--text-muted)" }}>toman</span>
           </div>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 44, fontSize: 13 }}>
+            <input type="checkbox" checked={rateAuto} onChange={(e) => setRateAuto(e.target.checked)} />
+            Update automatically (Wallex, with Nerkhsanj as backup)
+          </label>
           <p style={{ fontSize: 11, color: "var(--text-muted)", margin: 0 }}>
-            {settings.updatedBy ? (
+            {settings.usdRateAuto ? (
+              <>
+                {settings.usdRateSyncedAt
+                  ? `Last synced ${new Date(settings.usdRateSyncedAt).toLocaleString()}.`
+                  : "Not synced yet."}
+              </>
+            ) : settings.updatedBy ? (
               <>
                 Last updated by {settings.updatedBy} on {formatUpdatedAt(settings.updatedAt)}.
               </>
             ) : (
               <>Not yet updated by an admin — showing the seeded default.</>
             )}{" "}
-            This is a manual rate — it is not fed live from any exchange. Toman top-ups and
-            withdrawals lock this rate at submission (convert-at-deposit): changing it only
-            affects new requests, never ones already submitted.
+            Automatic mode checks the USDT rate every 5 minutes; turn it off to set the rate by
+            hand. Toman top-ups and withdrawals lock the rate at submission, so a change only
+            affects new requests.
             {Number(rateInput) > 0 && (
               <>
                 {" "}

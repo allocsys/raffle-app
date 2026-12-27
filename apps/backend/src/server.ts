@@ -3,7 +3,8 @@ import { app } from "@/index";
 import { envFromProcess, parsePort } from "@/lib/env";
 import { logger, reportError } from "@/lib/logger";
 import { awaitInflightDispatches, setOutboxProcessor } from "@/lib/outbox";
-import { closeDbClient } from "@/lib/db/client";
+import { closeDbClient, createDbClient } from "@/lib/db/client";
+import { syncUsdRate } from "@/lib/usdRate";
 import { checkDeadlines, processMessage } from "@/queues/consumer";
 import { Bot } from "grammy";
 import { telegramFetch } from "@/lib/telegramDelivery";
@@ -33,6 +34,15 @@ function reconcile(): Promise<void> {
   return reconciling;
 }
 void reconcile();
+
+// No-op unless the admin turned on the automatic USD rate.
+function syncRate(): void {
+  void syncUsdRate(createDbClient(env)).catch((err) =>
+    reportError(err, { msg: "usd_rate_sync_failed" }, env),
+  );
+}
+syncRate();
+const rateTimer = setInterval(syncRate, 5 * 60_000);
 
 // Point the bot menu button at the Mini App static service (MINIAPP_ORIGIN).
 // Best effort: a placeholder/invalid token must not block boot.
@@ -66,6 +76,7 @@ async function shutdown(signal: string): Promise<void> {
   shuttingDown = true;
   logger.info("shutdown_draining", { signal, budgetMs: SHUTDOWN_DRAIN_BUDGET_MS });
   clearInterval(reconcileTimer);
+  clearInterval(rateTimer);
   const deadline = Date.now() + SHUTDOWN_DRAIN_BUDGET_MS;
   const remaining = () => Math.max(0, deadline - Date.now());
 
