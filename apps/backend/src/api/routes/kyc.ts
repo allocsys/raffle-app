@@ -5,6 +5,7 @@ import type { KycSubmissionRow } from "@/lib/db/types";
 import { requireAuth } from "@/api/middleware/auth";
 import { boundedString, isHttpsUrl, parseJsonBody } from "@/lib/http";
 import { sha256Hex } from "@/lib/draw/fairness";
+import { validateDateOfBirth } from "@/lib/gapfill";
 
 export const kycRoute = new Hono<{ Bindings: Env }>();
 
@@ -68,18 +69,12 @@ kycRoute.post("/", requireAuth("write"), async (c) => {
   const idType = boundedString(body.idType ?? body.documentType, 50);
   if (!idType) return c.json({ error: "id_type_required" }, 400);
 
-  let dateOfBirth: string | null = null;
-  if (body.dateOfBirth !== undefined && body.dateOfBirth !== null && body.dateOfBirth !== "") {
-    if (typeof body.dateOfBirth !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.dateOfBirth)) {
-      return c.json({ error: "invalid_date_of_birth" }, 400);
-    }
-    const dob = new Date(`${body.dateOfBirth}T00:00:00Z`);
-    const ageYears = (Date.now() - dob.getTime()) / (365.25 * 24 * 3600 * 1000);
-    if (Number.isNaN(dob.getTime()) || ageYears < 0 || ageYears > 120) {
-      return c.json({ error: "invalid_date_of_birth" }, 400);
-    }
-    dateOfBirth = body.dateOfBirth;
-  }
+  // Optional DOB, but when supplied it must be a real, non-future date and the
+  // user must be 18+ (exact 18th birthday passes). KYC stays optional and never
+  // blocks buying; this only gates the KYC submission itself.
+  const dobResult = validateDateOfBirth(body.dateOfBirth);
+  if (!dobResult.ok) return c.json({ error: dobResult.error }, 400);
+  const dateOfBirth = dobResult.dateOfBirth;
 
   const documentReference =
     body.documentReference === undefined || body.documentReference === null || body.documentReference === ""

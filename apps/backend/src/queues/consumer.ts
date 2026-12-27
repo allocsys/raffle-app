@@ -15,6 +15,12 @@ import {
   loadNotificationPreferences,
 } from "@/lib/outbox";
 import { shouldDeliver } from "@/lib/notificationPrefs";
+import {
+  ALMOST_FULL_THRESHOLD_RATIO,
+  ENDING_SOON_WINDOW_MS,
+  watchlistAlertKinds,
+  watchlistAlertNotification,
+} from "@/lib/gapfill";
 
 // In-process job processor + reconciler (Render: no external queue/cron).
 //  - execute_draw: commit-reveal draw / reroll / refund (idempotent).
@@ -132,6 +138,15 @@ export async function checkDeadlines(env: Env): Promise<void> {
     `;
     for (const { id } of stranded) await enqueueOutbox(tx, { type: "execute_draw", itemId: id });
   });
+
+  // Watchlist ending-soon / almost-full alerts (deduped per user+item+kind,
+  // notification preferences honoured by enqueueNotification). Best-effort:
+  // an alert failure must not block deadline draws or outbox dispatch.
+  try {
+    await processWatchlistAlerts(sql);
+  } catch (err) {
+    console.error("watchlist alerts failed", err);
+  }
 
   // Expire stale Stars invoices.
   await sql`
@@ -267,3 +282,88 @@ async function refundItem(tx: postgres.TransactionSql, item: ItemRow): Promise<v
 }
 
 export type { DbClient };
+
+/**
+ * Watchlist alerts, run by the reconciler interval (~60s):
+ *  - ending_soon: live item ends within the final hour.
+ *  - almost_full: tickets_sold >= 90% of reroll_threshold (required ticket
+ *    count) but still below it.
+ * Each kind fires at most once per user+item ever: watchlist_alerts' primary key
+ * is claimed first, and a notification is enqueued only when the claim inserts.
+ * Muted users (drawResults preference off) get the in-app record as 'skipped'
+ * with no Telegram delivery, and the dedupe slot is still consumed (no spam
+ * when they unmute later).
+ */
+export async function processWatchlistAlerts(sql: DbClient, now: Date = new Date()): Promise<number> {
+  const endingSoonCutoff = new Date(now.getTime() + ENDING_SOON_WINDOW_MS);
+  const candidates = await sql<
+    {
+      user_id: string;
+      item_id: string;
+      title: string;
+      status: string;
+      is_paused: boolean;
+      starts_at: Date | null;
+      ends_at: Date;
+      tickets_sold: number;
+      reroll_threshold: number;
+    }[]
+  >`
+    select w.user_id, i.id as item_id, i.title, i.status, i.is_paused,
+           i.starts_at, i.ends_at, i.tickets_sold, i.reroll_threshold
+    from watchlist_items w
+    join items i on i.id = w.item_id
+    where i.status = 'open' and i.is_paused = false
+      and (i.starts_at is null or i.starts_at <= ${now})
+      and i.ends_at > ${now}
+      and (
+        i.ends_at <= ${endingSoonCutoff}
+        or (i.reroll_threshold > 0
+            and i.tickets_sold >= ceil(i.reroll_threshold * ${ALMOST_FULL_THRESHOLD_RATIO})
+            and i.tickets_sold < i.reroll_threshold)
+      )
+    limit 500
+    -- cache-bust: now()
+  `;
+  let sent = 0;
+  for (const row of candidates) {
+    const kinds = watchlistAlertKinds(
+      {
+        status: row.status,
+        isPaused: row.is_paused,
+        startsAt: row.starts_at,
+        endsAt: row.ends_at,
+        ticketsSold: row.tickets_sold,
+        rerollThreshold: row.reroll_threshold,
+      },
+      now,
+    );
+    for (const kind of kinds) {
+      const claimed = await sql.begin(async (tx) => {
+        const [inserted] = await tx<{ user_id: string }[]>`
+          insert into watchlist_alerts (user_id, item_id, kind)
+          values (${row.user_id}, ${row.item_id}, ${kind})
+          on conflict (user_id, item_id, kind) do nothing
+          returning user_id
+        `;
+        if (!inserted) return false;
+        const note = watchlistAlertNotification(kind, {
+          id: row.item_id,
+          title: row.title,
+          ticketsSold: row.tickets_sold,
+          rerollThreshold: row.reroll_threshold,
+        });
+        await enqueueNotification(tx, {
+          userId: row.user_id,
+          type: note.type,
+          title: note.title,
+          body: note.body,
+          metadata: note.metadata,
+        });
+        return true;
+      });
+      if (claimed) sent++;
+    }
+  }
+  return sent;
+}

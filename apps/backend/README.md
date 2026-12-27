@@ -45,7 +45,7 @@ a 60s reconciler interval claims deadlines and retries pending outbox events
   1 toman = 10 rial, read via `GET /api/settings/rate`) is **locked at
   submission/request** and never re-read for that request.
   - Top-up: `POST /api/wallet/topup {method:"irr", amountRial, receiptReference, note?}`
-    (`amountToman` alias x10; both must agree). Bounds 10,000..10^12 integer rial.
+    (`amountToman` alias x10; both must agree). Bounds 100,000..10^12 integer rial (0012).
     Quoted USD = `floor(amountRial/10/rate)` to the cent, credited exactly once on
     admin approval. Admin may correct `amountRial` on approve; USD is recalculated
     with the same locked rate. Duplicate receipt reference -> 409.
@@ -56,7 +56,9 @@ a 60s reconciler interval claims deadlines and retries pending outbox events
     hold exactly once. Idempotency-key replay never double-holds.
   - USD flows are unchanged; `currency` defaults to `USD` when omitted (legacy
     `{method:"irr", amountUsd}` is still a USD manual flow).
-- **KYC** is optional and manual; it never blocks buying. Submitted document data URLs
+- **KYC** is optional and manual; it never blocks buying. A supplied `dateOfBirth`
+  must be a real, non-future date and 18+ (exact 18th birthday passes), else
+  `400 under_18` / `invalid_date_of_birth`. Submitted document data URLs
   are hashed (SHA-256) and only metadata/reference/hash are stored — raw document bytes
   are never written to Postgres.
 - **Referrals**: opaque per-user codes; bonus (`platform_settings.referral_bonus_usd`,
@@ -125,3 +127,34 @@ skipped unless `TEST_DATABASE_URL` points at a disposable migrated test database
 (never production): `DATABASE_URL=<test-db> npm run migrate` then
 `TEST_DATABASE_URL=<test-db> npm test`. Route-level concurrency against a live DB
 still needs staging verification before real-money launch.
+
+Gap-fill (migration `0013`, additive + idempotent):
+
+- `GET /api/wallet/notifications?limit=&cursor=` — items add `read`/`readAt`,
+  response adds total `unreadCount` and `nextCursor`.
+  `POST /api/wallet/notifications/:id/read` (owner-only, idempotent, first
+  `read_at` kept; malformed 400, other/missing 404) and
+  `POST /api/wallet/notifications/read-all` -> `{ok, markedCount, unreadCount: 0}`.
+- `POST /api/wallet/topup/stars/quote {amountStars}` — quote only, creates no
+  top-up row/invoice; indicative rate/USD with 5-min freshness `expiresAt`. The
+  binding rate locks at confirm (`POST /api/wallet/topup {method:"stars",...}`).
+- `GET /api/settings/payment-config` (public) — admin-set manual payment
+  instructions per method (`bank_transfer|crypto|crypto_usdt|crypto_bnb|irr|other`,
+  null until set; no demo addresses), `supportUrl`, `supportUsername`,
+  `supportTelegramUrl`, `termsUrl`. Admin partial update:
+  `PUT /api/admin/settings/payment-config` (audit-logged); the same fields are
+  also accepted optionally in `PUT /api/admin/settings` and returned by
+  `GET /api/admin/settings`.
+- Watchlist alerts: the reconciler notifies watchers once per user+item+kind —
+  `watchlist_ending_soon` (final hour) and `watchlist_almost_full`
+  (`tickets_sold >= 90%` of `reroll_threshold`, below it) — deduped in
+  `watchlist_alerts`, honouring notification preferences (`drawResults`).
+- Responsible-play limits: `GET|PUT /api/me/limits`
+  (`dailyDepositLimitUsd`, `dailyTicketSpendLimitUsd`; 0/null = no limit).
+  UTC-day usage: deposits = pending+confirmed top-ups submitted today at
+  locked/quoted USD; ticket spend = purchases net of refunds today. Enforced at
+  top-up submission and ticket purchase under the user row lock with
+  `403 daily_deposit_limit_exceeded` / `daily_ticket_spend_limit_exceeded`
+  (`limitUsd`, `usedTodayUsd`, `remainingUsd`, `resetsAt`).
+- `GET /api/wallet/topup` and `GET /api/wallet/withdrawals` accept
+  `?limit=&cursor=` and return `nextCursor` (default page unchanged at 50).

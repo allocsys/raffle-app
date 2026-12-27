@@ -6,6 +6,7 @@ import { requireAuth } from "@/api/middleware/auth";
 import { isUuid, isValidIdempotencyKey, parseJsonBody } from "@/lib/http";
 import { roundUsd } from "@/lib/economics";
 import { dispatchOutbox, enqueueOutbox } from "@/lib/outbox";
+import { checkTicketSpendLimit, type LimitBreach } from "@/lib/limits";
 
 export const ticketsRoute = new Hono<{ Bindings: Env }>();
 
@@ -75,6 +76,10 @@ ticketsRoute.post("/:itemId/tickets", requireAuth("write"), async (c) => {
       if (quantity > remaining) throw new RouteError(409, "not_enough_tickets_remaining");
 
       const totalCostUsd = roundUsd(Number(item.ticket_price_usd) * quantity);
+      // Responsible-play daily ticket-spend limit (user row already locked above,
+      // so concurrent purchases serialize against the same usage figure).
+      const breach = await checkTicketSpendLimit(tx, telegramUser.id, totalCostUsd);
+      if (breach) throw new RouteError(403, breach.error, breach);
       const [wallet] = await tx<{ balance: string }[]>`
         select coalesce(sum(amount_usd), 0) as balance
         from wallet_transactions where user_id = ${telegramUser.id}
@@ -124,15 +129,29 @@ ticketsRoute.post("/:itemId/tickets", requireAuth("write"), async (c) => {
       result.replay ? 200 : 201,
     );
   } catch (err) {
-    if (err instanceof RouteError) return c.json({ error: err.code }, err.status);
+    if (err instanceof RouteError) {
+      return c.json(
+        err.limit
+          ? {
+              error: err.limit.error,
+              limitUsd: err.limit.limitUsd,
+              usedTodayUsd: err.limit.usedTodayUsd,
+              remainingUsd: err.limit.remainingUsd,
+              resetsAt: err.limit.resetsAt,
+            }
+          : { error: err.code },
+        err.status,
+      );
+    }
     throw err;
   }
 });
 
 class RouteError extends Error {
   constructor(
-    public status: 400 | 402 | 404 | 409,
+    public status: 400 | 402 | 403 | 404 | 409,
     public code: string,
+    public limit?: LimitBreach,
   ) {
     super(code);
   }

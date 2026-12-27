@@ -1,4 +1,4 @@
-// Mirrors migrations 0001-0011. Hand-kept in sync (no codegen wired up yet).
+// Mirrors migrations 0001-0013. Hand-kept in sync (no codegen wired up yet).
 
 export interface UserRow {
   telegram_id: string; // bigint comes back as string from postgres.js by default
@@ -9,6 +9,9 @@ export interface UserRow {
   referred_by: string | null;
   referral_code: string | null;
   kyc_status: "none" | "pending" | "verified" | "rejected";
+  /** Migration 0013 responsible-play limits; null = no limit. */
+  daily_deposit_limit_usd: string | null;
+  daily_ticket_spend_limit_usd: string | null;
   created_at: Date;
 }
 
@@ -174,6 +177,11 @@ export interface PlatformSettingsRow {
   default_margin_pct: string;
   stars_to_usd_rate: string;
   referral_bonus_usd: string;
+  /** Migration 0013 admin payment/support config; empty/null until admin sets. */
+  payment_instructions: Record<string, string>;
+  support_url: string | null;
+  support_username: string | null;
+  terms_url: string | null;
   updated_at: Date;
   updated_by: string | null;
 }
@@ -184,4 +192,19 @@ export interface NotificationPreferencesRow {
   wallet_activity: boolean;
   marketing: boolean;
   updated_at: Date;
+}
+
+export interface NotificationRow {
+  id: string;
+  user_id: string;
+  type: string;
+  title: string;
+  body: string;
+  metadata: Record<string, unknown>;
+  status: "pending" | "sent" | "failed" | "skipped";
+  attempts: number;
+  /** Migration 0013 server-side read-state; null = unread. */
+  read_at: Date | null;
+  created_at: Date;
+  sent_at: Date | null;
 }

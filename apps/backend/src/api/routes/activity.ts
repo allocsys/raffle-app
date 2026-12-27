@@ -11,6 +11,8 @@ import {
   type NotificationPreferences,
 } from "@/lib/notificationPrefs";
 import { toItemResponse } from "@/api/routes/items";
+import { parseLimitsUpdate } from "@/lib/gapfill";
+import { limitsResponse, loadDailyUsage, loadUserLimits } from "@/lib/limits";
 
 export const activityRoute = new Hono<{ Bindings: Env }>();
 
@@ -244,4 +246,37 @@ activityRoute.put("/notification-preferences", requireAuth("write"), async (c) =
     returning *
   `;
   return c.json({ preferences: prefsResponse(row) });
+});
+
+// GET /api/me/limits -> { limits: {dailyDepositLimitUsd, dailyTicketSpendLimitUsd},
+//   usage: {depositUsedTodayUsd, ticketSpendUsedTodayUsd, depositRemainingTodayUsd,
+//           ticketSpendRemainingTodayUsd, dayStartUtc, resetsAt} }
+// Null limit = no limit. Usage is per UTC day (see lib/limits.ts for what counts).
+activityRoute.get("/limits", requireAuth("read"), async (c) => {
+  const sql = createDbClient(c.env);
+  const [limits, usage] = await Promise.all([
+    loadUserLimits(sql, c.var.telegramUser.id),
+    loadDailyUsage(sql, c.var.telegramUser.id),
+  ]);
+  return c.json(limitsResponse(limits, usage));
+});
+
+// PUT /api/me/limits { dailyDepositLimitUsd?, dailyTicketSpendLimitUsd? }
+// Partial update; 0/null clears a limit. Lowering below today's usage is allowed
+// and blocks further deposits/purchases until UTC midnight. Same response as GET.
+activityRoute.put("/limits", requireAuth("write"), async (c) => {
+  const body = await parseJsonBody<Record<string, unknown>>(c.req);
+  if (!body) return c.json({ error: "invalid_json" }, 400);
+  const sql = createDbClient(c.env);
+  const current = await loadUserLimits(sql, c.var.telegramUser.id);
+  const parsed = parseLimitsUpdate(body, current);
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  await sql`
+    update users
+    set daily_deposit_limit_usd = ${parsed.value.dailyDepositLimitUsd},
+        daily_ticket_spend_limit_usd = ${parsed.value.dailyTicketSpendLimitUsd}
+    where telegram_id = ${c.var.telegramUser.id}
+  `;
+  const usage = await loadDailyUsage(sql, c.var.telegramUser.id);
+  return c.json(limitsResponse(parsed.value, usage));
 });

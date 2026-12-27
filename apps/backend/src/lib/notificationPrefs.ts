@@ -16,7 +16,12 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
 export type NotificationCategory = keyof NotificationPreferences;
 
 export function notificationCategory(type: string): NotificationCategory {
-  if (type.startsWith("draw_") || type === "item_ending" || type === "item_started") {
+  if (
+    type.startsWith("draw_") ||
+    type.startsWith("watchlist_") ||
+    type === "item_ending" ||
+    type === "item_started"
+  ) {
     return "drawResults";
   }
   if (type.startsWith("marketing") || type.startsWith("promo")) return "marketing";

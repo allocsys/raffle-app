@@ -33,6 +33,8 @@ suite("money paths (Postgres integration)", () => {
     await sql`delete from wallet_transactions where user_id = ${userId}`;
     await sql`delete from wallet_topup_requests where user_id = ${userId}`;
     await sql`delete from notification_preferences where user_id = ${userId}`;
+    await sql`delete from watchlist_alerts where user_id = ${userId}`;
+    await sql`delete from notifications where user_id = ${userId}`;
     await sql`delete from items where id = ${itemId}`;
     await sql`delete from users where telegram_id = ${userId}`;
     await sql.end({ timeout: 5 });
@@ -91,5 +93,53 @@ suite("money paths (Postgres integration)", () => {
     const [row] = await sql<{ draw_results: boolean; marketing: boolean }[]>`
       select draw_results, marketing from notification_preferences where user_id = ${userId}`;
     expect(row).toEqual({ draw_results: true, marketing: true });
+  });
+
+  it("migration 0013: notification read_at starts null and first read sticks", async () => {
+    const [n] = await sql<{ id: string; read_at: Date | null }[]>`
+      insert into notifications (user_id, type, title, body)
+      values (${userId}, 'test', 't', 'b') returning id, read_at`;
+    expect(n?.read_at).toBeNull();
+    const [first] = await sql<{ read_at: Date }[]>`
+      update notifications set read_at = coalesce(read_at, now())
+      where id = ${n?.id ?? ''} and user_id = ${userId} returning read_at`;
+    const [second] = await sql<{ read_at: Date }[]>`
+      update notifications set read_at = coalesce(read_at, now() + interval '1 hour')
+      where id = ${n?.id ?? ''} and user_id = ${userId} returning read_at`;
+    expect(new Date(second?.read_at as Date).getTime()).toBe(
+      new Date(first?.read_at as Date).getTime(),
+    );
+  });
+
+  it("migration 0013: limits default null, positive-only; config defaults empty", async () => {
+    const [user] = await sql<
+      { daily_deposit_limit_usd: string | null; daily_ticket_spend_limit_usd: string | null }[]
+    >`select daily_deposit_limit_usd, daily_ticket_spend_limit_usd
+      from users where telegram_id = ${userId}`;
+    expect(user).toEqual({ daily_deposit_limit_usd: null, daily_ticket_spend_limit_usd: null });
+    await expect(
+      sql`update users set daily_deposit_limit_usd = 0 where telegram_id = ${userId}`,
+    ).rejects.toThrow();
+    const [settings] = await sql<{ payment_instructions: unknown }[]>`
+      select payment_instructions from platform_settings where id = true`;
+    expect(settings?.payment_instructions).toBeTypeOf("object");
+  });
+
+  it("migration 0013: watchlist alert dedupe claims each kind once", async () => {
+    const first = await sql`
+      insert into watchlist_alerts (user_id, item_id, kind)
+      values (${userId}, ${itemId}, 'ending_soon')
+      on conflict (user_id, item_id, kind) do nothing returning user_id`;
+    const second = await sql`
+      insert into watchlist_alerts (user_id, item_id, kind)
+      values (${userId}, ${itemId}, 'ending_soon')
+      on conflict (user_id, item_id, kind) do nothing returning user_id`;
+    const otherKind = await sql`
+      insert into watchlist_alerts (user_id, item_id, kind)
+      values (${userId}, ${itemId}, 'almost_full')
+      on conflict (user_id, item_id, kind) do nothing returning user_id`;
+    expect(first.length).toBe(1);
+    expect(second.length).toBe(0);
+    expect(otherKind.length).toBe(1);
   });
 });
