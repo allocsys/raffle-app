@@ -70,7 +70,12 @@ function AppInner() {
       // a generic localized message. Background refresh failures keep stale data.
       if (initial) setItemsError(true);
     } finally {
-      if (initial) setItemsLoading(false);
+      if (initial) {
+        setItemsLoading(false);
+        // First load settled (success or error): dismiss the static intro
+        // splash that covered backend cold-start time.
+        (window as any).__raffleSplashDone?.();
+      }
     }
   }, []);
 
