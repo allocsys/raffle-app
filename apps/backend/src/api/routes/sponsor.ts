@@ -147,7 +147,7 @@ sponsorRoute.post(
         avatarFileId = result.avatarFileId;
       }
       if (proofRequired && !botVerified) {
-        const bot = (c.env.BOT_USERNAME ?? "MadRafflebot").replace(/^@/, "");
+        const bot = (c.env.BOT_USERNAME ?? "SpinLetbot").replace(/^@/, "");
         throw new RouteError(403, "channel_proof_required", undefined, {
           reason: botCheckReason,
           message: `Add @${bot} as an admin of your channel, then apply again. You must be an admin of the channel yourself.`,
@@ -206,7 +206,7 @@ sponsorRoute.post(
             botCheckReason,
             instructions: botVerified
               ? "Channel admin confirmed via bot. Your application is in manual review."
-              : `Add @${(c.env.BOT_USERNAME ?? "MadRafflebot").replace(/^@/, "")} as a channel admin, or post the code ${code} in your channel within 24 hours. Then wait for manual review.`,
+              : `Add @${(c.env.BOT_USERNAME ?? "SpinLetbot").replace(/^@/, "")} as a channel admin, or post the code ${code} in your channel within 24 hours. Then wait for manual review.`,
           },
         },
         existing ? 200 : 201,

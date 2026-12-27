@@ -11,7 +11,7 @@
 // ticket price, as it always does at $1). Below threshold buyers are
 // refunded and the escrow returns to the sponsor in full.
 
-export const SPONSOR_BOT_USERNAME = "MadRafflebot";
+export const SPONSOR_BOT_USERNAME = "SpinLetbot";
 export const TICKET_PRICE_USD = 1;
 export const SPONSOR_MARGIN_PCT = 30;
 export const PRIZE_MIN_USD = 10;

@@ -432,16 +432,16 @@ describe("escrow validation", () => {
 
 describe("share kit", () => {
   it("deep link prefers backend link, falls back to bot startapp", () => {
-    expect(campaignDeepLink({ shareLink: "https://t.me/MadRafflebot?startapp=item_9", id: "c1" })).toBe(
-      "https://t.me/MadRafflebot?startapp=item_9",
+    expect(campaignDeepLink({ shareLink: "https://t.me/SpinLetbot?startapp=item_9", id: "c1" })).toBe(
+      "https://t.me/SpinLetbot?startapp=item_9",
     );
     expect(campaignDeepLink({ itemId: "i9", id: "c1" })).toBe(
-      "https://t.me/MadRafflebot?startapp=item_i9",
+      "https://t.me/SpinLetbot?startapp=item_i9",
     );
     expect(campaignDeepLink({ shareLink: "http://evil.example", id: "c1" })).toBe(
-      "https://t.me/MadRafflebot?startapp=item_c1",
+      "https://t.me/SpinLetbot?startapp=item_c1",
     );
-    expect(campaignDeepLink({ id: "" })).toBe("https://t.me/MadRafflebot");
+    expect(campaignDeepLink({ id: "" })).toBe("https://t.me/SpinLetbot");
   });
 
   it("channel post text EN/FA includes title, prize, link", () => {

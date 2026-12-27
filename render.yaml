@@ -36,7 +36,7 @@ services:
       - key: ADMIN_ORIGIN
         value: https://raffle-app-8uts.onrender.com
       - key: BOT_USERNAME
-        value: MadRafflebot
+        value: SpinLetbot
       - key: BOT_TOKEN
         sync: false
       - key: ADMIN_JWT_SECRET
