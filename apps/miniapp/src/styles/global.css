@@ -317,3 +317,12 @@ body {
   position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap;
 }
+
+/* Onboarding motion (28 Dec 2026): art float + card content stagger, always on */
+@keyframes ob-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+.ob-art svg { animation: ob-float 3.2s ease-in-out infinite; }
+.ob-card .ob-title { animation: ob-rise-in 0.45s 0.08s ease both; }
+.ob-card .ob-body { animation: ob-rise-in 0.45s 0.16s ease both; }
+.ob-dot span { transition: width 0.3s ease, background 0.3s ease; }
+.ob-channel { width: 100%; min-height: 48px; margin-top: 8px; border-radius: var(--radius-sm); border: 1.5px solid var(--gold); background: transparent; color: var(--gold-text); font-weight: 700; font-size: 15px; cursor: pointer; }
+.ob-channel:active { transform: scale(0.98); }

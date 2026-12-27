@@ -148,10 +148,12 @@ function AppInner() {
     }
   }, [itemsLoading, route.screen]);
 
-  function handleOnboardingClose(finished: boolean) {
+  function handleOnboardingClose(finished: boolean, goSponsor?: boolean) {
     markOnboardingSeen();
     setOnboardingMode(null);
-    if (finished) {
+    if (goSponsor) {
+      setRoute({ screen: "sponsor" });
+    } else if (finished) {
       // "Get started" drops into the feed (also from a Profile replay).
       setRoute({ screen: "tabs" });
       setActiveTab("feed");
