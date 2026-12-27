@@ -13,6 +13,7 @@ import {
   sortFeedItems,
   ticketsLeft,
   type FeedSort,
+  type FeedSourceFilter,
 } from "@/lib/feed";
 import { haptic } from "@/lib/telegram";
 import { useNow } from "@/lib/ticker";
@@ -244,7 +245,7 @@ function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => v
           <ProgressRing pct={pct} label={`${pct}%`} />
         </div>
 
-        <ProgressBar pct={pct} hot={isAlmostFull(item)} />
+        <ProgressBar pct={pct} hot={isAlmostFull(item)} label={strings.feed.salesProgress} />
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
           <div>
@@ -294,6 +295,7 @@ export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem, o
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<FeedSort>("ending");
   const [category, setCategory] = useState<string | null>(null);
+  const [source, setSource] = useState<FeedSourceFilter>("all");
   const [pullY, setPullY] = useState(0);
   const touchStartY = useRef<number | null>(null);
 
@@ -302,10 +304,15 @@ export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem, o
   const liveItems = useMemo(() => items.filter((item) => isPurchasable(item)), [items]);
   const categories = useMemo(() => feedCategories(liveItems), [liveItems]);
   const visible = useMemo(
-    () => sortFeedItems(filterFeedItems(liveItems, query, category), sort),
-    [liveItems, query, category, sort],
+    () => sortFeedItems(filterFeedItems(liveItems, query, category, source), sort),
+    [liveItems, query, category, source, sort],
   );
-  const filtering = query.trim() !== "" || category !== null;
+  const filtering = query.trim() !== "" || category !== null || source !== "all";
+  const clearFilters = () => {
+    setQuery("");
+    setCategory(null);
+    setSource("all");
+  };
   const featured = filtering ? undefined : pickFeatured(visible);
   const restItems = featured ? visible.filter((item) => item.id !== featured.id) : visible;
 
@@ -379,9 +386,10 @@ export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem, o
         />
       </label>
 
-      <div className="no-scrollbar" style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 2 }} role="tablist" aria-label="Sort">
+      <div className="no-scrollbar" style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 2 }} role="group" aria-label={strings.feed.sortGroup}>
         {SORTS.map((key) => (
           <button
+            type="button"
             key={key}
             className="chip"
             data-active={sort === key}
@@ -396,13 +404,47 @@ export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem, o
         ))}
       </div>
 
+      <div className="no-scrollbar" style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 2 }} role="group" aria-label={strings.feed.sourceGroup}>
+        <button
+          type="button"
+          className="chip"
+          data-active={source === "all"}
+          aria-pressed={source === "all"}
+          onClick={() => {
+            haptic("select");
+            setSource("all");
+          }}
+        >
+          {strings.feed.allCategories}
+        </button>
+        <button
+          type="button"
+          className="chip"
+          data-active={source === "sponsored"}
+          aria-pressed={source === "sponsored"}
+          onClick={() => {
+            haptic("select");
+            setSource("sponsored");
+          }}
+        >
+          {strings.feed.sponsoredOnly}
+        </button>
+      </div>
+
       {categories.length > 0 && (
-        <div className="no-scrollbar" style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 2 }}>
-          <button className="chip" data-active={category === null} onClick={() => setCategory(null)}>
+        <div className="no-scrollbar" style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 2 }} role="group" aria-label={strings.feed.categoryGroup}>
+          <button
+            type="button"
+            className="chip"
+            data-active={category === null}
+            aria-pressed={category === null}
+            onClick={() => setCategory(null)}
+          >
             {strings.feed.allCategories}
           </button>
           {categories.map((cat) => (
             <button
+              type="button"
               key={cat}
               className="chip"
               data-active={category === cat}
@@ -428,12 +470,10 @@ export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem, o
 
       {!loading && !error && liveItems.length > 0 && visible.length === 0 && (
         <EmptyState
-          headline={strings.feed.noResults}
+          headline={source === "sponsored" ? strings.feed.noSponsored : strings.feed.noResults}
+          body={source === "sponsored" ? strings.feed.noSponsoredBody : undefined}
           actionLabel={strings.feed.clearFilters}
-          onAction={() => {
-            setQuery("");
-            setCategory(null);
-          }}
+          onAction={clearFilters}
         />
       )}
 

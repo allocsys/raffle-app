@@ -17,13 +17,15 @@ import {
   IconSpeakerphone,
 } from "@tabler/icons-react";
 import { AmountSlider } from "@/components/AmountSlider";
-import { EmptyState, ErrorState, ProgressBar, SectionHeader } from "@/components/ui";
+import { EmptyState, ErrorState, SectionHeader } from "@/components/ui";
 import { apiFetch, newIdempotencyKey } from "@/lib/api";
 import { useLanguage, Countdown, Ltr, Num, type Strings } from "@/lib/i18n";
 import {
+  campaignSalesProgress,
   canPayEscrowFromWallet,
   campaignDeepLink,
   channelPostText,
+  channelPostVariants,
   channelUrl,
   isHttpsUrl,
   mergeCampaignStats,
@@ -33,6 +35,7 @@ import {
   parseChannelUsername,
   projectedShareUsd,
   quoteCampaign,
+  sponsorEarningsSummary,
   sponsorPrizeCapUsd,
   validateCampaignForm,
   validateManualEscrow,
@@ -42,6 +45,7 @@ import {
   PRIZE_MIN_USD,
   type CampaignFormError,
   type CampaignStatus,
+  type ShareVariantKind,
   type Sponsor,
   type SponsorCampaign,
   type SponsorQuote,
@@ -62,6 +66,7 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
   const [campaigns, setCampaigns] = useState<SponsorCampaign[]>(hubCache?.campaigns ?? []);
   const [loading, setLoading] = useState(!hubCache);
   const [loadError, setLoadError] = useState(false);
+  const [campaignsError, setCampaignsError] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [balanceUsd, setBalanceUsd] = useState<number | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -91,20 +96,32 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const me = normalizeSponsor(await res.json().catch(() => null));
-      let list: SponsorCampaign[] = [];
+      let list: SponsorCampaign[] = hubCache?.campaigns ?? [];
+      let listError = false;
       if (me) {
-        const campaignsRes = await apiFetch("/api/sponsor/campaigns");
-        if (campaignsRes.ok) {
-          list = normalizeCampaigns(await campaignsRes.json().catch(() => null));
-          list = await mergeStats(list);
-        } else if (campaignsRes.status !== 404 && campaignsRes.status !== 501) {
-          throw new Error(`HTTP ${campaignsRes.status}`);
+        try {
+          const campaignsRes = await apiFetch("/api/sponsor/campaigns");
+          if (campaignsRes.ok) {
+            list = normalizeCampaigns(await campaignsRes.json().catch(() => null));
+            list = await mergeStats(list);
+          } else if (campaignsRes.status === 404 || campaignsRes.status === 501) {
+            list = [];
+          } else {
+            // Keep the sponsor surface (and any cached campaigns) instead of
+            // blanking the whole hub for a campaigns-list failure.
+            listError = true;
+          }
+        } catch {
+          listError = true;
         }
+      } else {
+        list = [];
       }
       if (mountedRef.current) {
         setSponsor(me);
         setCampaigns(list);
-        hubCache = { sponsor: me, campaigns: list };
+        setCampaignsError(listError);
+        if (!listError) hubCache = { sponsor: me, campaigns: list };
       }
     } catch {
       if (mountedRef.current && !hubCache) setLoadError(true);
@@ -168,7 +185,7 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
             haptic("tap");
             onBack?.();
           }}
-          style={{ background: "none", border: "none", color: "var(--text-2)", fontSize: 13, cursor: "pointer", padding: 0, minHeight: 44, textAlign: "start" }}
+          style={{ background: "none", border: "none", color: "var(--text-2)", fontSize: 13, cursor: "pointer", padding: "0 8px", marginInlineStart: -8, minHeight: 44, minWidth: 44, textAlign: "start" }}
         >
           {dir === "rtl" ? "→" : "←"} {t.back}
         </button>
@@ -196,9 +213,9 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
 
       {loading ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }} role="status" aria-label={t.loading}>
-          <div className="skeleton" style={{ height: 170, borderRadius: "var(--radius-card)" }} />
-          <div className="skeleton" style={{ height: 120, borderRadius: "var(--radius-card)" }} />
-          <div className="skeleton" style={{ height: 72, borderRadius: "var(--radius-card)" }} />
+          <div className="skeleton" style={{ height: 132, borderRadius: "var(--radius-card)" }} />
+          <div className="skeleton" style={{ height: 116, borderRadius: "var(--radius-card)" }} />
+          <div className="skeleton" style={{ height: 180, borderRadius: "var(--radius-card)" }} />
         </div>
       ) : loadError ? (
         <ErrorState message={t.loadError} onRetry={() => setReloadKey((k) => k + 1)} />
@@ -240,9 +257,21 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
           )}
           {(sponsor.status === "approved" || sponsor.status === "banned" || campaigns.length > 0) && (
             <section style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {(campaigns.length > 0 ||
+                sponsor.totalEarnedUsd != null ||
+                sponsor.escrowLockedUsd != null ||
+                sponsor.pendingShareUsd != null) && (
+                <EarningsSummary t={t} sponsor={sponsor} campaigns={campaigns} />
+              )}
               <SectionHeader>{t.myCampaigns}</SectionHeader>
-              {campaigns.length === 0 ? (
-                <EmptyState headline={t.noCampaigns} body={t.noCampaignsBody} />
+              {campaignsError && campaigns.length === 0 ? (
+                <ErrorState message={t.campaignsLoadError} onRetry={() => setReloadKey((k) => k + 1)} />
+              ) : campaigns.length === 0 ? (
+                <EmptyState
+                  icon={<IconSpeakerphone size={30} stroke={1.5} color="var(--gold-text)" aria-hidden="true" />}
+                  headline={t.noCampaigns}
+                  body={t.noCampaignsBody}
+                />
               ) : (
                 campaigns.map((campaign) => (
                   <CampaignCard
@@ -350,7 +379,8 @@ function CopyButton({ text, label, copiedLabel }: { text: string; label: string;
         }
       }}
     >
-      {copied ? <IconCheck size={15} /> : <IconCopy size={15} />} {copied ? copiedLabel : label}
+      {copied ? <IconCheck size={15} aria-hidden="true" /> : <IconCopy size={15} aria-hidden="true" />}{" "}
+      <span aria-live="polite">{copied ? copiedLabel : label}</span>
     </button>
   );
 }
@@ -484,6 +514,7 @@ function ApplyForm({
           autoCapitalize="none"
           autoCorrect="off"
           value={username}
+          aria-invalid={error != null}
           placeholder={t.channelPlaceholder}
           onChange={(e) => setUsername(e.target.value)}
           style={inputStyle}
@@ -522,7 +553,7 @@ function Pill({ label, tone }: { label: string; tone: "gold" | "teal" | "coral" 
     teal: { bg: "var(--bg-success)", fg: "var(--teal-text)" },
     coral: { bg: "rgba(255,107,74,0.14)", fg: "var(--coral-text)" },
     muted: { bg: "var(--surface-1)", fg: "var(--text-2)" },
-    violet: { bg: "rgba(124,92,255,0.16)", fg: "var(--violet)" },
+    violet: { bg: "rgba(124,92,255,0.16)", fg: "var(--violet-text)" },
   };
   return (
     <span
@@ -761,7 +792,7 @@ function CampaignForm({
     >
       <SectionHeader>{t.newCampaign}</SectionHeader>
       <Field id="campaign-title" label={t.formTitle} error={fieldError("title")}>
-        <input id="campaign-title" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} style={inputStyle} />
+        <input id="campaign-title" value={title} maxLength={120} aria-invalid={errors.has("title")} onChange={(e) => setTitle(e.target.value)} style={inputStyle} />
       </Field>
       <Field id="campaign-description" label={`${t.formDescription} (${t.optionalWord})`} error={fieldError("description")}>
         <textarea
@@ -780,6 +811,7 @@ function CampaignForm({
           autoCapitalize="none"
           autoCorrect="off"
           value={imageUrl}
+          aria-invalid={errors.has("imageUrl")}
           placeholder="https://…"
           onChange={(e) => setImageUrl(e.target.value)}
           style={inputStyle}
@@ -807,6 +839,7 @@ function CampaignForm({
           max={PRIZE_MAX_USD}
           step="1"
           value={prizeInput}
+          aria-invalid={errors.has("prizeRange") || errors.has("prizeCap")}
           onChange={(e) => setPrizeInput(e.target.value)}
           style={inputStyle}
         />
@@ -1013,6 +1046,168 @@ function campaignTone(status: CampaignStatus): "gold" | "teal" | "coral" | "mute
   }
 }
 
+
+/** Dashboard earnings: total earned / escrow locked / pending share.
+ *  Fixed-height stat boxes reserve the async section (no layout shift). */
+function EarningsSummary({
+  t,
+  sponsor,
+  campaigns,
+}: {
+  t: SponsorStrings;
+  sponsor: Sponsor;
+  campaigns: SponsorCampaign[];
+}) {
+  const summary = sponsorEarningsSummary(campaigns, sponsor);
+  const stats = [
+    { label: t.totalEarned, value: summary.totalEarnedUsd },
+    { label: t.escrowLocked, value: summary.escrowLockedUsd },
+    { label: t.pendingShare, value: summary.pendingShareUsd },
+  ];
+  return (
+    <div style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: 12, minHeight: 116 }}>
+      <SectionHeader>{t.earningsTitle}</SectionHeader>
+      <div style={{ display: "flex", gap: 10 }}>
+        {stats.map((stat) => (
+          <div
+            key={stat.label}
+            style={{
+              flex: 1,
+              minHeight: 64,
+              background: "var(--surface-1)",
+              border: "1px solid var(--hairline)",
+              borderRadius: "var(--radius-sm)",
+              padding: "10px 8px",
+              textAlign: "center",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "center",
+              gap: 2,
+            }}
+          >
+            <div
+              style={{
+                fontFamily: "var(--font-heading)",
+                fontSize: 15,
+                fontWeight: 800,
+                color: "var(--gold-text)",
+              }}
+            >
+              <Num>${stat.value.toFixed(2)}</Num>
+            </div>
+            <div style={{ fontSize: 11, color: "var(--text-2)", lineHeight: 1.35 }}>{stat.label}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Sales progress: sold/total bar with a draw-threshold tick, plus both
+ * ratios in the caption (sold/threshold and sold/total). RTL-safe via
+ * logical inset properties; the tick is decorative, numbers carry meaning.
+ */
+function SalesProgress({ t, campaign }: { t: SponsorStrings; campaign: SponsorCampaign }) {
+  const progress = campaignSalesProgress(campaign);
+  if (!progress) {
+    // Reserve the same height the bar+caption will take once stats land.
+    return (
+      <div
+        style={{
+          minHeight: 44,
+          display: "flex",
+          alignItems: "center",
+          fontSize: 12,
+          color: "var(--text-2)",
+        }}
+        role="status"
+      >
+        {t.salesUnavailable}
+      </div>
+    );
+  }
+  const { sold, total, threshold } = progress;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6, minHeight: 44 }}>
+      <div
+        role="progressbar"
+        aria-label={t.salesProgressLabel}
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={Math.min(sold, total)}
+        aria-valuetext={`${sold}/${total}`}
+        style={{
+          position: "relative",
+          height: 8,
+          borderRadius: 100,
+          background: "var(--surface-1)",
+          overflow: "hidden",
+        }}
+      >
+        <div
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            insetBlock: 0,
+            insetInlineStart: 0,
+            width: `${progress.soldPct}%`,
+            borderRadius: 100,
+            background: progress.thresholdMet
+              ? "linear-gradient(90deg, var(--gold), var(--teal))"
+              : "var(--gradient-gold)",
+            transition: "width 0.5s ease",
+          }}
+        />
+        {progress.thresholdTickPct != null && progress.thresholdTickPct < 100 && (
+          <div
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              insetBlock: 0,
+              insetInlineStart: `calc(${progress.thresholdTickPct}% - 1px)`,
+              width: 2,
+              background: "var(--text-1)",
+            }}
+          />
+        )}
+      </div>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          fontSize: 12,
+          color: "var(--text-2)",
+          flexWrap: "wrap",
+          gap: 8,
+        }}
+      >
+        <span>
+          <Num>{`${sold}/${total}`}</Num> {t.soldWord} (<Num>{Math.round(progress.soldPct)}%</Num>)
+          {threshold != null && (
+            <>
+              {" · "}
+              {t.quoteThreshold} <Num>{threshold}</Num> (
+              <Num>{Math.round(progress.thresholdPct ?? 0)}%</Num>)
+            </>
+          )}
+        </span>
+        {threshold != null && (
+          <span style={{ color: progress.thresholdMet ? "var(--teal-text)" : "var(--text-2)", fontWeight: progress.thresholdMet ? 700 : 400 }}>
+            {progress.thresholdMet ? (
+              t.thresholdMet
+            ) : (
+              <>
+                <Num>{progress.toThreshold}</Num> {t.ticketsToThreshold}
+              </>
+            )}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function CampaignCard({
   t,
   campaign,
@@ -1028,11 +1223,7 @@ function CampaignCard({
 }) {
   const { strings } = useLanguage();
   const now = useNow(30_000);
-  const sold = campaign.stats?.ticketsSold;
-  const total = campaign.stats?.ticketsTotal ?? campaign.quote?.ticketCount;
-  const threshold = campaign.stats?.threshold ?? campaign.quote?.threshold;
   const share = projectedShareUsd(campaign);
-  const pct = sold != null && total ? Math.min(100, Math.round((sold / total) * 100)) : null;
   const showShareKit =
     campaign.status === "live" ||
     campaign.status === "paused" ||
@@ -1042,15 +1233,31 @@ function CampaignCard({
     <article style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
         {campaign.imageUrl && isHttpsUrl(campaign.imageUrl) && (
-          <img
-            src={campaign.imageUrl}
-            alt=""
-            loading="lazy"
-            style={{ width: 56, height: 56, borderRadius: "var(--radius-sm)", objectFit: "cover", flexShrink: 0 }}
-            onError={(e) => {
-              e.currentTarget.style.display = "none";
+          <span
+            aria-hidden="true"
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: "var(--radius-sm)",
+              background: "var(--surface-1)",
+              overflow: "hidden",
+              flexShrink: 0,
+              display: "block",
             }}
-          />
+          >
+            <img
+              src={campaign.imageUrl}
+              alt=""
+              loading="lazy"
+              width={56}
+              height={56}
+              style={{ width: 56, height: 56, objectFit: "cover", display: "block" }}
+              onError={(e) => {
+                // Keep the reserved box: hiding it would shift the card.
+                e.currentTarget.style.visibility = "hidden";
+              }}
+            />
+          </span>
         )}
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontFamily: "var(--font-heading)", fontSize: 15, fontWeight: 700, color: "var(--text-1)", lineHeight: 1.3 }}>
@@ -1071,24 +1278,9 @@ function CampaignCard({
         </p>
       )}
 
-      {pct != null && sold != null && total != null && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <ProgressBar pct={pct} />
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "var(--text-2)", flexWrap: "wrap", gap: 8 }}>
-            <span>
-              <Num>{`${sold}/${total}`}</Num> {t.soldWord}
-              {threshold != null && (
-                <>
-                  {" · "}
-                  {t.quoteThreshold} <Num>{threshold}</Num>
-                </>
-              )}
-            </span>
-            <span>
-              <Num>{pct}%</Num>
-            </span>
-          </div>
-        </div>
+      {(["live", "paused", "completed"].includes(campaign.status) ||
+        (campaign.status === "awaiting_escrow" && campaignSalesProgress(campaign) != null)) && (
+        <SalesProgress t={t} campaign={campaign} />
       )}
 
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 12, color: "var(--text-2)" }}>
@@ -1315,6 +1507,7 @@ function EscrowPanel({
             <input
               id={`escrow-receipt-${campaign.id}`}
               value={receipt}
+              aria-invalid={errors.has("receipt")}
               onChange={(e) => setReceipt(e.target.value)}
               style={inputStyle}
             />
@@ -1328,6 +1521,7 @@ function EscrowPanel({
             <input
               id={`escrow-note-${campaign.id}`}
               value={note}
+              aria-invalid={errors.has("note")}
               onChange={(e) => setNote(e.target.value)}
               style={inputStyle}
             />
@@ -1354,22 +1548,32 @@ function EscrowPanel({
 }
 
 function ShareKit({ t, campaign }: { t: SponsorStrings; campaign: SponsorCampaign }) {
+  const { language } = useLanguage();
+  const [variant, setVariant] = useState<ShareVariantKind>("prize");
   const link = campaignDeepLink(campaign);
-  const postEn = channelPostText("en", campaign, link);
-  const postFa = channelPostText("fa", campaign, link);
+  const variantsEn = channelPostVariants("en", campaign, link);
+  const variantsFa = channelPostVariants("fa", campaign, link);
+  const postEn = variantsEn.find((v) => v.kind === variant)?.text ?? channelPostText("en", campaign, link);
+  const postFa = variantsFa.find((v) => v.kind === variant)?.text ?? channelPostText("fa", campaign, link);
+  const preview = language === "fa" ? postFa : postEn;
+  const variantLabels: Record<ShareVariantKind, string> = {
+    short: t.shareVariantShort,
+    prize: t.shareVariantPrize,
+    deadline: t.shareVariantDeadline,
+  };
 
   async function share() {
     haptic("tap");
     try {
       if (navigator.share) {
-        await navigator.share({ title: campaign.title, text: postEn, url: link });
+        await navigator.share({ title: campaign.title, text: preview, url: link });
         return;
       }
     } catch {
       return; // share sheet dismissed
     }
     window.open(
-      `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(postEn)}`,
+      `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(preview)}`,
       "_blank",
       "noopener,noreferrer",
     );
@@ -1389,9 +1593,48 @@ function ShareKit({ t, campaign }: { t: SponsorStrings; campaign: SponsorCampaig
           wordBreak: "break-all",
         }}
       >
-        <span style={{ display: "block", fontSize: 11, color: "var(--text-3)", marginBottom: 4 }}>{t.shareLinkLabel}</span>
+        <span style={{ display: "block", fontSize: 11, color: "var(--text-2)", marginBottom: 4 }}>{t.shareLinkLabel}</span>
         <Ltr>{link}</Ltr>
       </div>
+      <div
+        role="group"
+        aria-label={t.shareVariantsLabel}
+        style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
+      >
+        {(Object.keys(variantLabels) as ShareVariantKind[]).map((kind) => (
+          <button
+            key={kind}
+            type="button"
+            className="chip"
+            data-active={variant === kind}
+            aria-pressed={variant === kind}
+            onClick={() => {
+              haptic("select");
+              setVariant(kind);
+            }}
+          >
+            {variantLabels[kind]}
+          </button>
+        ))}
+      </div>
+      {/* Reserved preview height so switching variants doesn't shift the card. */}
+      <p
+        aria-live="polite"
+        style={{
+          margin: 0,
+          minHeight: 96,
+          background: "var(--surface-1)",
+          border: "1px solid var(--hairline)",
+          borderRadius: "var(--radius-sm)",
+          padding: "10px 12px",
+          fontSize: 13,
+          lineHeight: 1.55,
+          color: "var(--text-1)",
+          whiteSpace: "pre-wrap",
+        }}
+      >
+        {preview}
+      </p>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <CopyButton text={link} label={t.copyLink} copiedLabel={t.copied} />
         <CopyButton text={postEn} label={t.copyPostEn} copiedLabel={t.copied} />
@@ -1402,7 +1645,7 @@ function ShareKit({ t, campaign }: { t: SponsorStrings; campaign: SponsorCampaig
           onClick={() => void share()}
           style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}
         >
-          <IconShare size={15} /> {t.shareCta}
+          <IconShare size={15} aria-hidden="true" /> {t.shareCta}
         </button>
       </div>
     </div>

@@ -142,6 +142,26 @@ describe("SponsorHub approved dashboard", () => {
     expect(screen.getByText("https://t.me/MadRafflebot?startapp=item_i2")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy English post" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy Persian post" })).toBeInTheDocument();
+    // Earnings summary: live $50 campaign locks $50 escrow, share still $0
+    // (40 sold < 50 threshold); awaiting-escrow locks nothing.
+    expect(screen.getByText("Earnings summary")).toBeInTheDocument();
+    expect(screen.getByText("Total earned")).toBeInTheDocument();
+    expect(screen.getByText("Escrow locked")).toBeInTheDocument();
+    expect(screen.getByText("Pending share")).toBeInTheDocument();
+    expect(screen.getAllByText(/\$50\.00/).length).toBeGreaterThan(0);
+    // Sales progress bar with threshold caption (40/65 sold, threshold 50).
+    const bars = screen.getAllByRole("progressbar", { name: "Ticket sales progress" });
+    const bar = bars.find((b) => b.getAttribute("aria-valuemax") === "65");
+    expect(bar).toBeDefined();
+    expect(bar).toHaveAttribute("aria-valuenow", "40");
+    expect(screen.getAllByText(/tickets to the draw threshold/).length).toBeGreaterThan(0);
+    // Share variants: switching to Deadline updates the preview + pressed state.
+    const deadlineChip = screen.getByRole("button", { name: "Deadline" });
+    fireEvent.click(deadlineChip);
+    expect(deadlineChip).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/days left: Watch draw/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Short" }));
+    expect(screen.getByText(/\$1 tickets, prize held in escrow/)).toBeInTheDocument();
 
     // New campaign form: default $100 prize live quote (PR #83 numbers).
     fireEvent.click(screen.getByRole("button", { name: "New campaign" }));

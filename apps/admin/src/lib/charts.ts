@@ -70,17 +70,66 @@ export function listingSellThrough(
   return { sold, total, pct: total > 0 ? Math.min(100, Math.round((sold / total) * 100)) : 0 };
 }
 
+/** A pending count safe to badge: finite, floored, never negative.
+ *  Stats aliases are backend-controlled, so a stray -1/NaN/2.7 must not
+ *  render as a badge or leak into an aria-label. */
+export function sanitizePendingCount(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+/** Badge text for a pending count: null hides the badge, caps at "99+". */
+export function badgeText(count: number | null | undefined): string | null {
+  const n = sanitizePendingCount(count);
+  if (n <= 0) return null;
+  return n > 99 ? "99+" : String(n);
+}
+
 /** Total pending review items — drives the nav badge + Overview banner. */
 export function pendingTotal(stats: PlatformStats | null | undefined): number {
   if (!stats) return 0;
-  return stats.pendingTopups + stats.pendingWithdrawals + stats.pendingKyc;
+  return (
+    sanitizePendingCount(stats.pendingTopups) +
+    sanitizePendingCount(stats.pendingWithdrawals) +
+    sanitizePendingCount(stats.pendingKyc)
+  );
 }
 
-/** Pending hub work (sponsor applications + campaign reviews + escrow
- *  confirmations) — drives the More tab badge; 0 until stats expose it. */
+export interface HubPendingCounts {
+  /** Sponsor applications waiting for review. */
+  sponsors: number;
+  /** Campaigns waiting for review. */
+  campaigns: number;
+  /** Escrow receipts waiting for confirmation. */
+  escrow: number;
+  /** Campaigns + escrow — the Campaigns queue's total pending work. */
+  campaignsTotal: number;
+  /** All hub queues — drives the More tab badge. */
+  total: number;
+}
+
+/** Pending hub work from the shared stats fetch (aliases already folded
+ *  into pendingSponsors/pendingCampaigns/pendingEscrow by normalizeStats).
+ *  Null stats = not loaded yet: all zeros here; callers that must tell
+ *  "unknown" from "none" check stats themselves. */
+export function hubPendingCounts(
+  stats: PlatformStats | null | undefined,
+): HubPendingCounts {
+  const sponsors = sanitizePendingCount(stats?.pendingSponsors);
+  const campaigns = sanitizePendingCount(stats?.pendingCampaigns);
+  const escrow = sanitizePendingCount(stats?.pendingEscrow);
+  return {
+    sponsors,
+    campaigns,
+    escrow,
+    campaignsTotal: campaigns + escrow,
+    total: sponsors + campaigns + escrow,
+  };
+}
+
+/** Pending hub work — drives the More tab badge; 0 until stats expose it. */
 export function hubPendingTotal(stats: PlatformStats | null | undefined): number {
-  if (!stats) return 0;
-  return stats.pendingSponsors + stats.pendingCampaigns + stats.pendingEscrow;
+  return hubPendingCounts(stats).total;
 }
 
 export function formatUsd(value: number): string {

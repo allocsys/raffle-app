@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   campaignDeepLink,
+  campaignSalesProgress,
+  channelPostVariants,
   canPayEscrowFromWallet,
   channelPostText,
   channelUrl,
@@ -8,16 +10,20 @@ import {
   mapCampaignStatus,
   mapSponsorStatus,
   mergeCampaignStats,
+  mergeSponsorProfile,
   normalizeCampaign,
   normalizeCampaigns,
   normalizeEscrowed,
   normalizeItemSponsor,
   normalizeSponsor,
+  normalizeSponsorProfile,
   parseChannelUsername,
   parseTags,
   projectedShareUsd,
   quoteCampaign,
+  sponsorEarningsSummary,
   sponsorPrizeCapUsd,
+  sponsorProfileFromSummary,
   validateCampaignForm,
   validateManualEscrow,
   type CampaignFormInput,
@@ -448,5 +454,177 @@ describe("share kit", () => {
     expect(fa).toContain("قرعه‌کشی");
     expect(fa).toContain("https://t.me/x");
     expect(channelPostText("en", { title: "T" }, "https://t.me/x")).not.toContain("Prize:");
+  });
+});
+
+describe("normalizeSponsorProfile", () => {
+  it("canonical { sponsor, campaigns } payload", () => {
+    const profile = normalizeSponsorProfile(
+      {
+        sponsor: {
+          channelTitle: "My Channel",
+          username: "@mychannel",
+          avatarUrl: "https://cdn.example/a.jpg",
+          subscriberCount: 5000,
+          campaignsRun: 3,
+          prizesPaidUsd: 180,
+        },
+        campaigns: [
+          { id: "c1", itemId: "i1", title: "Phone draw", prizeValueUsd: 100, status: "live", ticketsSold: 40, ticketsTotal: 130 },
+          { id: "i2", title: "Watch draw", status: "completed" },
+          { junk: true },
+        ],
+      },
+      "mychannel",
+    );
+    expect(profile).toMatchObject({
+      channelTitle: "My Channel",
+      username: "mychannel",
+      subscriberCount: 5000,
+      campaignsRun: 3,
+      prizesPaidUsd: 180,
+    });
+    expect(profile?.campaigns).toHaveLength(2);
+    expect(profile?.campaigns[0]).toMatchObject({ itemId: "i1", status: "live" });
+    expect(profile?.campaigns[0].stats?.ticketsSold).toBe(40);
+  });
+  it("aliases: profile wrapper, nested stats, items list, snake_case", () => {
+    const profile = normalizeSponsorProfile({
+      profile: { channel_title: "Chan", channel_username: "chan_name", subscribers: "1200" },
+      items: [{ id: 7, title: "Draw", prize: 50 }],
+    });
+    expect(profile).toMatchObject({ channelTitle: "Chan", username: "chan_name", subscriberCount: 1200 });
+    expect(profile?.campaigns[0].id).toBe("7");
+    expect(profile?.campaignsRun).toBe(1); // derived from list when absent
+  });
+  it("junk / error bodies return null; bare username fallback still profiles", () => {
+    expect(normalizeSponsorProfile(null)).toBeNull();
+    expect(normalizeSponsorProfile({ error: "not_found" })).toBeNull();
+    expect(normalizeSponsorProfile("nope")).toBeNull();
+    expect(normalizeSponsorProfile({}, "mychannel")).toMatchObject({ username: "mychannel", campaigns: [] });
+  });
+  it("summary fallback + merge never overwrites fetched fields", () => {
+    const summary = { channelTitle: "Summary Chan", username: "mychannel", subscriberCount: 10 };
+    expect(sponsorProfileFromSummary(summary, "mychannel")).toMatchObject({
+      channelTitle: "Summary Chan",
+      campaigns: [],
+    });
+    const merged = mergeSponsorProfile(
+      { username: "mychannel", subscriberCount: 99, campaigns: [] },
+      summary,
+    );
+    expect(merged.subscriberCount).toBe(99);
+    expect(merged.channelTitle).toBe("Summary Chan");
+  });
+});
+
+describe("campaignSalesProgress", () => {
+  const base = normalizeCampaign({
+    id: "c1", title: "Phone", prizeValueUsd: 100, status: "live",
+    ticketsSold: 40, ticketsTotal: 130, threshold: 100,
+  })!;
+  it("sold/total + sold/threshold + tick position", () => {
+    const p = campaignSalesProgress(base)!;
+    expect(p.soldPct).toBeCloseTo(30.77, 1);
+    expect(p.thresholdPct).toBe(40);
+    expect(p.thresholdTickPct).toBeCloseTo(76.92, 1);
+    expect(p.thresholdMet).toBe(false);
+    expect(p.toThreshold).toBe(60);
+  });
+  it("threshold met clamps percentages", () => {
+    const p = campaignSalesProgress(mergeCampaignStats(base, { stats: { ticketsSold: 140 } }))!;
+    expect(p.soldPct).toBe(100);
+    expect(p.thresholdPct).toBe(100);
+    expect(p.thresholdMet).toBe(true);
+    expect(p.toThreshold).toBe(0);
+  });
+  it("null without sales figures; quote supplies total/threshold", () => {
+    const noStats = normalizeCampaign({ id: "c2", title: "X", prizeValueUsd: 100, status: "live" })!;
+    expect(campaignSalesProgress(noStats)).toBeNull();
+    const soldOnly = mergeCampaignStats(noStats, { stats: { ticketsSold: 65 } });
+    const p = campaignSalesProgress(soldOnly)!;
+    expect(p.total).toBe(130);
+    expect(p.threshold).toBe(100);
+  });
+});
+
+describe("sponsorEarningsSummary", () => {
+  const mk = (raw: Record<string, unknown>) => normalizeCampaign(raw)!;
+  it("sums earned / locked / pending defensively by status", () => {
+    const campaigns = [
+      // completed: share $15 credited
+      mk({ id: "1", title: "A", prizeValueUsd: 100, status: "completed", ticketsSold: 130, ticketsTotal: 130 }),
+      // live above threshold: escrow $50 locked, projected share $5 pending
+      mk({ id: "2", title: "B", prizeValueUsd: 50, status: "live", ticketsSold: 60, ticketsTotal: 65 }),
+      // awaiting escrow: nothing locked yet
+      mk({ id: "3", title: "C", prizeValueUsd: 80, status: "awaiting_escrow" }),
+      // refunded: escrow returned, contributes nothing
+      mk({ id: "4", title: "D", prizeValueUsd: 30, status: "refunded", ticketsSold: 5 }),
+    ];
+    expect(sponsorEarningsSummary(campaigns)).toEqual({
+      totalEarnedUsd: 15,
+      escrowLockedUsd: 50,
+      pendingShareUsd: 5,
+    });
+  });
+  it("held share counts as pending, not earned; explicit fields win", () => {
+    const held = mk({
+      id: "1", title: "A", prizeValueUsd: 100, status: "completed",
+      ticketsSold: 130, heldShareUsd: 15, shareHeld: true,
+    });
+    expect(sponsorEarningsSummary([held])).toEqual({
+      totalEarnedUsd: 0,
+      escrowLockedUsd: 0,
+      pendingShareUsd: 15,
+    });
+    const explicit = mk({
+      id: "2", title: "B", prizeValueUsd: 50, status: "live",
+      escrowLockedUsd: 42, pendingShareUsd: 7, ticketsSold: 10,
+    });
+    expect(sponsorEarningsSummary([explicit])).toEqual({
+      totalEarnedUsd: 0,
+      escrowLockedUsd: 42,
+      pendingShareUsd: 7,
+    });
+  });
+  it("sponsor aggregates win over campaign sums; empty is zeros", () => {
+    expect(sponsorEarningsSummary([])).toEqual({
+      totalEarnedUsd: 0, escrowLockedUsd: 0, pendingShareUsd: 0,
+    });
+    expect(
+      sponsorEarningsSummary([], { totalEarnedUsd: 200, escrowLockedUsd: 90, pendingShareUsd: 12 }),
+    ).toEqual({ totalEarnedUsd: 200, escrowLockedUsd: 90, pendingShareUsd: 12 });
+  });
+});
+
+describe("share kit variants", () => {
+  const campaign = {
+    title: "iPhone draw",
+    prizeValueUsd: 100,
+    endsAt: 1_700_000_000_000 + 2 * 86_400_000,
+    stats: { ticketsSold: 120, ticketsTotal: 130 },
+  };
+  const now = 1_700_000_000_000;
+  it("EN: short / prize / deadline all carry title + link", () => {
+    const variants = channelPostVariants("en", campaign, "https://t.me/x", now);
+    expect(variants.map((v) => v.kind)).toEqual(["short", "prize", "deadline"]);
+    for (const v of variants) {
+      expect(v.text).toContain("iPhone draw");
+      expect(v.text).toContain("https://t.me/x");
+    }
+    expect(variants[0].text.split("\n")).toHaveLength(2);
+    expect(variants[1].text).toBe(channelPostText("en", campaign, "https://t.me/x"));
+    expect(variants[2].text).toContain("Only 2 days left");
+    expect(variants[2].text).toContain("Only 10 tickets left");
+  });
+  it("FA variants with Persian digits; no invented deadline without endsAt", () => {
+    const fa = channelPostVariants("fa", campaign, "https://t.me/x", now);
+    expect(fa[2].text).toContain("۲ روز");
+    expect(fa[2].text).toContain("۱۰ بلیت");
+    const noEnd = channelPostVariants("en", { title: "T" }, "https://t.me/x", now);
+    expect(noEnd[2].text).toContain("before it closes");
+    expect(noEnd[2].text).not.toContain("days left");
+    const today = channelPostVariants("en", { title: "T", endsAt: now - 1000 }, "https://t.me/x", now);
+    expect(today[2].text).toContain("ends today");
   });
 });

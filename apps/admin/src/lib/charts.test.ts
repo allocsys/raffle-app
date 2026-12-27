@@ -70,7 +70,7 @@ describe("listingSellThrough", () => {
   });
 });
 
-import { formatUsd, normalizeTimeseries, pendingTotal, timeseriesBars } from "./charts";
+import { badgeText, formatUsd, hubPendingCounts, hubPendingTotal, normalizeTimeseries, pendingTotal, sanitizePendingCount, timeseriesBars } from "./charts";
 
 describe("pendingTotal / formatting", () => {
   it("sums pending queues and tolerates null stats", () => {
@@ -112,5 +112,42 @@ describe("timeseries", () => {
   it("tolerates malformed payloads", () => {
     expect(normalizeTimeseries(null)).toEqual([]);
     expect(normalizeTimeseries({ series: "nope" })).toEqual([]);
+  });
+});
+
+describe("hub pending badges", () => {
+  it("splits sponsors / campaigns / escrow and totals them", () => {
+    const stats = normalizeStats({
+      stats: { pendingSponsors: 2, pendingCampaigns: 3, pendingEscrow: 4 },
+    });
+    expect(hubPendingCounts(stats)).toEqual({
+      sponsors: 2, campaigns: 3, escrow: 4, campaignsTotal: 7, total: 9,
+    });
+    expect(hubPendingTotal(stats)).toBe(9);
+  });
+  it("reads the backend alias fields", () => {
+    const stats = normalizeStats({
+      stats: { pendingSponsorApplications: 1, campaignsPending: 2, escrowPending: 3 },
+    });
+    expect(hubPendingCounts(stats).total).toBe(6);
+  });
+  it("null stats and junk counts badge as zero, never negative/NaN", () => {
+    expect(hubPendingCounts(null).total).toBe(0);
+    expect(hubPendingTotal(undefined)).toBe(0);
+    expect(sanitizePendingCount(-3)).toBe(0);
+    expect(sanitizePendingCount(Number.NaN)).toBe(0);
+    expect(sanitizePendingCount("nope")).toBe(0);
+    expect(sanitizePendingCount(2.9)).toBe(2);
+    expect(pendingTotal(normalizeStats({ stats: { pendingTopups: -1, pendingKyc: 2 } }))).toBe(2);
+  });
+  it("badgeText hides at zero/unknown and caps at 99+", () => {
+    expect(badgeText(0)).toBeNull();
+    expect(badgeText(null)).toBeNull();
+    expect(badgeText(undefined)).toBeNull();
+    expect(badgeText(-5)).toBeNull();
+    expect(badgeText(7)).toBe("7");
+    expect(badgeText(99)).toBe("99");
+    expect(badgeText(100)).toBe("99+");
+    expect(badgeText(12345)).toBe("99+");
   });
 });

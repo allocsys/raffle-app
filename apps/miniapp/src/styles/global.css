@@ -7,7 +7,7 @@
   --coral: #FF6B4A;
   --text-1: #F4F2FA;
   --text-2: #9490AE;
-  --text-3: #8a86a3;
+  --text-3: #9a96b5; /* AA on card + hero gradient (was #8a86a3: 4.27 on hero) */
   --hairline: #332F49;
 
   --surface-1: #161327;
@@ -16,7 +16,7 @@
 
   --text-primary: #F4F2FA;
   --text-secondary: #9490AE;
-  --text-muted: #8a86a3;
+  --text-muted: #9a96b5;
 
   --accent: #F5B935;
   --text-accent: #F5B935;
@@ -140,6 +140,8 @@ a { color: var(--gold); }
   --gold-text: #f5b935;
   --teal-text: #2fbf8f;
   --coral-text: #ff8a70;
+  /* Raw --violet is 3.24:1 as small text on its tint; this passes AA. */
+  --violet-text: #b7a6ff;
 }
 /* Telegram light theme: keep gold/violet identity, swap surfaces/text. */
 :root[data-color-scheme="light"] {
@@ -149,7 +151,7 @@ a { color: var(--gold); }
   --surface-2: #ffffff;
   --text-1: var(--tg-text-color, #1c1830);
   --text-2: #5d5875;
-  --text-3: #8a86a3;
+  --text-3: #6b6785; /* AA on white (was #8a86a3: 3.49) */
   --hairline: #e3ddcf;
   --border: #e3ddcf;
   --text-primary: var(--text-1);
@@ -160,6 +162,7 @@ a { color: var(--gold); }
   --gold-text: #8a5a00;
   --teal-text: #0e7a55;
   --coral-text: #b93312;
+  --violet-text: #5b3df0;
   --text-success: #0e7a55;
 }
 body {
@@ -182,7 +185,7 @@ body {
   animation: skeleton-shimmer 1.4s infinite linear;
 }
 .chip {
-  flex-shrink: 0; min-height: 36px; padding: 7px 14px; border-radius: 100px;
+  flex-shrink: 0; min-height: 44px; /* 44px touch target */ padding: 7px 14px; border-radius: 100px;
   border: 1px solid var(--hairline); background: var(--card); color: var(--text-2);
   font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.15s ease;
 }

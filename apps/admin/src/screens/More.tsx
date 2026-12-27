@@ -31,6 +31,7 @@ import {
   type FailedJob,
 } from "@/lib/management";
 import { ConfirmDialog, useToast } from "@/components/feedback";
+import { badgeText, sanitizePendingCount } from "@/lib/charts";
 import { Settings } from "@/screens/Settings";
 
 const Sponsors = lazy(() => import("@/screens/Sponsors").then((m) => ({ default: m.Sponsors })));
@@ -62,11 +63,15 @@ export function More({
 }: {
   section: MoreSection;
   onSectionChange: (section: MoreSection) => void;
-  /** Pending sponsor applications / campaign reviews+escrow, when stats expose them. */
-  hubPending?: { sponsors: number; campaigns: number };
+  /** Pending sponsor applications / campaign reviews+escrow from the shared
+   *  stats fetch. null/undefined = stats not loaded yet: badge space is
+   *  reserved but no count is claimed. */
+  hubPending?: { sponsors: number; campaigns: number } | null;
 }) {
   const pendingFor = (key: MoreSection): number =>
-    key === "sponsors" ? (hubPending?.sponsors ?? 0) : key === "campaigns" ? (hubPending?.campaigns ?? 0) : 0;
+    sanitizePendingCount(
+      key === "sponsors" ? hubPending?.sponsors : key === "campaigns" ? hubPending?.campaigns : 0,
+    );
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <div className="page-head">
@@ -78,19 +83,23 @@ export function More({
       <div className="section-tabs" role="group" aria-label="More sections">
         {SECTIONS.map(({ key, label, icon: Icon }) => {
           const pending = pendingFor(key);
+          const badge = badgeText(pending);
+          const isQueue = key === "sponsors" || key === "campaigns";
           return (
             <button
               key={key}
               className="chip"
               aria-pressed={section === key}
-              aria-label={pending > 0 ? `${label}, ${pending} pending` : label}
+              aria-label={badge ? `${label}, ${pending} pending` : label}
               onClick={() => onSectionChange(key)}
             >
               <Icon size={16} stroke={2} aria-hidden="true" />
               {label}
-              {pending > 0 && (
-                <span className="nav-badge" aria-hidden="true">
-                  {pending > 99 ? "99+" : pending}
+              {/* Queue chips always reserve the badge slot so counts loading
+                  in (or clearing) never widen the chip or reflow the row. */}
+              {isQueue && (
+                <span className="nav-badge-slot" aria-hidden="true">
+                  {badge && <span className="nav-badge">{badge}</span>}
                 </span>
               )}
             </button>
@@ -101,7 +110,12 @@ export function More({
         <Suspense
           fallback={
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }} role="status" aria-label="Loading">
-              {[0, 1, 2].map((i) => <div key={i} className="skeleton" style={{ height: 84 }} />)}
+              {/* Match the queue screens' own skeletons (filter row + rows)
+                  so the lazy chunk landing doesn't shift the page. */}
+              <div className="skeleton queue-filter-skeleton" />
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="skeleton" style={{ height: section === "campaigns" ? 148 : 128 }} />
+              ))}
             </div>
           }
         >

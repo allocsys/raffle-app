@@ -50,6 +50,13 @@ export interface Strings {
     clearFilters: string;
     refresh: string;
     resultsWord: string;
+    sortGroup: string;
+    categoryGroup: string;
+    sourceGroup: string;
+    sponsoredOnly: string;
+    noSponsored: string;
+    noSponsoredBody: string;
+    salesProgress: string;
   };
   itemCard: {
     perTicket: string;
@@ -523,6 +530,26 @@ export interface Strings {
     detailSubscribers: string;
     detailCampaignsRun: string;
     detailPrizesPaid: string;
+    viewSponsorProfile: string;
+    earningsTitle: string;
+    totalEarned: string;
+    escrowLocked: string;
+    pendingShare: string;
+    salesProgressLabel: string;
+    ticketsToThreshold: string;
+    thresholdMet: string;
+    salesUnavailable: string;
+    campaignsLoadError: string;
+    profileLoading: string;
+    profileUnavailable: string;
+    profileLoadError: string;
+    profileCampaigns: string;
+    profileNoCampaigns: string;
+    profileNoCampaignsBody: string;
+    shareVariantsLabel: string;
+    shareVariantShort: string;
+    shareVariantPrize: string;
+    shareVariantDeadline: string;
   };
 }
 
@@ -562,6 +589,13 @@ const en: Strings = {
     clearFilters: "Clear filters",
     refresh: "Refresh",
     resultsWord: "raffles",
+    sortGroup: "Sort raffles",
+    categoryGroup: "Filter by category",
+    sourceGroup: "Filter by sponsor",
+    sponsoredOnly: "Sponsored",
+    noSponsored: "No sponsored raffles right now",
+    noSponsoredBody: "Channel raffles will show up here when a sponsor goes live.",
+    salesProgress: "Tickets sold",
   },
   itemCard: {
     perTicket: "/ticket",
@@ -1035,6 +1069,26 @@ const en: Strings = {
     detailSubscribers: "Subscribers",
     detailCampaignsRun: "Campaigns run",
     detailPrizesPaid: "Prizes paid",
+    viewSponsorProfile: "View sponsor profile",
+    earningsTitle: "Earnings summary",
+    totalEarned: "Total earned",
+    escrowLocked: "Escrow locked",
+    pendingShare: "Pending share",
+    salesProgressLabel: "Ticket sales progress",
+    ticketsToThreshold: "tickets to the draw threshold",
+    thresholdMet: "Draw threshold reached",
+    salesUnavailable: "Sales figures aren't available yet.",
+    campaignsLoadError: "Couldn't load your campaigns. Try again shortly.",
+    profileLoading: "Loading sponsor profile...",
+    profileUnavailable: "The full sponsor profile isn't available yet. Showing what this raffle lists.",
+    profileLoadError: "Couldn't load this sponsor profile. Try again shortly.",
+    profileCampaigns: "Campaigns",
+    profileNoCampaigns: "No campaigns listed yet",
+    profileNoCampaignsBody: "This sponsor's raffles will show up here.",
+    shareVariantsLabel: "Post style",
+    shareVariantShort: "Short",
+    shareVariantPrize: "Prize",
+    shareVariantDeadline: "Deadline",
   },
 };
 
@@ -1079,6 +1133,13 @@ const fa: Strings = {
     clearFilters: "پاک کردن فیلترها",
     refresh: "بازنشانی",
     resultsWord: "قرعه‌کشی",
+    sortGroup: "مرتب‌سازی قرعه‌کشی‌ها",
+    categoryGroup: "فیلتر بر اساس دسته‌بندی",
+    sourceGroup: "فیلتر بر اساس اسپانسر",
+    sponsoredOnly: "اسپانسری",
+    noSponsored: "فعلاً قرعه‌کشی اسپانسری نیست",
+    noSponsoredBody: "قرعه‌کشی‌های کانال‌ها وقتی اسپانسری فعال شود اینجا نمایش داده می‌شوند.",
+    salesProgress: "بلیت‌های فروخته‌شده",
   },
   itemCard: {
     perTicket: "/بلیت",
@@ -1552,6 +1613,26 @@ const fa: Strings = {
     detailSubscribers: "مشترکان",
     detailCampaignsRun: "کمپین‌های برگزار‌شده",
     detailPrizesPaid: "جوایز پرداخت‌شده",
+    viewSponsorProfile: "مشاهده پروفایل اسپانسر",
+    earningsTitle: "خلاصه درآمد",
+    totalEarned: "مجموع درآمد",
+    escrowLocked: "سپرده قفل‌شده",
+    pendingShare: "سهم در انتظار",
+    salesProgressLabel: "پیشرفت فروش بلیت",
+    ticketsToThreshold: "بلیت تا حد نصاب قرعه‌کشی",
+    thresholdMet: "حد نصاب قرعه‌کشی رسید",
+    salesUnavailable: "آمار فروش هنوز در دسترس نیست.",
+    campaignsLoadError: "بارگذاری کمپین‌های شما انجام نشد. کمی بعد دوباره امتحان کنید.",
+    profileLoading: "در حال بارگذاری پروفایل اسپانسر...",
+    profileUnavailable: "پروفایل کامل اسپانسر هنوز در دسترس نیست. اطلاعات همین قرعه‌کشی نمایش داده می‌شود.",
+    profileLoadError: "بارگذاری پروفایل این اسپانسر انجام نشد. کمی بعد دوباره امتحان کنید.",
+    profileCampaigns: "کمپین‌ها",
+    profileNoCampaigns: "هنوز کمپینی ثبت نشده است",
+    profileNoCampaignsBody: "قرعه‌کشی‌های این اسپانسر اینجا نمایش داده می‌شوند.",
+    shareVariantsLabel: "سبک متن",
+    shareVariantShort: "کوتاه",
+    shareVariantPrize: "جایزه",
+    shareVariantDeadline: "مهلت",
   },
 };
 
