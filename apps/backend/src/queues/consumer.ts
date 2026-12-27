@@ -15,6 +15,7 @@ import {
   dispatchOutbox,
   enqueueNotification,
   enqueueOutbox,
+  enqueueOutboxMany,
   loadNotificationPreferences,
 } from "@/lib/outbox";
 import { shouldDeliver } from "@/lib/notificationPrefs";
@@ -306,7 +307,10 @@ export async function claimPastDeadlineItems(tx: postgres.TransactionSql): Promi
     where status = 'open' and ends_at <= now() and (starts_at is null or starts_at <= now())
     returning id
   `;
-  for (const { id } of claimed) await enqueueOutbox(tx, { type: "execute_draw", itemId: id });
+  await enqueueOutboxMany(
+    tx,
+    claimed.map(({ id }) => ({ message: { type: "execute_draw" as const, itemId: id } })),
+  );
   return claimed.map((r) => r.id);
 }
 

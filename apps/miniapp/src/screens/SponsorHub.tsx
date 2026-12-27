@@ -29,7 +29,6 @@ import {
   channelPostVariants,
   channelUrl,
   isHttpsUrl,
-  mergeCampaignStats,
   normalizeCampaign,
   normalizeCampaigns,
   normalizeSponsor,
@@ -104,7 +103,6 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
           const campaignsRes = await apiFetch("/api/sponsor/campaigns");
           if (campaignsRes.ok) {
             list = normalizeCampaigns(await campaignsRes.json().catch(() => null));
-            list = await mergeStats(list);
           } else if (campaignsRes.status === 404 || campaignsRes.status === 501) {
             list = [];
           } else {
@@ -291,26 +289,6 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
       )}
     </div>
   );
-}
-
-/** Merge per-campaign stats (sales/entries/earnings) where exposed. */
-async function mergeStats(list: SponsorCampaign[]): Promise<SponsorCampaign[]> {
-  const targets = list
-    .filter((c) => c.id && ["live", "paused", "awaiting_escrow", "completed"].includes(c.status))
-    .slice(0, 20);
-  if (targets.length === 0) return list;
-  const results = await Promise.allSettled(
-    targets.map(async (c) => {
-      const res = await apiFetch(`/api/sponsor/campaigns/${encodeURIComponent(c.id)}/stats`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return mergeCampaignStats(c, await res.json().catch(() => null));
-    }),
-  );
-  const byId = new Map<string, SponsorCampaign>();
-  results.forEach((r, i) => {
-    if (r.status === "fulfilled") byId.set(targets[i].id, r.value);
-  });
-  return list.map((c) => byId.get(c.id) ?? c);
 }
 
 // ---- Pieces -----------------------------------------------------------------

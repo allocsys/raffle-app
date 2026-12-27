@@ -91,11 +91,21 @@ function AppInner() {
       setItemsError(false);
     }
     try {
-      const res = await apiFetch("/api/items?limit=100", { cacheTtlMs: 15_000, forceRefresh: force });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { items?: unknown[] };
+      // Follow nextCursor so items past the first 100 are not dropped. The
+      // page cap bounds a runaway cursor.
+      const all: unknown[] = [];
+      let cursor: string | null = null;
+      for (let page = 0; page < 10; page++) {
+        const url: string = `/api/items?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+        const res: Response = await apiFetch(url, { cacheTtlMs: 15_000, forceRefresh: force });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as { items?: unknown[]; nextCursor?: string | null };
+        all.push(...(data.items ?? []));
+        cursor = data.nextCursor ?? null;
+        if (!cursor) break;
+      }
       if (seq !== loadSeq.current) return; // newer load superseded this one
-      setRawItems((data.items ?? []).map(mapRawItem));
+      setRawItems((all as Parameters<typeof mapRawItem>[0][]).map(mapRawItem));
       setItemsError(false);
     } catch {
       // Never surface raw backend error detail to users (audit); the Feed shows
@@ -116,7 +126,7 @@ function AppInner() {
     // Refresh while the Mini App stays open, and when it regains visibility.
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") void loadItems(false);
-    }, 60_000);
+    }, 120_000);
     const onVisible = () => {
       if (document.visibilityState === "visible") void loadItems(false);
     };

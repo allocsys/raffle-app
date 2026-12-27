@@ -19,6 +19,7 @@ import { quoteCampaign, sponsorCaps } from "@/lib/sponsor";
 import {
   loadSettings,
   loadSponsorStats,
+  loadSponsorStatsMany,
   lockEscrowAndGoLive,
   quoteForCampaign,
   releaseHeldSettlement,
@@ -86,11 +87,14 @@ adminSponsorsRoute.get("/", requireAdminAuth(), async (c) => {
     cursorTimestamp(r, r.created_at),
     r.id,
   ]);
-  const sponsors = [];
-  for (const r of page) {
-    const stats = await loadSponsorStats(sql, r.id);
-    sponsors.push({ ...toSponsorResponse(r, stats), username: r.username });
-  }
+  const stats = await loadSponsorStatsMany(
+    sql,
+    page.map((r) => r.id),
+  );
+  const sponsors = page.map((r) => ({
+    ...toSponsorResponse(r, stats.get(r.id)),
+    username: r.username,
+  }));
   return c.json({ sponsors, nextCursor });
 });
 
@@ -102,12 +106,14 @@ adminSponsorsRoute.get("/:id", requireAdminAuth(), async (c) => {
     select ${sponsorColumns(sql)} from sponsors where id = ${id}
   `;
   if (!sponsor) return c.json({ error: "sponsor_not_found" }, 404);
-  const stats = await loadSponsorStats(sql, sponsor.id);
-  const campaigns = await sql<CampaignRow[]>`
-    select ${campaignColumns(sql)} from campaigns
-    where sponsor_id = ${id} order by created_at desc limit 50
-  `;
-  const settings = await loadSettings(sql);
+  const [stats, campaigns, settings] = await Promise.all([
+    loadSponsorStats(sql, sponsor.id),
+    sql<CampaignRow[]>`
+      select ${campaignColumns(sql)} from campaigns
+      where sponsor_id = ${id} order by created_at desc limit 50
+    `,
+    loadSettings(sql),
+  ]);
   const economics = sponsorEconomicsFromSettings(settings);
   return c.json({
     sponsor: toSponsorResponse(sponsor, stats),
