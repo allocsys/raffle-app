@@ -1,5 +1,12 @@
 import { defineConfig, mergeConfig } from "vitest/config";
-import viteConfig from "./vite.config";
+import viteConfigFn from "./vite.config";
+
+// vite.config.ts is a callback (item 21 env validation); mergeConfig cannot
+// merge callback form, so resolve it for the test command/mode first.
+const viteConfig =
+  typeof viteConfigFn === "function"
+    ? viteConfigFn({ command: "serve", mode: "test" })
+    : viteConfigFn;
 
 export default mergeConfig(
   viteConfig,
