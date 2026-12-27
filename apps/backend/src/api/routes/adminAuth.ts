@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { Hono } from "hono";
 import type { AppEnv } from "@/lib/appEnv";
 import { db } from "@/lib/db/client";
@@ -18,6 +19,12 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 12; // audit P0-5 (was 8). PBKDF2 iterations stay at the
 // Workers Web Crypto ceiling of 100k (lib/auth/password.ts); MFA remains future work.
 
+function secretMatches(given: unknown, expected: string): boolean {
+  if (typeof given !== "string") return false;
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(given), digest(expected));
+}
+
 function normalize(value: string): string {
   return value.trim().toLowerCase();
 }
@@ -33,7 +40,10 @@ adminAuthRoute.get(
     const [row] = await sql<{ count: string }[]>`
     select count(*)::text as count from admins
   `;
-    return c.json({ hasAdmin: Number(row?.count ?? "0") > 0 });
+    return c.json({
+      hasAdmin: Number(row?.count ?? "0") > 0,
+      requiresSetupSecret: Boolean(c.env.ADMIN_SETUP_SECRET),
+    });
   },
 );
 
@@ -51,9 +61,14 @@ adminAuthRoute.post(
       username: { type: "string", error: "invalid_username" },
       email: { type: "string", nullable: true, error: "invalid_email" },
       password: { type: "string", error: "invalid_password" },
+      setupSecret: { type: "string", nullable: true, error: "invalid_setup_secret" },
     });
     if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
     const body = parsedBody.body;
+    const expectedSecret = c.env.ADMIN_SETUP_SECRET;
+    if (expectedSecret && !secretMatches(body.setupSecret, expectedSecret)) {
+      return c.json({ error: "invalid_setup_secret", message: "Wrong setup secret." }, 403);
+    }
     const username = typeof body.username === "string" ? body.username.trim() : "";
     const emailInput = typeof body.email === "string" ? normalize(body.email) : "";
     const email: string | null = emailInput === "" ? null : emailInput;

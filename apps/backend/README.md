@@ -18,6 +18,7 @@ a 60s reconciler interval claims deadlines and retries pending outbox events
      Resolve duplicates manually first if any exist.
 3. Env vars (Render dashboard, never committed): `DATABASE_URL` (from the
    database), `BOT_TOKEN`, `ADMIN_JWT_SECRET` (long random),
+   `ADMIN_SETUP_SECRET` (needed to create the first admin),
    `TELEGRAM_WEBHOOK_SECRET` (long random, **required** — webhook fails
    closed without it), `MINIAPP_ORIGIN`, `ADMIN_ORIGIN`, `BOT_USERNAME`.
    Optional tuning (wave-1 group C): `DB_POOL_MAX` (pool size, default 5,

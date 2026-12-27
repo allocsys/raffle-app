@@ -43,6 +43,9 @@ services:
         sync: false
       - key: TELEGRAM_WEBHOOK_SECRET
         sync: false
+      # Needed once, to create the first admin. Copy it from the Render dashboard.
+      - key: ADMIN_SETUP_SECRET
+        generateValue: true
 
   - type: web
     name: raffle-app

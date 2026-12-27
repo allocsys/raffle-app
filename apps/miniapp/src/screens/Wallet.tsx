@@ -452,6 +452,11 @@ export function Wallet({ onStarsComplete }: WalletProps) {
           STARS_POLL_INTERVAL_MS,
         );
       } else if (status === "cancelled") {
+        // Best effort: an uncancelled request still expires on its own.
+        void apiFetch(`/api/wallet/topup/stars/${quote.id}/cancel`, { method: "POST" }).catch(
+          () => undefined,
+        );
+        setStarsQuote(null);
         setTopUpStep("stars-amount");
       } else {
         setTopUpStep("stars-failed");
