@@ -33,9 +33,9 @@ a 60s reconciler interval claims deadlines and retries pending outbox events
    Never put the bot token in client code, logs, or stored avatar URLs:
    sponsor avatars are proxied token-free via
    `GET /api/sponsors/:username/avatar` (only the photo `file_id` is stored).
-Backups: download one from the admin panel (More, Export). To restore into a new
-database, run `npm run migrate` and then `npm run restore -- <file>`, both with
-`DATABASE_URL` set to the new database.
+   Backups: download one from the admin panel (More, Export). To restore into a new
+   database, run `npm run migrate` and then `npm run restore -- <file>`, both with
+   `DATABASE_URL` set to the new database.
 
 5. Local dev: `DATABASE_URL=... BOT_TOKEN=... ADMIN_JWT_SECRET=... npm run dev`
 
