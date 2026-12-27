@@ -1,8 +1,7 @@
-# Raffle Hub — Product Plan (27 Dec 2026)
+# Spinlet — Product Plan (28 Dec 2026)
 
-> This file is the single source of truth for all agents. Tick boxes as work lands;
-> do not invent parallel lists. Supersedes the old single-shop plan (git history has it).
-> Best-practices programme (30/30) is complete and merged — its invariants below still apply.
+> Single source of truth for all agents. Tick boxes as work lands; no parallel lists.
+> Older detail is in git history.
 
 ## Vision
 
@@ -101,47 +100,21 @@ admins trust us (we handle money/draw/support, they earn a revenue share).
 - All money movements ledger entries with types: escrow_hold, escrow_release,
   escrow_payout, sponsor_share, listing_fee. Idempotent, exactly-once, audited.
 
-## Data model (new/changed)
-- `sponsors`: user_id FK, channel_id, channel_username, title, avatar_url,
-  subscriber_count, status (pending/verified/rejected/banned), verified_at, verify_method.
-- `campaigns`: sponsor_id FK nullable (null = platform item), item_id FK or campaign
-  fields on items — decide in build (prefer extending items with sponsor_id + escrow
-  fields to reuse draw/ticket machinery; document choice here when made).
-- Escrow: ledger holds + `escrow_status` (none/awaiting/locked/released/paid_out),
-  escrow_amount_usd, escrow_receipt ref, reviewed_by/at.
-- Sponsor share: share_bps snapshot at approval (rate-lock principle: economics locked
-  at campaign approval, never fluid), share_credited_at.
-- Migration additive/idempotent, next number in sequence.
+## Status
+P0-P4 are done: sponsor apply/verification, campaign review, escrow ledger, Mini App
+sponsor hub, admin queues and bot checks. Data model and API: see the code and
+`apps/backend/migrations/`.
 
-## API sketch (contracts finalized in build, additive)
-- Sponsor: `POST /api/sponsor/apply`, `GET /api/sponsor/me`,
-  `POST /api/sponsor/campaigns`, `GET /api/sponsor/campaigns`,
-  `GET /api/sponsor/campaigns/:id/stats`, `POST /api/sponsor/campaigns/:id/escrow`.
-- Public: item/campaign payload gains `sponsor: {channelTitle, username, avatarUrl,
-  subscriberCount, campaignsRun, prizesPaidUsd} | null`, `escrowed: boolean`.
-- Admin: `GET/POST /api/admin/sponsors...`, campaign review queue under
-  `/api/admin/campaigns...`, economics in settings.
-- Bot: channel verification checks, campaign post helper, sponsor notifications.
-
-## UI sketch
-- Mini App: Sponsor hub tab/entry ("For channels"), apply flow, campaign request form
-  with live quote, sponsor dashboard (campaigns, sales, earnings), share/post kit.
-  Feed/detail sponsored treatment. EN/FA, RTL, animations always on, sliders/toman rules.
-- Admin: Sponsors + Campaigns queues in More/nav, escrow review, economics settings.
-  Bottom tab bar pattern preserved.
-
-## Phases / checklist
-- [x] P0 Design freeze (economics decided 27 Dec 2026): economics defaults (share %, fees, caps), items-vs-campaigns
-      table decision, verification method, auto-approve policy. (Joe decisions below)
-- [x] P1 Backend: sponsors + verification, campaign request/review, escrow ledger,
-      sponsor share at draw, self-buy block, admin queues/settings, migration, tests.
-- [x] P2 Mini App: sponsor hub, apply, request form + quote, dashboard, feed/detail
-      sponsored UI, share kit.
-- [x] P3 Admin UI: sponsor/campaign queues, escrow review, economics settings.
-- [x] P4 Bot: verification checks, channel post helper, notifications.
 - [ ] P5 Hardening: rate limits/caps, abuse cases, integration tests (CI Postgres),
       staging smoke: apply -> approve -> escrow -> live -> draw -> winner+share paid;
-      refund path escrow returned.
+      refund path returns escrow.
+
+## Feature backlog
+- [ ] Winner proof wall: delivery photos and winner reactions, shareable to Telegram.
+- [ ] Free sponsor tickets: users join a sponsor's channel and get one entry. This helps growth and gives sponsors a clear reason to pay.
+- [ ] Ticket bundles: small discounts such as 5 or 10 tickets.
+- [ ] Gift a ticket: send one to a friend through a link, bringing in new users.
+- [ ] Group sharing: a live card showing tickets left, posted in Telegram groups and channels.
 - [ ] Later: subscriber giveaways (join-gated), sponsor tiers/badges, campaign
       analytics export, auto-approve trusted sponsors, multi-channel per sponsor.
 
