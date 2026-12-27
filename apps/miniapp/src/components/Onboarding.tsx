@@ -15,7 +15,7 @@ import {
 
 interface OnboardingProps {
   /** finished=true via final "Get started" (App drops into feed); false via Skip/Escape. */
-  onClose: (finished: boolean) => void;
+  onClose: (finished: boolean, goSponsor?: boolean) => void;
 }
 
 export function Onboarding({ onClose }: OnboardingProps) {
@@ -32,6 +32,7 @@ export function Onboarding({ onClose }: OnboardingProps) {
     { title: t.card2Title, body: t.card2Body, art: <EscrowArt badge={strings.itemCard.escrowed} /> },
     { title: t.card3Title, body: t.card3Body, art: <DrawArt /> },
     { title: t.card4Title, body: t.card4Body, art: <TopUpArt /> },
+    { title: t.card5Title, body: t.card5Body, art: <ChannelArt /> },
   ];
   const isLast = index === ONBOARDING_CARD_COUNT - 1;
   // Track travel sign: LTR next card is to the right (translate -100%/card);
@@ -116,7 +117,7 @@ export function Onboarding({ onClose }: OnboardingProps) {
       <div className="ob-shell">
         <div className="ob-topbar">
           <span className="ob-brand" aria-hidden="true">
-            <TicketMark />
+            <img src="/logo.png" alt="" width="34" height="34" style={{ borderRadius: 9 }} />
           </span>
           <button type="button" className="ob-skip" onClick={skip}>
             {t.skip}
@@ -179,6 +180,11 @@ export function Onboarding({ onClose }: OnboardingProps) {
           {isLast ? t.getStarted : t.next}
         </button>
 
+        {isLast && (
+          <button type="button" className="ob-channel" onClick={() => onClose(true, true)}>
+            {t.haveChannel}
+          </button>
+        )}
         <span className="ob-live" role="status" aria-live="polite">
           {stepLabel}: {cards[index].title}
         </span>
@@ -187,17 +193,6 @@ export function Onboarding({ onClose }: OnboardingProps) {
   );
 }
 
-function TicketMark() {
-  return (
-    <svg width="30" height="22" viewBox="0 0 30 22" fill="none" aria-hidden="true">
-      <path
-        d="M2 5a3 3 0 0 1 3-3h20a3 3 0 0 1 3 3v3a3.5 3.5 0 0 0 0 7v2a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3v-2a3.5 3.5 0 0 0 0-7V5Z"
-        fill="var(--gold)"
-      />
-      <line x1="20" y1="4" x2="20" y2="18" stroke="#3d2c05" strokeWidth="1.6" strokeDasharray="2.5 2.5" />
-    </svg>
-  );
-}
 
 /* ---- Illustrated scenes: ticket-stub / gold identity, geometric SVG ---- */
 
@@ -351,6 +346,26 @@ function TopUpArt() {
           $1
         </text>
       </g>
+    </svg>
+  );
+}
+
+function ChannelArt() {
+  return (
+    <svg viewBox="0 0 320 240" role="presentation">
+      <Sparkles />
+      <circle cx="160" cy="104" r="58" fill={CARD} stroke={GOLD} strokeWidth="3" />
+      <circle cx="160" cy="104" r="58" fill={GOLD} opacity="0.12" />
+      <path d="M132 104l56-24-16 52-14-16-20 8 6-14Z" fill={GOLD} />
+      <g className="ob-float">
+        <circle cx="66" cy="66" r="20" fill={VIOLET} opacity="0.9" />
+        <circle cx="254" cy="66" r="20" fill={TEAL} opacity="0.9" />
+        <circle cx="66" cy="158" r="16" fill={TEAL} opacity="0.75" />
+        <circle cx="254" cy="158" r="16" fill={VIOLET} opacity="0.75" />
+      </g>
+      <rect x="96" y="192" width="128" height="30" rx="15" fill={GOLD} opacity="0.16" />
+      <rect x="96" y="192" width="128" height="30" rx="15" fill="none" stroke={GOLD} strokeWidth="1.5" />
+      <path d="M118 207h84" stroke={GOLD} strokeWidth="5" strokeLinecap="round" />
     </svg>
   );
 }

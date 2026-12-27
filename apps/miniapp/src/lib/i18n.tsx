@@ -322,6 +322,9 @@ export interface Strings {
     card3Body: string;
     card4Title: string;
     card4Body: string;
+    card5Title: string;
+    card5Body: string;
+    haveChannel: string;
   };
   referral: {
     title: string;
@@ -911,7 +914,10 @@ const en: Strings = {
     card3Title: "Fair draw, paid to wallet",
     card3Body: "When tickets sell out or the deadline hits, the draw runs on a verifiable seed anyone can check. The winner is paid the full prize value straight to their wallet.",
     card4Title: "Top up your way",
-    card4Body: "Add funds in USD or toman — by manual receipt or Telegram Stars. Tickets start from $1, and you can set daily limits any time in Profile.",
+    card4Body: "Add funds in USD, toman or TON — by manual receipt, Telegram Stars or crypto. Tickets start from $1, and you can set daily limits any time in Profile.",
+    card5Title: "Got a channel? Run a raffle",
+    card5Body: "Sponsor a prize for your audience: we hold it in escrow, sell the tickets and run the fair draw. You grow, winners get paid. Start from Profile → For channels.",
+    haveChannel: "I have a channel",
   },
   referral: {
     title: "Referral program",
@@ -1506,7 +1512,10 @@ const fa: Strings = {
     card3Title: "قرعه‌کشی منصفانه، پرداخت به کیف پول",
     card3Body: "با فروش کامل بلیت‌ها یا رسیدن مهلت، قرعه‌کشی با بذر قابل‌بررسی انجام می‌شود که همه می‌توانند آن را بررسی کنند. ارزش کامل جایزه مستقیم به کیف پول برنده واریز می‌شود.",
     card4Title: "به روش خودتان شارژ کنید",
-    card4Body: "با دلار یا تومان شارژ کنید؛ با رسید دستی یا استارز تلگرام. بلیت‌ها از ۱ دلار شروع می‌شوند و هر وقت خواستید می‌توانید در پروفایل سقف روزانه تعیین کنید.",
+    card4Body: "با دلار، تومان یا TON شارژ کنید؛ با رسید دستی، استارز تلگرام یا کریپتو. بلیت‌ها از ۱ دلار شروع می‌شوند و هر وقت خواستید می‌توانید در پروفایل سقف روزانه تعیین کنید.",
+    card5Title: "کانال دارید؟ قرعه‌کشی برگزار کنید",
+    card5Body: "برای مخاطبان‌تان جایزه اسپانسر کنید: ما آن را سپرده نگه می‌داریم، بلیت می‌فروشیم و قرعه‌کشی منصفانه را اجرا می‌کنیم. از پروفایل ← برای کانال‌ها شروع کنید.",
+    haveChannel: "کانال دارم",
   },
   referral: {
     title: "برنامه معرفی دوستان",
