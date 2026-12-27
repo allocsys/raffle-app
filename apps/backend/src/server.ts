@@ -3,7 +3,6 @@ import { app } from "@/index";
 import { envFromProcess } from "@/lib/env";
 import { setOutboxProcessor } from "@/lib/outbox";
 import { checkDeadlines, processMessage } from "@/queues/consumer";
-import { serveStatic } from "@/static";
 import { Bot } from "grammy";
 
 // Render entrypoint: one Node web service. The reconciler runs on an interval
@@ -13,12 +12,7 @@ const env = envFromProcess();
 setOutboxProcessor(processMessage);
 
 const port = Number(process.env.PORT ?? 10000);
-serve(
-  {
-    fetch: async (req) => (await serveStatic(req)) ?? app.fetch(req, env),
-    port,
-  },
-  (info) => {
+serve({ fetch: (req) => app.fetch(req, env), port }, (info) => {
   console.log(`raffle backend listening on :${info.port}`);
 });
 
@@ -36,7 +30,7 @@ async function reconcile() {
 }
 void reconcile();
 
-// Point the bot menu button at this service (Mini App now served at / here).
+// Point the bot menu button at the Mini App static service (MINIAPP_ORIGIN).
 // Best effort: a placeholder/invalid token must not block boot.
 if (env.BOT_TOKEN && env.MINIAPP_ORIGIN.startsWith("https://")) {
   void new Bot(env.BOT_TOKEN).api
