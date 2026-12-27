@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, lazy, Suspense, useState } from "react";
 import { useAuth } from "@/lib/auth";
-import { AdminNav, type AdminTab } from "@/components/AdminNav";
+import { AdminNav } from "@/components/AdminNav";
 import { Login } from "@/screens/Login";
 import { Overview } from "@/screens/Overview";
-import type { ReviewSection } from "@/screens/ReviewsHub";
-import type { SystemSection } from "@/screens/System";
+import { useHashRoute } from "@/lib/route";
 
 // Code-splitting (item 19): Overview/Login are landing screens and stay
 // eager; the rest load on first navigation.
@@ -51,7 +50,8 @@ export function App() {
 function AppInner() {
   const toast = useToast();
   const { isAuthenticated, isRestoringSession, token } = useAuth();
-  const [activeTab, setActiveTab] = useState<AdminTab>("overview");
+  const { route, navigate, blocked, discard, stay } = useHashRoute();
+  const activeTab = route.tab;
   const [listings, setListings] = useState<Listing[]>([]);
   const [isLoadingListings, setIsLoadingListings] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -61,8 +61,6 @@ function AppInner() {
   const [pauseTarget, setPauseTarget] = useState<Listing | null>(null);
   const [cloneTarget, setCloneTarget] = useState<Listing | null>(null);
   const [endTarget, setEndTarget] = useState<Listing | null>(null);
-  const [reviewSection, setReviewSection] = useState<ReviewSection>("topups");
-  const [systemSection, setSystemSection] = useState<SystemSection>("settings");
   // Stats live here so the nav pending badge and Overview share one fetch;
   // refreshed on tab change (e.g. after clearing review queues).
   const [stats, setStats] = useState<PlatformStats | null>(null);
@@ -258,8 +256,8 @@ function AppInner() {
     if (activeTab === "reviews")
       return (
         <ReviewsHub
-          section={reviewSection}
-          onSectionChange={setReviewSection}
+          section={route.review}
+          onSectionChange={(review) => navigate({ review })}
           pending={
             stats
               ? {
@@ -274,7 +272,7 @@ function AppInner() {
         />
       );
     if (activeTab === "users") return <Users />;
-    if (activeTab === "system") return <System section={systemSection} onSectionChange={setSystemSection} />;
+    if (activeTab === "system") return <System section={route.system} onSectionChange={(system) => navigate({ system })} />;
     if (isLoadingListings) {
       return (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }} role="status" aria-label="Loading listings">
@@ -303,8 +301,8 @@ function AppInner() {
             stats={stats}
             statsError={statsError}
             onRetryStats={() => token && loadStats(token)}
-            onOpenQueue={(section) => { setReviewSection(section); setActiveTab("reviews"); }}
-            onOpenListings={() => setActiveTab("listings")}
+            onOpenQueue={(review) => navigate({ tab: "reviews", review })}
+            onOpenListings={() => navigate({ tab: "listings" })}
             onEditListing={handleEditListing}
             onTogglePause={handleTogglePause}
             onEndListing={handleEndListing}
@@ -334,7 +332,7 @@ function AppInner() {
 
   return (
     <div className="admin-shell">
-      <AdminNav active={activeTab} onChange={setActiveTab} pendingCount={stats ? pendingTotal(stats) + hubPendingCounts(stats).total : null} />
+      <AdminNav active={activeTab} onChange={(tab) => navigate({ tab })} pendingCount={stats ? pendingTotal(stats) + hubPendingCounts(stats).total : null} />
       <main className="admin-content screen-enter" key={formRoute.open ? "form" : activeTab}>
         <Suspense fallback={<ScreenFallback />}>
         {formRoute.open ? (
@@ -353,6 +351,18 @@ function AppInner() {
         )}
               </Suspense>
       </main>
+      {blocked && (
+        <ConfirmDialog
+          request={{
+            title: "Discard unsaved changes?",
+            body: "Your edits haven't been saved and will be lost.",
+            confirmLabel: "Discard changes",
+            danger: true,
+          }}
+          onCancel={stay}
+          onConfirm={discard}
+        />
+      )}
       {deleteTarget && (
         <ConfirmDialog
           request={{
