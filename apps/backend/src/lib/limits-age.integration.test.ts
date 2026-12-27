@@ -16,7 +16,11 @@ suite("limit cooling-off and age gate (Postgres integration)", () => {
   });
 
   const call = async (method: string, path: string, body: unknown) =>
-    request(env, path, { method, body, headers: await sessionHeaders(userId, env) });
+    request(env, path, {
+      method,
+      body: JSON.stringify(body),
+      headers: await sessionHeaders(userId, env),
+    });
   const put = (dailyDepositLimitUsd: number | null) =>
     call("PUT", "/api/me/limits", { dailyDepositLimitUsd });
   const live = async () => (await loadUserLimits(sql, userId)).dailyDepositLimitUsd;
@@ -41,7 +45,7 @@ suite("limit cooling-off and age gate (Postgres integration)", () => {
     const withdraw = () =>
       call("POST", "/api/wallet/withdrawals", {
         amountUsd: 10,
-        method: "usdt",
+        method: "crypto",
         destination: "TXabcdefghijklmnopqrstuvwxyz12345",
       });
     expect((await withdraw()).json).toMatchObject({ error: "age_confirmation_required" });
