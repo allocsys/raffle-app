@@ -81,6 +81,7 @@ authRoute.post(
         firstName: result.user.first_name,
         kycStatus: upserted?.kycStatus ?? "none",
         referralCode: upserted?.referralCode ?? null,
+        language: upserted?.language ?? "en",
       },
       referral,
     });
@@ -104,6 +105,7 @@ authRoute.get(
         firstName: telegramUser.first_name,
         kycStatus: row?.kyc_status ?? "none",
         referralCode: row?.referral_code ?? null,
+        language: row?.language === "fa" ? "fa" : "en",
       },
     });
   },

@@ -2,6 +2,7 @@ import { memo, useState } from "react";
 import { IconHeart, IconHeartFilled, IconPhoto, IconShieldCheck } from "@tabler/icons-react";
 import type { ItemSponsor } from "@/lib/sponsor";
 import { useLanguage, Num, OddsText, Countdown } from "@/lib/i18n";
+import { formatGrouped } from "@/lib/wallet";
 import { isAlmostFull, progressPct, ticketsLeft } from "@/lib/feed";
 import { ProgressBar } from "@/components/ui";
 import { haptic } from "@/lib/telegram";
@@ -102,7 +103,7 @@ export function ItemImage({
 }
 
 export const ItemCard = memo(function ItemCard({ item, onSelect, onToggleWatchlist }: ItemCardProps) {
-  const { strings } = useLanguage();
+  const { strings, language } = useLanguage();
   const pct = progressPct(item);
   const left = ticketsLeft(item);
   const hot = isAlmostFull(item);
@@ -190,7 +191,7 @@ export const ItemCard = memo(function ItemCard({ item, onSelect, onToggleWatchli
             <Num>${item.priceUsd.toFixed(2)}</Num>
           </span>
           <span style={{ fontSize: 12, color: "var(--text-2)" }}>
-            (<Num>{item.priceToman.toLocaleString()}</Num> {strings.itemCard.toman})
+            (<Num>{formatGrouped(item.priceToman, language)}</Num> {strings.itemCard.toman})
           </span>
           {item.category && (
             <span style={{ fontSize: 11, color: "var(--violet-text)", border: "1px solid var(--hairline)", borderRadius: 100, padding: "1px 8px" }}>

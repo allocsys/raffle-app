@@ -118,14 +118,16 @@ export function normalizeNotificationsPage(data: unknown): NotificationsPage {
     .map((entry, i: number) => { const n = asRecord(entry); return {
       id: String(n.id ?? i),
       type: str(n.type),
-      title: String(n.title ?? n.message ?? n.type ?? ""),
+      // Raw `type` (e.g. "draw_won") is not user copy — leave title empty and
+      // let the UI show a localized fallback instead of leaking the code.
+      title: String(n.title ?? n.message ?? ""),
       body: str(n.body) ?? (n.title ? str(n.message) : undefined),
       status: str(n.status),
       read: n.read === true || n.readAt != null,
       readAt: (n.readAt ?? n.read_at) as string | number | undefined,
       createdAt: (n.createdAt ?? n.created_at) as string | number | undefined,
     }; })
-    .filter((n) => n.title);
+    .filter((n) => n.title || n.type);
   const unread = notifications.filter((n) => !n.read).length;
   return {
     notifications,

@@ -1,3 +1,4 @@
+import { notificationText, refundNotificationText } from "@/lib/i18n";
 import type postgres from "postgres";
 import { logger, reportError } from "@/lib/logger";
 import type { Env, DrawQueueMessage } from "@/lib/env";
@@ -502,8 +503,11 @@ async function drawWinner(
     await enqueueNotification(tx, {
       userId: winningTicket.user_id,
       type: "draw_won",
-      title: "You won!",
-      body: `Your ticket #${winningTicketNumber} won "${item.title}" ($${Number(item.value_usd).toFixed(2)} credited to your wallet).`,
+      text: notificationText("draw_won", {
+        ticketNumber: winningTicketNumber,
+        title: item.title,
+        valueUsd: Number(item.value_usd),
+      }),
       metadata: { itemId: item.id, winningTicketNumber },
     });
   }
@@ -514,8 +518,10 @@ async function drawWinner(
     itemId: item.id,
     excludeUserId: winningTicket?.user_id ?? "0",
     type: resolvedStatus === "rerolled" ? "draw_rerolled" : "draw_completed",
-    title: resolvedStatus === "rerolled" ? "Draw completed (reroll pool)" : "Draw completed",
-    body: `The draw for "${item.title}" is complete. Winning ticket: #${winningTicketNumber}.`,
+    text: notificationText(resolvedStatus === "rerolled" ? "draw_rerolled" : "draw_completed", {
+      title: item.title,
+      ticketNumber: winningTicketNumber,
+    }),
     metadata: { itemId: item.id, winningTicketNumber },
   });
   // Raffle Hub settlement in the same transaction (exactly-once guard in
@@ -541,9 +547,7 @@ async function refundItem(tx: postgres.TransactionSql, item: ItemRow): Promise<v
   // refund ledger insert above; per-buyer ticket count is built in SQL.
   await fanOutRefundNotifications(tx, {
     itemId: item.id,
-    title: "Tickets refunded",
-    bodyPrefix: `"${item.title}" did not reach its required ticket count, so your `,
-    bodySuffix: " ticket(s) were refunded in full.",
+    text: refundNotificationText(item.title),
     metadata: { itemId: item.id },
   });
   await settleCampaignForItem(tx, item, "refund", null);

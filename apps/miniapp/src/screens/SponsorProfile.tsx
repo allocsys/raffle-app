@@ -9,6 +9,7 @@ import { SponsorAvatar } from "@/components/ItemCard";
 import { EmptyState, ErrorState, SectionHeader } from "@/components/ui";
 import { apiFetch } from "@/lib/api";
 import { useLanguage, Ltr, Num } from "@/lib/i18n";
+import { formatGrouped } from "@/lib/wallet";
 import {
   campaignSalesProgress,
   channelUrl,
@@ -50,7 +51,7 @@ const cardStyle: CSSProperties = {
 };
 
 export function SponsorProfile({ username, summary, onBack, onSelectItem }: SponsorProfileProps) {
-  const { strings, dir } = useLanguage();
+  const { strings, dir, language } = useLanguage();
   const t = strings.sponsor;
   const cacheKey = username.toLowerCase();
   const [profile, setProfile] = useState<PublicSponsorProfile | null>(
@@ -226,7 +227,7 @@ export function SponsorProfile({ username, summary, onBack, onSelectItem }: Spon
                 label={t.detailSubscribers}
                 value={
                   shown.subscriberCount != null ? (
-                    <Num>{shown.subscriberCount.toLocaleString()}</Num>
+                    <Num>{formatGrouped(shown.subscriberCount, language)}</Num>
                   ) : undefined
                 }
               />

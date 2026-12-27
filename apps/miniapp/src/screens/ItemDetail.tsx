@@ -8,6 +8,7 @@ import { ItemImage, SponsorAvatar, type Item } from "@/components/ItemCard";
 import { channelUrl, normalizeEscrowed, normalizeItemSponsor, type ItemSponsor } from "@/lib/sponsor";
 import { IconExternalLink, IconShieldCheck } from "@tabler/icons-react";
 import { useLanguage, Ltr, Num, OddsText, Countdown, type Strings } from "@/lib/i18n";
+import { formatGrouped } from "@/lib/wallet";
 import { apiFetch, newIdempotencyKey } from "@/lib/api";
 import { parseLimitExceeded } from "@/lib/contracts";
 import { limitExceededMessage } from "@/lib/limitMessage";
@@ -42,7 +43,7 @@ interface ItemDetailProps {
 }
 
 export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onBack, onPurchased, onViewDraw, onViewOutcome, onOpenSponsor }: ItemDetailProps) {
-  const { strings, dir } = useLanguage();
+  const { strings, dir, language } = useLanguage();
   const usdToTomanRate = usePlatformRate();
   const [qty, setQty] = useState(1);
   const [item, setItem] = useState<Item | null>(null);
@@ -79,7 +80,7 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         const limit = parseLimitExceeded(res.status, body);
         setBuyError(
-          limit ? limitExceededMessage(limit, strings) : mapBuyError(body.error, strings.itemDetail.buyErrors),
+          limit ? limitExceededMessage(limit, strings, language) : mapBuyError(body.error, strings.itemDetail.buyErrors),
         );
         setBuying(false);
         return;
@@ -258,7 +259,7 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
             <Num>${item.priceUsd.toFixed(2)}</Num>
           </span>
           <span style={{ fontSize: 13, color: "var(--text-2)" }}>
-            (<Num>{priceToman.toLocaleString()}</Num> {strings.itemCard.toman} {strings.itemCard.perTicket})
+            (<Num>{formatGrouped(priceToman, language)}</Num> {strings.itemCard.toman} {strings.itemCard.perTicket})
           </span>
         </div>
       </div>
@@ -514,12 +515,12 @@ function SponsorCard({
   item: Item;
   onOpenSponsor?: (username: string, summary: ItemSponsor) => void;
 }) {
-  const { strings, dir } = useLanguage();
+  const { strings, dir, language } = useLanguage();
   const sponsor = item.sponsor!;
   const url = channelUrl(sponsor.username);
   const stats: Array<{ label: string; value: React.ReactNode }> = [];
   if (sponsor.subscriberCount != null) {
-    stats.push({ label: strings.sponsor.detailSubscribers, value: <Num>{sponsor.subscriberCount.toLocaleString()}</Num> });
+    stats.push({ label: strings.sponsor.detailSubscribers, value: <Num>{formatGrouped(sponsor.subscriberCount, language)}</Num> });
   }
   if (sponsor.campaignsRun != null) {
     stats.push({ label: strings.sponsor.detailCampaignsRun, value: <Num>{sponsor.campaignsRun}</Num> });

@@ -4,6 +4,12 @@ import { ENDING_SOON_WINDOW_MS, type WatchlistAlertKind } from "@/lib/gapfill";
 import { notificationCategory } from "@/lib/notificationPrefs";
 import { priorityForMessage } from "@/lib/outbox";
 import { notificationExpiresAt } from "@/lib/notificationStaleness";
+import type { LocalizedNotification } from "@/lib/i18n";
+
+// Persian digit glyphs for counts spliced in SQL (fa recipients). Amounts
+// and counts are exact; only digit glyphs change.
+const FA_DIGIT_FROM = "0123456789";
+const FA_DIGIT_TO = "۰۱۲۳۴۵۶۷۸۹";
 
 // Set-based notification fan-out (best-practices items 4/5). Replaces the
 // per-participant enqueueNotification loops (and their silent 1000-row cap)
@@ -58,8 +64,8 @@ export interface DrawFanoutInput {
   /** Winner to exclude ("0" when there is none, as before). */
   excludeUserId: string;
   type: string;
-  title: string;
-  body: string;
+  /** en+fa text; each recipient's stored language picks their copy. */
+  text: LocalizedNotification;
   metadata: Record<string, unknown>;
   chunkSize?: number;
 }
@@ -90,12 +96,15 @@ export async function fanOutDrawResultNotifications(
         limit ${chunkSize}
       ), inserted as (
         insert into notifications (user_id, type, title, body, metadata, status, expires_at)
-        select c.user_id, ${input.type}, ${input.title}, ${input.body},
+        select c.user_id, ${input.type},
+               case when u.language = 'fa' then ${input.text.fa.title} else ${input.text.en.title} end,
+               case when u.language = 'fa' then ${input.text.fa.body} else ${input.text.en.body} end,
                ${tx.json(JSON.parse(JSON.stringify(input.metadata)))},
                case when ${deliverableExpr(tx, input.type)} then 'pending' else 'skipped' end,
                ${notificationExpiresAt(input.type)}
         from chunk c
         left join notification_preferences p on p.user_id = c.user_id
+        left join users u on u.telegram_id = c.user_id
         returning id, user_id, status
       ), queued as (
         insert into outbox_events (type, payload, dedupe_key, priority)
@@ -120,10 +129,12 @@ export async function fanOutDrawResultNotifications(
 
 export interface RefundFanoutInput {
   itemId: string;
-  title: string;
-  /** Body is bodyPrefix + buyer's ticket count + bodySuffix, per buyer. */
-  bodyPrefix: string;
-  bodySuffix: string;
+  /** Body is bodyPrefix + buyer's ticket count + bodySuffix, per buyer
+   *  and per recipient language (fa count in Persian digits). */
+  text: {
+    en: { title: string; bodyPrefix: string; bodySuffix: string };
+    fa: { title: string; bodyPrefix: string; bodySuffix: string };
+  };
   metadata: Record<string, unknown>;
   chunkSize?: number;
 }
@@ -152,13 +163,20 @@ export async function fanOutRefundNotifications(
         limit ${chunkSize}
       ), inserted as (
         insert into notifications (user_id, type, title, body, metadata, status, expires_at)
-        select c.user_id, ${type}, ${input.title},
-               ${input.bodyPrefix} || c.tickets::text || ${input.bodySuffix},
+        select c.user_id, ${type},
+               case when u.language = 'fa' then ${input.text.fa.title} else ${input.text.en.title} end,
+               case when u.language = 'fa'
+                 then ${input.text.fa.bodyPrefix}
+                      || translate(c.tickets::text, ${FA_DIGIT_FROM}, ${FA_DIGIT_TO})
+                      || ${input.text.fa.bodySuffix}
+                 else ${input.text.en.bodyPrefix} || c.tickets::text || ${input.text.en.bodySuffix}
+               end,
                ${tx.json(JSON.parse(JSON.stringify(input.metadata)))},
                case when ${deliverableExpr(tx, type)} then 'pending' else 'skipped' end,
                ${notificationExpiresAt(type)}
         from chunk c
         left join notification_preferences p on p.user_id = c.user_id
+        left join users u on u.telegram_id = c.user_id
         returning id, user_id, status
       ), queued as (
         insert into outbox_events (type, payload, dedupe_key, priority)
@@ -250,13 +268,26 @@ export async function fanOutWatchlistAlerts(
           ), inserted as (
             insert into notifications (user_id, type, title, body, metadata, status, expires_at)
             select c.user_id, ${type},
-                   ${kind === "ending_soon" ? "Ending soon" : "Almost full"},
+                   case when u.language = 'fa'
+                     then ${kind === "ending_soon" ? "به‌زودی تمام می‌شود" : "ظرفیت رو به تکمیل است"}
+                     else ${kind === "ending_soon" ? "Ending soon" : "Almost full"}
+                   end,
                    ${
                      kind === "ending_soon"
-                       ? tx`'"' || c.title || '" on your watchlist ends within the hour.'`
-                       : tx`'"' || c.title || '" on your watchlist is almost full ('
-                            || c.tickets_sold::text || '/' || c.reroll_threshold::text
-                            || ' tickets needed).'`
+                       ? tx`case when u.language = 'fa'
+                               then 'قرعه‌کشی «' || c.title || '» در فهرست پیگیری شما کمتر از یک ساعت دیگر تمام می‌شود.'
+                               else '"' || c.title || '" on your watchlist ends within the hour.'
+                             end`
+                       : tx`case when u.language = 'fa'
+                               then 'ظرفیت قرعه‌کشی «' || c.title || '» در فهرست پیگیری شما رو به تکمیل است ('
+                                    || translate(c.tickets_sold::text, ${FA_DIGIT_FROM}, ${FA_DIGIT_TO})
+                                    || ' از '
+                                    || translate(c.reroll_threshold::text, ${FA_DIGIT_FROM}, ${FA_DIGIT_TO})
+                                    || ' بلیت لازم).'
+                               else '"' || c.title || '" on your watchlist is almost full ('
+                                    || c.tickets_sold::text || '/' || c.reroll_threshold::text
+                                    || ' tickets needed).'
+                             end`
                    },
                    ${
                      kind === "ending_soon"
@@ -270,6 +301,7 @@ export async function fanOutWatchlistAlerts(
             from claimed cl
             join candidates c on c.user_id = cl.user_id and c.item_id = cl.item_id
             left join notification_preferences p on p.user_id = c.user_id
+            left join users u on u.telegram_id = c.user_id
             returning id, status
           ), queued as (
             insert into outbox_events (type, payload, dedupe_key, priority)

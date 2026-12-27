@@ -20,8 +20,9 @@ export function SkeletonCard() {
 }
 
 export function SkeletonList({ count = 3 }: { count?: number }) {
+  const { strings } = useLanguage();
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }} role="status" aria-label="Loading">
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }} role="status" aria-label={strings.common.loading}>
       {Array.from({ length: count }, (_, i) => (
         <SkeletonCard key={i} />
       ))}

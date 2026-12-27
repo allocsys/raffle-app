@@ -14,6 +14,7 @@ export interface RequestUserRow {
   username: string | null;
   first_name: string | null;
   language_code: string | null;
+  language: string | null;
   kyc_status: string;
   referral_code: string | null;
   banned_at: Date | null;

@@ -1,3 +1,4 @@
+import { notificationText } from "@/lib/i18n";
 import { Hono } from "hono";
 import type { Env } from "@/lib/env";
 import type { AppEnv } from "@/lib/appEnv";
@@ -307,10 +308,7 @@ topupsQueueRoute.post("/:id/reject", requireAdminAuth(), async (c) => {
     await enqueueNotification(tx, {
       userId: req.user_id,
       type: "topup_rejected",
-      title: "Top-up not approved",
-      body: note
-        ? `Your manual top-up was not approved: ${note}`
-        : "Your manual top-up was not approved.",
+      text: notificationText("topup_rejected", { note }),
       metadata: { topupRequestId: id },
     });
     return { ok: true as const };
@@ -441,15 +439,20 @@ async function transitionWithdrawal(
     await enqueueNotification(tx, {
       userId: req.user_id,
       type: to === "paid" ? "withdrawal_paid" : "withdrawal_rejected",
-      title: to === "paid" ? "Withdrawal paid" : "Withdrawal rejected",
-      body:
+      text:
         req.currency === "IRR"
           ? to === "paid"
-            ? `Your ${req.amount_rial} rial withdrawal has been paid.`
-            : `Your rial withdrawal was rejected and $${Number(req.amount_usd).toFixed(2)} was returned to your wallet.${note ? ` ${note}` : ""}`
+            ? notificationText("withdrawal_paid_rial", { amountRial: String(req.amount_rial) })
+            : notificationText("withdrawal_rejected_rial", {
+                amountUsd: Number(req.amount_usd),
+                note,
+              })
           : to === "paid"
-            ? `Your $${Number(req.amount_usd).toFixed(2)} withdrawal has been paid.`
-            : `Your withdrawal was rejected and $${Number(req.amount_usd).toFixed(2)} was returned to your wallet.${note ? ` ${note}` : ""}`,
+            ? notificationText("withdrawal_paid", { amountUsd: Number(req.amount_usd) })
+            : notificationText("withdrawal_rejected", {
+                amountUsd: Number(req.amount_usd),
+                note,
+              }),
       metadata: { withdrawalId: id, ...rialMeta },
     });
     return { ok: true as const, req };
@@ -551,11 +554,10 @@ async function transitionKyc(
     await enqueueNotification(tx, {
       userId: req.user_id,
       type: to === "approved" ? "kyc_approved" : "kyc_rejected",
-      title: to === "approved" ? "KYC verified" : "KYC not approved",
-      body:
+      text:
         to === "approved"
-          ? "Your identity verification was approved."
-          : `Your identity verification was not approved.${note ? ` ${note}` : ""}`,
+          ? notificationText("kyc_approved", {})
+          : notificationText("kyc_rejected", { note }),
       metadata: { kycSubmissionId: id },
     });
     return { ok: true as const };

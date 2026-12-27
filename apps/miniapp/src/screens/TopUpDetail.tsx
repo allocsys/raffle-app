@@ -113,7 +113,7 @@ export function ManualTopUpForm({
   onDone?: () => void;
   doneLabel?: string;
 }) {
-  const { strings } = useLanguage();
+  const { strings, language } = useLanguage();
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState<ManualMethod>("bank_transfer");
   const [receiptReference, setReceiptReference] = useState("");
@@ -153,7 +153,7 @@ export function ManualTopUpForm({
         const limit = parseLimitExceeded(res.status, await res.json().catch(() => null));
         if (limit) {
           setState("error");
-          setError(limitExceededMessage(limit, strings));
+          setError(limitExceededMessage(limit, strings, language));
           return;
         }
         throw new Error(`HTTP ${res.status}`);
@@ -356,7 +356,7 @@ export function RialTopUpForm({
         const limit = parseLimitExceeded(res.status, await res.json().catch(() => null));
         if (limit) {
           setState("error");
-          setError(limitExceededMessage(limit, strings));
+          setError(limitExceededMessage(limit, strings, language));
           return;
         }
         throw new Error(`HTTP ${res.status}`);

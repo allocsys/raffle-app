@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from "react";
 import { BottomTabBar, type TabKey } from "@/components/BottomTabBar";
+import { useLanguage } from "@/lib/i18n";
 import { Feed } from "@/screens/Feed";
 import type { TopUpCompleteResult, TopUpMethodId } from "@/screens/TopUpDetail";
 import type { ShareCardVariant } from "@/screens/ShareCard";
@@ -23,8 +24,9 @@ const SponsorProfile = lazy(() => import("@/screens/SponsorProfile").then((m) =>
 const Onboarding = lazy(() => import("@/components/Onboarding").then((m) => ({ default: m.Onboarding })));
 
 function ScreenFallback() {
+  const { strings } = useLanguage();
   return (
-    <div role="status" aria-label="Loading" style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 16 }}>
+    <div role="status" aria-label={strings.common.loading} style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 16 }}>
       <div className="skeleton" style={{ height: 180, borderRadius: "var(--radius-card)" }} />
       <div className="skeleton" style={{ height: 56, borderRadius: "var(--radius-sm)" }} />
       <div className="skeleton" style={{ height: 56, borderRadius: "var(--radius-sm)" }} />

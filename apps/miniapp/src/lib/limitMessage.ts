@@ -1,11 +1,12 @@
 // Shared daily-limit error copy (moved out of TopUpDetail so lazy screen
 // chunks do not pull each other in for one helper -- item 19).
 import type { LimitExceeded } from "@/lib/contracts";
-import type { Strings } from "@/lib/i18n";
+import type { Language, Strings } from "@/lib/i18n";
 
 export function limitExceededMessage(
   limit: LimitExceeded,
   strings: Strings,
+  language: Language = "en",
 ): string {
   const base =
     limit.kind === "deposit"
@@ -23,7 +24,7 @@ export function limitExceededMessage(
           : limit.resetsAt
         : Date.parse(limit.resetsAt);
     if (Number.isFinite(ms)) {
-      parts.push(`${strings.wallet.limitResetsWord}: ${new Date(ms).toLocaleString()}`);
+      parts.push(`${strings.wallet.limitResetsWord}: ${new Date(ms).toLocaleString(language === "fa" ? "fa-IR" : "en-US")}`);
     }
   }
   return parts.join(" · ");

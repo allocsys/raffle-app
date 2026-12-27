@@ -23,7 +23,7 @@ interface BottomTabBarProps {
 export function BottomTabBar({ active, onChange }: BottomTabBarProps) {
   const { strings } = useLanguage();
   return (
-    <nav className={styles.bar} aria-label="Primary">
+    <nav className={styles.bar} aria-label={strings.common.primaryNav}>
       {TABS.map(({ key, Icon }) => {
         const isActive = key === active;
         return (

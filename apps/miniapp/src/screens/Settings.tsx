@@ -226,7 +226,7 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTut
 }
 
 function LimitsSection() {
-  const { strings } = useLanguage();
+  const { strings, language } = useLanguage();
   const [limits, setLimits] = useState<LimitsPayload | null>(null);
   const [depositInput, setDepositInput] = useState("");
   const [spendInput, setSpendInput] = useState("");
@@ -358,7 +358,7 @@ function LimitsSection() {
                       ? limits.resetsAt * 1000
                       : limits.resetsAt
                     : Date.parse(limits.resetsAt),
-                ).toLocaleString()}
+                ).toLocaleString(language === "fa" ? "fa-IR" : "en-US")}
               </Num>
             </p>
           )}

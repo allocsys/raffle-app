@@ -1,3 +1,4 @@
+import { notificationText } from "@/lib/i18n";
 import type postgres from "postgres";
 import type { DbClient } from "@/lib/db/client";
 import type { WalletTopupRequestRow, WalletTransactionType } from "@/lib/db/types";
@@ -128,11 +129,13 @@ export async function applyTopupConfirmation(
     await enqueueNotification(tx, {
       userId: req.user_id,
       type: "topup_confirmed",
-      title: "Top-up confirmed",
-      body:
+      text:
         req.currency === "IRR" && effectiveAmountRial !== null
-          ? `Your ${effectiveAmountRial.toString()} rial top-up was confirmed and your wallet was credited $${amountUsd.toFixed(2)} at the locked rate.`
-          : `Your wallet was credited $${amountUsd.toFixed(2)}.`,
+          ? notificationText("topup_confirmed_rial", {
+              amountRial: effectiveAmountRial.toString(),
+              amountUsd,
+            })
+          : notificationText("topup_confirmed", { amountUsd }),
       metadata: {
         topupRequestId: req.id,
         currency: req.currency ?? "USD",
@@ -183,8 +186,7 @@ async function awardReferralBonusIfAny(
   await enqueueNotification(tx, {
     userId: claimed.referrer_id,
     type: "referral_bonus",
-    title: "Referral bonus",
-    body: `You earned a $${bonus.toFixed(2)} referral bonus.`,
+    text: notificationText("referral_bonus", { amountUsd: bonus }),
     metadata: { bonusReference: claimed.bonus_reference },
   });
 }
