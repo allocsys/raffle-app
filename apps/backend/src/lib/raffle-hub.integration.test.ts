@@ -84,8 +84,8 @@ suite("raffle hub (Postgres integration)", () => {
 
   beforeAll(async () => {
     for (const id of [sponsorUser, buyerA, buyerB, rivalUser]) {
-      await sql`insert into users (telegram_id, username) values (${id}, ${"hub" + id})
-        on conflict (telegram_id) do nothing`;
+      await sql`insert into users (telegram_id, username, age_confirmed_at)
+        values (${id}, ${"hub" + id}, now()) on conflict (telegram_id) do nothing`;
     }
     const [adminRow] = await sql<{ id: string }[]>`
       insert into admins (username, email, password_hash, password_salt)

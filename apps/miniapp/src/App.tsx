@@ -39,6 +39,7 @@ import { normalizeWatchlist } from "@/lib/contracts";
 import { normalizeEscrowed, normalizeItemSponsor, type ItemSponsor } from "@/lib/sponsor";
 import { getStartParam } from "@/lib/telegram";
 import { hasSeenOnboarding, markOnboardingSeen, shouldShowOnboarding } from "@/lib/onboarding";
+import { AgeGate } from "@/components/AgeGate";
 import { PlatformRateProvider, usePlatformRate } from "@/lib/platformRate";
 
 type Route =
@@ -59,6 +60,7 @@ export function App() {
   return (
     <PlatformRateProvider>
       <AppInner />
+      <AgeGate />
     </PlatformRateProvider>
   );
 }

@@ -28,12 +28,19 @@ export interface DailyUsage {
   resetsAt: string;
 }
 
+// A queued raise/removal takes effect once its timestamp passes (no job needed).
+const effectiveDeposit = (sql: Sql) =>
+  sql`case when u.pending_deposit_limit_at <= now() then u.pending_deposit_limit_usd else u.daily_deposit_limit_usd end`;
+const effectiveSpend = (sql: Sql) =>
+  sql`case when u.pending_ticket_spend_limit_at <= now() then u.pending_ticket_spend_limit_usd else u.daily_ticket_spend_limit_usd end`;
+
 export async function loadUserLimits(sql: Sql, userId: string | number): Promise<UserLimits> {
   const [row] = await sql<
     { daily_deposit_limit_usd: string | null; daily_ticket_spend_limit_usd: string | null }[]
   >`
-    select daily_deposit_limit_usd, daily_ticket_spend_limit_usd
-    from users where telegram_id = ${userId}
+    select ${effectiveDeposit(sql)} as daily_deposit_limit_usd,
+           ${effectiveSpend(sql)} as daily_ticket_spend_limit_usd
+    from users u where u.telegram_id = ${userId}
   `;
   return {
     dailyDepositLimitUsd:
@@ -116,7 +123,8 @@ export async function loadLimitsAndUsage(
         and type in ('ticket_purchase', 'refund')
         and created_at >= ${start} and created_at < ${nextStart}
     )
-    select u.daily_deposit_limit_usd, u.daily_ticket_spend_limit_usd,
+    select ${effectiveDeposit(sql)} as daily_deposit_limit_usd,
+           ${effectiveSpend(sql)} as daily_ticket_spend_limit_usd,
            deposits.total as deposit_total, spend.total as spend_total
     from deposits, spend
     left join users u on u.telegram_id = ${userId}
@@ -209,4 +217,77 @@ export function limitsResponse(limits: UserLimits, usage: DailyUsage) {
       resetsAt: usage.resetsAt,
     },
   };
+}
+
+export const LIMIT_COOLOFF_HOURS = 24;
+
+export interface PendingChange {
+  valueUsd: number | null;
+  effectiveAt: string;
+}
+
+export interface PendingLimits {
+  dailyDepositLimitUsd: PendingChange | null;
+  dailyTicketSpendLimitUsd: PendingChange | null;
+}
+
+export async function loadPendingLimits(sql: Sql, userId: string | number): Promise<PendingLimits> {
+  const [row] = await sql<
+    {
+      pending_deposit_limit_usd: string | null;
+      pending_deposit_limit_at: Date | null;
+      pending_ticket_spend_limit_usd: string | null;
+      pending_ticket_spend_limit_at: Date | null;
+    }[]
+  >`
+    select pending_deposit_limit_usd, pending_deposit_limit_at,
+           pending_ticket_spend_limit_usd, pending_ticket_spend_limit_at
+    from users where telegram_id = ${userId}
+  `;
+  const change = (value: string | null | undefined, at: Date | null | undefined) =>
+    at && at.getTime() > Date.now()
+      ? { valueUsd: value == null ? null : Number(value), effectiveAt: at.toISOString() }
+      : null;
+  return {
+    dailyDepositLimitUsd: change(row?.pending_deposit_limit_usd, row?.pending_deposit_limit_at),
+    dailyTicketSpendLimitUsd: change(
+      row?.pending_ticket_spend_limit_usd,
+      row?.pending_ticket_spend_limit_at,
+    ),
+  };
+}
+
+/**
+ * Stores one limit. Tightening applies now and drops any queued change; raising
+ * or removing is queued. Re-sending the queued value keeps its original time.
+ * Caller holds the user row lock.
+ */
+export async function saveLimit(
+  sql: Sql,
+  userId: string | number,
+  kind: "deposit" | "ticket_spend",
+  current: number | null,
+  next: number | null,
+): Promise<void> {
+  const live = sql(`daily_${kind}_limit_usd`);
+  const queued = sql(`pending_${kind}_limit_usd`);
+  const queuedAt = sql(`pending_${kind}_limit_at`);
+  const loosens = current !== null && (next === null || next > current);
+  if (!loosens) {
+    await sql`
+      update users set ${live} = ${next}, ${queued} = null, ${queuedAt} = null
+      where telegram_id = ${userId}
+    `;
+    return;
+  }
+  await sql`
+    update users
+    set ${live} = ${current},
+        ${queuedAt} = case
+          when ${queuedAt} > now() and ${queued} is not distinct from ${next}::numeric then ${queuedAt}
+          else now() + make_interval(hours => ${LIMIT_COOLOFF_HOURS})
+        end,
+        ${queued} = ${next}
+    where telegram_id = ${userId}
+  `;
 }

@@ -140,6 +140,8 @@ async function buildHeaders(
   return headers;
 }
 
+export const AGE_REQUIRED_EVENT = "age-confirmation-required";
+
 export async function apiFetch(path: string, options: ApiFetchOptions = {}): Promise<Response> {
   const method = options.method ?? "GET";
   if (method === "GET" && !options.signal) {
@@ -154,6 +156,13 @@ export async function apiFetch(path: string, options: ApiFetchOptions = {}): Pro
   // A completed mutation may change any cached read (feed counts, stats,
   // settings): drop the cache rather than risk stale money-adjacent data.
   if (method !== "GET" && res.ok) responseCache.invalidate();
+  if (res.status === 403) {
+    const body = await res
+      .clone()
+      .json()
+      .catch(() => null);
+    if (body?.error === "age_confirmation_required") window.dispatchEvent(new Event(AGE_REQUIRED_EVENT));
+  }
   return res;
 }
 

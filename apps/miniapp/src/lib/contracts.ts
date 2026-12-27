@@ -355,6 +355,19 @@ export interface LimitsPayload {
   depositRemainingTodayUsd: number | null;
   ticketSpendRemainingTodayUsd: number | null;
   resetsAt?: string | number;
+  pendingDeposit?: PendingLimit | null;
+  pendingSpend?: PendingLimit | null;
+}
+
+export interface PendingLimit {
+  valueUsd: number | null;
+  effectiveAt: string;
+}
+
+function pendingLimit(value: unknown): PendingLimit | null {
+  const raw = asRecord(value);
+  if (typeof raw.effectiveAt !== "string") return null;
+  return { valueUsd: nullableNum(raw.valueUsd), effectiveAt: raw.effectiveAt };
 }
 
 function nullableNum(value: unknown): number | null {
@@ -393,6 +406,8 @@ export function normalizeLimits(data: unknown): LimitsPayload {
       typeof usage.resetsAt === "string" || typeof usage.resetsAt === "number"
         ? usage.resetsAt
         : undefined,
+    pendingDeposit: pendingLimit(asRecord(raw.pending).dailyDepositLimitUsd),
+    pendingSpend: pendingLimit(asRecord(raw.pending).dailyTicketSpendLimitUsd),
   };
 }
 

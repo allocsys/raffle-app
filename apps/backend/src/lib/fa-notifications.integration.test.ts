@@ -32,8 +32,8 @@ suite("fa notifications (Postgres integration)", () => {
 
   async function seedUser(id: number, language: string | null): Promise<void> {
     await sql`
-      insert into users (telegram_id, username, language)
-      values (${id}, ${tag + "-" + id}, ${language})
+      insert into users (telegram_id, username, language, age_confirmed_at)
+      values (${id}, ${tag + "-" + id}, ${language}, now())
       on conflict (telegram_id) do update set language = excluded.language`;
   }
 
