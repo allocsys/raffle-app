@@ -76,10 +76,10 @@ function assertSponsorCanCampaign(sponsor: SponsorRow | null): SponsorRow {
 
 /**
  * POST /api/sponsor/apply { channel: "@name" | "https://t.me/name" }
- * Creates/refreshes the pending sponsor application and returns a
- * one-time verification code to post in the channel. Best-effort Bot API
- * admin check runs first; either proof stamps bot_verified_at for the
- * admin queue. Approval is always manual in v1.
+ * Requires proof of ownership: the bot and the applicant must both be
+ * channel admins, otherwise 403 channel_proof_required and nothing is
+ * stored. Then creates/refreshes the pending application (the one-time
+ * code is still issued, for re-verification). Approval is always manual.
  * -> { sponsor, verification: { code, codeExpiresAt, botVerified,
  *      botCheckReason, instructions } }
  */
@@ -111,10 +111,18 @@ sponsorRoute.post(
           message: "This account already sponsors a different channel.",
         });
       }
+      // A channel is only claimed by someone who proved they run it: an
+      // unproven pending application must not lock out the real owner.
+      // SPONSOR_VERIFICATION_API=off (tests/local) keeps the code-only path.
+      const proofRequired = sponsorVerificationApiEnabled(c.env);
       const [claimed] = await sql<{ user_id: string }[]>`
         select user_id from sponsors
         where lower(channel_username) = lower(${channel.username})
-          and status in ('pending', 'verified', 'banned') and user_id <> ${userId}
+          and user_id <> ${userId}
+          and (
+            status in ('verified', 'banned')
+            or (status = 'pending' and (bot_verified_at is not null or ${!proofRequired}))
+          )
       `;
       if (claimed) throw new RouteError(409, "channel_already_claimed");
 
@@ -125,7 +133,7 @@ sponsorRoute.post(
       let channelTitle: string | null = null;
       let subscriberCount: number | null = null;
       let avatarFileId: string | null = null;
-      if (sponsorVerificationApiEnabled(c.env)) {
+      if (proofRequired) {
         const result = await verifyChannelAdmin({
           botToken: c.env.BOT_TOKEN,
           channelUsername: channel.username,
@@ -138,9 +146,25 @@ sponsorRoute.post(
         subscriberCount = result.subscriberCount;
         avatarFileId = result.avatarFileId;
       }
+      if (proofRequired && !botVerified) {
+        const bot = (c.env.BOT_USERNAME ?? "MadRafflebot").replace(/^@/, "");
+        throw new RouteError(403, "channel_proof_required", undefined, {
+          reason: botCheckReason,
+          message: `Add @${bot} as an admin of your channel, then apply again. You must be an admin of the channel yourself.`,
+        });
+      }
       const code = generateVerificationCode();
       const codeExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
       const sponsor = await sql.begin(async (tx) => {
+        if (proofRequired) {
+          // Free the unique channel claim held by older unproven applications.
+          await tx`
+            update sponsors
+            set status = 'rejected', review_note = 'channel_ownership_not_proven', updated_at = now()
+            where lower(channel_username) = lower(${channel.username})
+              and user_id <> ${userId} and status = 'pending' and bot_verified_at is null
+          `;
+        }
         const [row] = await tx<SponsorRow[]>`
           insert into sponsors (
             user_id, channel_id, channel_username, channel_title, subscriber_count,
