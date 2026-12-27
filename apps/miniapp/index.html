@@ -11,6 +11,53 @@
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
   </head>
   <body>
+        <!-- Intro splash: pure static HTML/CSS, paints before the bundle loads and
+         stays up while the (free-tier, possibly sleeping) backend wakes.
+         App.tsx calls window.__raffleSplashDone() once the first items load
+         settles; min display keeps it from flashing, fallback cap in script. -->
+    <style>
+      #splash{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:radial-gradient(120% 90% at 50% 0%,#241d3f 0%,#14101f 55%,#0d0a16 100%);color:#f5eedd;font-family:Sora,Inter,system-ui,sans-serif;transition:opacity .45s ease}
+      #splash.hide{opacity:0;pointer-events:none}
+      .ticket{position:relative;width:190px;height:104px;border-radius:16px;background:linear-gradient(135deg,#f7c948,#e8a33d 55%,#c97b1e);box-shadow:0 18px 44px rgba(232,163,61,.35);animation:float 2.2s ease-in-out infinite}
+      .ticket::before,.ticket::after{content:"";position:absolute;top:50%;width:26px;height:26px;border-radius:50%;background:#171126;transform:translateY(-50%)}
+      .ticket::before{left:-13px}.ticket::after{right:-13px}
+      .perf{position:absolute;top:10px;bottom:10px;left:64px;border-left:2px dashed rgba(61,44,5,.45)}
+      .stub{position:absolute;left:0;top:0;bottom:0;width:64px;display:flex;align-items:center;justify-content:center;font-size:30px;color:#3d2c05}
+      .tmain{position:absolute;left:80px;right:14px;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;gap:5px;color:#3d2c05}
+      .tmain b{font-size:19px;letter-spacing:.4px}
+      .tmain span{font-size:11px;font-weight:600;opacity:.75;letter-spacing:1.6px;text-transform:uppercase}
+      .shine{position:absolute;inset:0;border-radius:16px;overflow:hidden}
+      .shine::after{content:"";position:absolute;top:-40%;bottom:-40%;width:44px;background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent);animation:shine 1.9s ease-in-out infinite}
+      @keyframes float{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-9px) rotate(1.5deg)}}
+      @keyframes shine{0%{left:-70px}60%,100%{left:230px}}
+      .brand{font-size:26px;font-weight:700;letter-spacing:.3px}
+      .brand em{font-style:normal;color:#f7c948}
+      .bar{width:168px;height:5px;border-radius:99px;background:rgba(245,238,221,.16);overflow:hidden}
+      .bar i{display:block;height:100%;width:40%;border-radius:99px;background:linear-gradient(90deg,#f7c948,#e8a33d);animation:slide 1.25s ease-in-out infinite}
+      @keyframes slide{0%{transform:translateX(-110%)}100%{transform:translateX(430%)}}
+      .status{font-size:13px;color:rgba(245,238,221,.72);min-height:18px}
+      @media (prefers-reduced-motion:reduce){.ticket,.shine::after,.bar i{animation:none}}
+    </style>
+    <div id="splash" role="status" aria-label="Loading">
+      <div class="ticket"><div class="shine"></div><div class="perf"></div><div class="stub">🎟</div><div class="tmain"><span>Admit one</span><b>Mad Raffle</b><span>Good luck</span></div></div>
+      <div class="brand">Mad <em>Raffle</em></div>
+      <div class="bar"><i></i></div>
+      <div class="status" id="splash-status">Shuffling the tickets…</div>
+    </div>
+    <script>
+      (function(){
+        var start=Date.now(),done=false;
+        var fa=(navigator.language||"").toLowerCase().indexOf("fa")===0;
+        var msgs=fa?["در حال آماده‌سازی بلیت‌ها…","در حال بیدار کردن سرور…","تقریباً آماده است…"]:["Shuffling the tickets…","Waking the server…","Almost there…"];
+        var el=document.getElementById("splash-status"); if(el)el.textContent=msgs[0];
+        var i=0,timer=setInterval(function(){i=Math.min(i+1,msgs.length-1);if(el)el.textContent=msgs[i];},6000);
+        // Start waking the backend immediately, before the bundle even loads.
+        try{fetch("%VITE_API_BASE_URL%/healthz",{mode:"no-cors",cache:"no-store"}).catch(function(){});}catch(e){}
+        function hide(){if(done)return;done=true;clearInterval(timer);var s=document.getElementById("splash");if(!s)return;s.classList.add("hide");setTimeout(function(){s.remove();},500);}
+        window.__raffleSplashDone=function(){var wait=Math.max(0,1400-(Date.now()-start));setTimeout(hide,wait);};
+        setTimeout(hide,45000); // never trap the user behind the splash
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
