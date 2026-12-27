@@ -37,9 +37,10 @@ admins trust us (we handle money/draw/support, they earn a revenue share).
 - **Revenue split (decided 27 Dec 2026)**: sponsored margin **30%** (platform items stay
   15%). Ticket revenue **first reimburses sponsor escrow** up to prize value; surplus
   above prize splits **50/50** sponsor/platform. Example $100 prize: 130 tickets,
-  threshold 77; sellout $130 -> sponsor $100 back + $15, platform $15, winner $100
-  from escrow. At threshold only ($77): sponsor recovers $77 (net -$23 marketing cost,
-  disclosed in quote), platform $0. Credited at draw completion, never on refund.
+  threshold 100 (= prize/ticket price, existing code economics.ts); sellout $130 ->
+  sponsor $100 back + $15, platform $15, winner $100 from escrow. At threshold only
+  ($100): sponsor fully reimbursed, net $0, platform $0. Sponsor only loses if admin
+  ends early below threshold with draw forced (see scenarios) — never by default. Credited at draw completion, never on refund.
   Settings-driven, snapshot-locked at campaign approval.
 - On refund (threshold missed): buyers refunded in full, escrow returned to sponsor
   in full, **listing fee $0 v1** (decided), no sponsor share.
@@ -143,6 +144,42 @@ admins trust us (we handle money/draw/support, they earn a revenue share).
       refund path escrow returned.
 - [ ] Later: subscriber giveaways (join-gated), sponsor tiers/badges, campaign
       analytics export, auto-approve trusted sponsors, multi-channel per sponsor.
+
+## Campaign scenarios (prepared 27 Dec 2026, from code read)
+
+Existing machinery: item statuses open/drawing/sold_out/completed/rerolled/refunded;
+decideDrawOutcome: sold_out=complete draw, deadline drawing >=threshold=reroll draw,
+<threshold=refund; zero tickets=refund. Pause halts sales/alerts, never extends deadline.
+Admin end-now claims drawing + outbox execute_draw (draw or refund by threshold).
+
+| # | Scenario | Handling |
+|---|----------|----------|
+| 1 | Sponsor applies, channel invalid/not admin/bot not added | Pending + verification code; manual review rejects with note; no campaign until verified |
+| 2 | Sponsor approved, campaign rejected | Note to sponsor, can edit+resubmit as new request; caps count approved/live only |
+| 3 | Approved, escrow never paid | awaiting_escrow expires after 72h -> cancelled, slot freed, no money moved |
+| 4 | Escrow receipt fake/wrong amount/duplicate | Admin rejects receipt, campaign stays awaiting_escrow; duplicate reference blocked like top-ups |
+| 5 | Escrow paid from wallet, insufficient | Blocked at hold; sponsor tops up first; no partial escrow |
+| 6 | Sponsor cancels before live | Allowed pre-escrow free; post-escrow pre-live: escrow released full, campaign cancelled |
+| 7 | Live, sells out early | sold_out -> immediate draw (existing), settlement sellout math |
+| 8 | Live, deadline >=threshold, not sold out | Reroll draw; revenue >=prize so sponsor fully reimbursed + 50% surplus |
+| 9 | Live, deadline <threshold | Buyers refunded full, escrow released full to sponsor, no share, $0 fee |
+| 10 | Live, zero tickets | Refund path no-op buyers, escrow released full |
+| 11 | Sponsor wants cancel/edit live | Not allowed unilaterally; request to admin; admin end-now = draw-or-refund by threshold (escrow protects winner/buyers) |
+| 12 | Admin pause (fraud report etc) | Sales halt, deadline unchanged; resume or end-now; sponsor+buyers notified |
+| 13 | Sponsor banned mid-campaign | Live campaign continues to draw/refund (buyers/winner protected by escrow); sponsor share/reimbursement held pending admin decision; no new campaigns |
+| 14 | Sponsor self-buy / alt accounts | Self-buy blocked; alt detection = manual review signal, admin can void+refund campaign pre-draw |
+| 15 | Winner is sponsor-affiliated | Same as 14; if proven pre-payout admin voids draw -> refund all + escrow held for review |
+| 16 | Channel deleted/renamed/bot removed mid-campaign | Campaign continues (escrow locked); sponsor badge shows last verified identity; re-verify before next campaign |
+| 17 | Backend asleep at deadline | Draw late on wake (reconciler), sales already closed at deadline; disclosed; external ping is ops fix |
+| 18 | Draw job fails/stranded | Outbox claim/lease/retry/DLQ + stranded re-enqueue cap (existing); settlement exactly-once guard |
+| 19 | Settlement replay/double-run | Settlement status + ledger idempotency keys; second run no-op |
+| 20 | Sponsor share/reimbursement rounding | Floor cent sponsor, platform remainder; revenue/prize exact cents at $1 tickets |
+| 21 | Toman/Stars-funded escrow or tickets | Existing locked-rate rails; escrow accounted USD only |
+| 22 | Sponsor withdraws earnings | Existing manual withdrawal, minimums apply; escrow never withdrawable |
+| 23 | Campaign image/link malicious | Manual review gate; image URL validated; admin can pause/end |
+| 24 | Legal complaint / takedown | Admin pause -> end-now refund path; escrow disposition admin decision audited |
+| 25 | Multiple campaigns same sponsor overlapping | Allowed within caps; each escrow separate; settlement per campaign |
+| 26 | Prize value edits after approval | Locked at approval; change = reject + new request |
 
 ## Invariants (never regress)
 - Single USD ledger; toman locked at submission; deposit min $1/10,000 toman,
