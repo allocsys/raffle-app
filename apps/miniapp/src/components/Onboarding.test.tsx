@@ -21,7 +21,7 @@ afterEach(() => {
 describe("Onboarding", () => {
   it("renders as a labelled dialog with skip, dots and Next on card 1", () => {
     renderOnboarding();
-    expect(screen.getByRole("dialog", { name: "How Mad Raffle works" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "How Spinlet works" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Skip" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Next" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Pick a prize you love" })).toBeInTheDocument();
@@ -85,7 +85,7 @@ describe("Onboarding", () => {
 
   it("FA: Persian copy/digits, RTL swipe right advances", () => {
     const { container } = renderOnboarding("fa");
-    expect(screen.getByRole("dialog", { name: "رافل چطور کار می‌کند" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "اسپینلت چطور کار می‌کند" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "رد کردن" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "بعدی" })).toBeInTheDocument();
     expect(screen.getByText(/کارت ۱ از ۴/)).toBeInTheDocument();

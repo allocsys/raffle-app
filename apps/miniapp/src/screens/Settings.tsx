@@ -290,7 +290,7 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTut
       )}
 
       <p style={{ textAlign: "center", fontSize: 12, color: "var(--text-muted)", margin: "4px 0 8px" }}>
-        Mad Raffle · {strings.settings.versionWord} <Num>{APP_VERSION}</Num>
+        Spinlet · {strings.settings.versionWord} <Num>{APP_VERSION}</Num>
       </p>
     </div>
   );

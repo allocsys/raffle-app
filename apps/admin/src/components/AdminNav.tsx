@@ -74,7 +74,7 @@ export function AdminNav({ active, onChange, pendingCount }: AdminNavProps) {
               <IconTicket size={21} stroke={2} />
             </span>
             <span>
-              <span className="brand-name">Raffle</span>
+              <span className="brand-name">Spinlet</span>
               <br />
               <span className="brand-sub">Admin</span>
             </span>

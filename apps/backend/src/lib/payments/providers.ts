@@ -27,8 +27,8 @@ export async function createStarsInvoiceLink(input: {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        title: "Raffle Wallet Top-Up",
-        description: `Add ${input.starsCount} Telegram Stars to your Raffle wallet balance`,
+        title: "Spinlet Wallet Top-Up",
+        description: `Add ${input.starsCount} Telegram Stars to your Spinlet wallet balance`,
         payload: input.payload,
         provider_token: "", // empty for XTR (Telegram Stars)
         currency: "XTR",
