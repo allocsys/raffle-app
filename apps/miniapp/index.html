@@ -11,35 +11,54 @@
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
   </head>
   <body>
-        <!-- Intro splash: pure static HTML/CSS, paints before the bundle loads and
-         stays up while the (free-tier, possibly sleeping) backend wakes.
+        <!-- Intro splash: pure static HTML/CSS/JS, paints before the bundle loads
+         and stays up while the (free-tier, possibly sleeping) backend wakes.
          App.tsx calls window.__raffleSplashDone() once the first items load
          settles; min display keeps it from flashing, fallback cap in script. -->
     <style>
-      #splash{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:radial-gradient(120% 90% at 50% 0%,#241d3f 0%,#14101f 55%,#0d0a16 100%);color:#f5eedd;font-family:Sora,Inter,system-ui,sans-serif;transition:opacity .45s ease}
+      #splash{position:fixed;inset:0;z-index:9999;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:radial-gradient(120% 90% at 50% 0%,#2a2150 0%,#171126 55%,#0d0a16 100%);color:#f5eedd;font-family:Sora,Inter,system-ui,sans-serif;transition:opacity .45s ease}
       #splash.hide{opacity:0;pointer-events:none}
-      .ticket{position:relative;width:190px;height:104px;border-radius:16px;background:linear-gradient(135deg,#f7c948,#e8a33d 55%,#c97b1e);box-shadow:0 18px 44px rgba(232,163,61,.35);animation:float 2.2s ease-in-out infinite}
-      .ticket::before,.ticket::after{content:"";position:absolute;top:50%;width:26px;height:26px;border-radius:50%;background:#171126;transform:translateY(-50%)}
-      .ticket::before{left:-13px}.ticket::after{right:-13px}
-      .perf{position:absolute;top:10px;bottom:10px;left:64px;border-left:2px dashed rgba(61,44,5,.45)}
-      .stub{position:absolute;left:0;top:0;bottom:0;width:64px;display:flex;align-items:center;justify-content:center;font-size:30px;color:#3d2c05}
-      .tmain{position:absolute;left:80px;right:14px;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;gap:5px;color:#3d2c05}
-      .tmain b{font-size:19px;letter-spacing:.4px}
-      .tmain span{font-size:11px;font-weight:600;opacity:.75;letter-spacing:1.6px;text-transform:uppercase}
-      .shine{position:absolute;inset:0;border-radius:16px;overflow:hidden}
-      .shine::after{content:"";position:absolute;top:-40%;bottom:-40%;width:44px;background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent);animation:shine 1.9s ease-in-out infinite}
-      @keyframes float{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-9px) rotate(1.5deg)}}
-      @keyframes shine{0%{left:-70px}60%,100%{left:230px}}
-      .brand{font-size:26px;font-weight:700;letter-spacing:.3px}
-      .brand em{font-style:normal;color:#f7c948}
-      .bar{width:168px;height:5px;border-radius:99px;background:rgba(245,238,221,.16);overflow:hidden}
-      .bar i{display:block;height:100%;width:40%;border-radius:99px;background:linear-gradient(90deg,#f7c948,#e8a33d);animation:slide 1.25s ease-in-out infinite}
-      @keyframes slide{0%{transform:translateX(-110%)}100%{transform:translateX(430%)}}
-      .status{font-size:13px;color:rgba(245,238,221,.72);min-height:18px}
-      @media (prefers-reduced-motion:reduce){.ticket,.shine::after,.bar i{animation:none}}
+      #splash .glow{position:absolute;width:340px;height:340px;border-radius:50%;background:radial-gradient(circle,rgba(247,201,72,.28),transparent 65%);animation:splash-pulse 2.4s ease-in-out infinite}
+      @keyframes splash-pulse{0%,100%{transform:scale(1);opacity:.7}50%{transform:scale(1.18);opacity:1}}
+      #splash .ball{position:absolute;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;color:#3d2c05;box-shadow:inset -4px -6px 10px rgba(0,0,0,.25),0 8px 18px rgba(0,0,0,.35);animation:splash-bob 2.6s ease-in-out infinite}
+      @keyframes splash-bob{0%,100%{transform:translateY(0) rotate(-6deg)}50%{transform:translateY(-16px) rotate(8deg)}}
+      #splash .b1{width:44px;height:44px;left:9%;top:16%;background:radial-gradient(circle at 32% 30%,#ffe9a8,#f7c948 60%,#d9930d);font-size:16px}
+      #splash .b2{width:34px;height:34px;right:11%;top:13%;background:radial-gradient(circle at 32% 30%,#b8f1e4,#2ec4a6 60%,#15957c);color:#06382c;font-size:13px;animation-delay:.5s}
+      #splash .b3{width:38px;height:38px;left:13%;bottom:18%;background:radial-gradient(circle at 32% 30%,#ffc4b8,#ff7a66 60%,#d94f3d);color:#4a130c;font-size:14px;animation-delay:1s}
+      #splash .b4{width:30px;height:30px;right:14%;bottom:22%;background:radial-gradient(circle at 32% 30%,#d9ccff,#8b6ff0 60%,#5f3fd4);color:#1e0f4a;font-size:12px;animation-delay:.25s}
+      #splash .spark{position:absolute;width:5px;height:5px;border-radius:50%;background:#f7c948;animation:splash-tw 1.6s ease-in-out infinite}
+      @keyframes splash-tw{0%,100%{opacity:.15;transform:scale(.6)}50%{opacity:1;transform:scale(1.5)}}
+      #splash .confetti{position:absolute;top:-14px;width:8px;height:13px;border-radius:2px;animation:splash-fall 3.4s linear infinite;opacity:0}
+      @keyframes splash-fall{0%{transform:translateY(0) rotate(0);opacity:0}8%{opacity:1}90%{opacity:1}100%{transform:translateY(105vh) rotate(640deg);opacity:0}}
+      #splash .ticketwrap{perspective:800px;z-index:2}
+      #splash .ticket{position:relative;width:230px;height:126px;border-radius:18px;background:linear-gradient(135deg,#f9d976,#f0ad3c 55%,#c97b1e);box-shadow:0 24px 54px rgba(232,163,61,.4);animation:splash-flip 3.2s cubic-bezier(.45,0,.25,1) infinite;transform-style:preserve-3d}
+      @keyframes splash-flip{0%{transform:rotateY(0) translateY(0) rotate(-2deg)}18%{transform:rotateY(180deg) translateY(-14px) rotate(1deg)}36%,72%{transform:rotateY(360deg) translateY(0) rotate(-1deg)}88%{transform:rotateY(360deg) translateY(-8px) scale(1.04)}100%{transform:rotateY(360deg) translateY(0) rotate(-2deg)}}
+      #splash .ticket::before,#splash .ticket::after{content:"";position:absolute;top:50%;width:30px;height:30px;border-radius:50%;background:#171126;transform:translateY(-50%);z-index:3}
+      #splash .ticket::before{left:-15px}#splash .ticket::after{right:-15px}
+      #splash .perf{position:absolute;top:12px;bottom:12px;left:76px;border-left:2px dashed rgba(61,44,5,.45)}
+      #splash .stub{position:absolute;left:0;top:0;bottom:0;width:76px;display:flex;align-items:center;justify-content:center;font-size:36px}
+      #splash .tmain{position:absolute;left:94px;right:16px;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;gap:5px;color:#3d2c05}
+      #splash .tmain span{font-size:11px;font-weight:700;opacity:.75;letter-spacing:1.8px;text-transform:uppercase}
+      #splash .tmain b{font-size:22px}
+      #splash .nums{display:flex;gap:5px;margin-top:3px}
+      #splash .nums i{font-style:normal;background:#3d2c05;color:#f7c948;font-size:11px;font-weight:800;border-radius:6px;padding:2px 7px;animation:splash-pop 3.2s ease infinite}
+      #splash .nums i:nth-child(2){animation-delay:.15s}#splash .nums i:nth-child(3){animation-delay:.3s}
+      @keyframes splash-pop{0%,30%{transform:scale(.6);opacity:0}42%,100%{transform:scale(1);opacity:1}}
+      #splash .shine{position:absolute;inset:0;border-radius:18px;overflow:hidden}
+      #splash .shine::after{content:"";position:absolute;top:-40%;bottom:-40%;width:52px;background:linear-gradient(100deg,transparent,rgba(255,255,255,.6),transparent);animation:splash-shine 2.2s ease-in-out infinite}
+      @keyframes splash-shine{0%{left:-80px}55%,100%{left:280px}}
+      #splash .brand{font-size:30px;font-weight:800;z-index:2;animation:splash-rise .7s ease both}
+      #splash .brand em{font-style:normal;color:#f7c948}
+      @keyframes splash-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+      #splash .bar{width:180px;height:6px;border-radius:99px;background:rgba(245,238,221,.16);overflow:hidden;z-index:2}
+      #splash .bar i{display:block;height:100%;width:40%;border-radius:99px;background:linear-gradient(90deg,#f7c948,#ff7a66);animation:splash-slide 1.2s ease-in-out infinite}
+      @keyframes splash-slide{0%{transform:translateX(-110%)}100%{transform:translateX(430%)}}
+      #splash .status{font-size:13px;color:rgba(245,238,221,.75);z-index:2;min-height:18px}
     </style>
     <div id="splash" role="status" aria-label="Loading">
-      <div class="ticket"><div class="shine"></div><div class="perf"></div><div class="stub">🎟</div><div class="tmain"><span>Admit one</span><b>Mad Raffle</b><span>Good luck</span></div></div>
+      <div class="glow"></div>
+      <div class="ball b1">7</div><div class="ball b2">21</div><div class="ball b3">3</div><div class="ball b4">42</div>
+      <div class="ticketwrap"><div class="ticket"><div class="shine"></div><div class="perf"></div><div class="stub">🎟</div><div class="tmain"><span>Admit one</span><b>Mad Raffle</b><div class="nums"><i>#07</i><i>#21</i><i>#42</i></div></div></div></div>
       <div class="brand">Mad <em>Raffle</em></div>
       <div class="bar"><i></i></div>
       <div class="status" id="splash-status">Shuffling the tickets…</div>
@@ -47,15 +66,17 @@
     <script>
       (function(){
         var start=Date.now(),done=false;
+        var stage=document.getElementById("splash"),colors=["#f7c948","#2ec4a6","#ff7a66","#8b6ff0","#f5eedd"];
+        for(var i=0;i<26;i++){var c=document.createElement("div");c.className="confetti";c.style.left=(Math.random()*100)+"%";c.style.background=colors[i%colors.length];c.style.animationDelay=(Math.random()*3.4)+"s";c.style.animationDuration=(2.6+Math.random()*1.8)+"s";stage.appendChild(c);}
+        for(var j=0;j<18;j++){var sp=document.createElement("div");sp.className="spark";sp.style.left=(Math.random()*100)+"%";sp.style.top=(Math.random()*100)+"%";sp.style.animationDelay=(Math.random()*1.6)+"s";stage.appendChild(sp);}
         var fa=(navigator.language||"").toLowerCase().indexOf("fa")===0;
         var msgs=fa?["در حال آماده‌سازی بلیت‌ها…","در حال بیدار کردن سرور…","تقریباً آماده است…"]:["Shuffling the tickets…","Waking the server…","Almost there…"];
         var el=document.getElementById("splash-status"); if(el)el.textContent=msgs[0];
-        var i=0,timer=setInterval(function(){i=Math.min(i+1,msgs.length-1);if(el)el.textContent=msgs[i];},6000);
-        // Start waking the backend immediately, before the bundle even loads.
+        var k=0,timer=setInterval(function(){k=Math.min(k+1,msgs.length-1);if(el)el.textContent=msgs[k];},6000);
         try{fetch("%VITE_API_BASE_URL%/healthz",{mode:"no-cors",cache:"no-store"}).catch(function(){});}catch(e){}
         function hide(){if(done)return;done=true;clearInterval(timer);var s=document.getElementById("splash");if(!s)return;s.classList.add("hide");setTimeout(function(){s.remove();},500);}
-        window.__raffleSplashDone=function(){var wait=Math.max(0,1400-(Date.now()-start));setTimeout(hide,wait);};
-        setTimeout(hide,45000); // never trap the user behind the splash
+        window.__raffleSplashDone=function(){var wait=Math.max(0,1600-(Date.now()-start));setTimeout(hide,wait);};
+        setTimeout(hide,45000);
       })();
     </script>
     <div id="root"></div>
