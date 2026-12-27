@@ -8,7 +8,6 @@ import {
   IconList,
   IconLogout,
   IconSettings,
-  IconTicket,
   IconUsers,
 } from "@tabler/icons-react";
 import { useAuth } from "@/lib/auth";
@@ -70,9 +69,7 @@ export function AdminNav({ active, onChange, pendingCount }: AdminNavProps) {
       <header className="admin-header">
         <div className="admin-header-inner">
           <div className="brand">
-            <span className="brand-mark" aria-hidden="true">
-              <IconTicket size={21} stroke={2} />
-            </span>
+            <img src="/admin/logo.png" alt="" width={38} height={38} style={{ borderRadius: 11, flexShrink: 0 }} aria-hidden="true" />
             <span>
               <span className="brand-name">Spinlet</span>
               <br />
