@@ -79,7 +79,7 @@ async function loadImage(url: string): Promise<HTMLImageElement | null> {
 }
 
 export const SHARE_CARD_STYLES: Record<ShareCardStyle, { bg: string; accent: string; muted: string }> = {
-  gold: { bg: "#17142b", accent: "#f5b935", muted: "#b8b3d9" },
+  gold: { bg: "#17142b", accent: "#A855F7", muted: "#b8b3d9" },
   violet: { bg: "#1d1438", accent: "#a78bfa", muted: "#c4b5fd" },
   teal: { bg: "#0c2620", accent: "#2fbf8f", muted: "#99d9c3" },
 };
