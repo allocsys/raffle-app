@@ -1,0 +1,24 @@
+// Cloudflare Worker config for apps/ping (cron only, no public URL).
+{
+  "name": "raffle-ping",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+
+  // No HTTP handler, so expose no workers.dev or preview URLs.
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // Render spins a free service down after 15 idle minutes.
+  "triggers": {
+    "crons": ["*/10 * * * *"]
+  },
+
+  // Public health check URL, not a secret.
+  "vars": {
+    "TARGET_URL": "https://raffle-backend-3h3i.onrender.com/healthz"
+  },
+
+  "observability": {
+    "enabled": true
+  }
+}
