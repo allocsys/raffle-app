@@ -20,6 +20,7 @@ import { useAuth } from "@/lib/auth";
 import {
   downloadBackup,
   downloadExport,
+  restoreBackupFile,
   EXPORT_KINDS,
   fetchAuditPage,
   fetchFailedJobs,
@@ -137,6 +138,7 @@ export function More({
         <>
           <ExportData />
           <Backup />
+          <Restore />
         </>
       )}
       {section === "agent-tokens" && (
@@ -588,6 +590,65 @@ function Backup() {
       />
       <button type="button" className="btn btn-gold" disabled={busy || !password} onClick={() => void doBackup()}>
         {busy ? "Preparing…" : "Download backup"}
+      </button>
+    </section>
+  );
+}
+
+function Restore() {
+  const { token, logout } = useAuth();
+  const toast = useToast();
+  const [file, setFile] = useState<File | null>(null);
+  const [password, setPassword] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function doRestore() {
+    if (!token || !file || !password || !confirmed) return;
+    setBusy(true);
+    try {
+      await restoreBackupFile(token, password, file);
+      toast("success", "Restored. Sign in with the account from the backup.");
+      logout();
+    } catch (err) {
+      toast("error", err instanceof Error ? err.message : "Couldn't restore the backup.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card" style={{ padding: 18, marginTop: 14 }} aria-label="Restore backup">
+      <h2 className="section-title" style={{ marginBottom: 6 }}>Restore backup</h2>
+      <p style={{ marginTop: 0 }}>
+        Only works on a new database. It replaces all accounts, including this one.
+      </p>
+      <input
+        type="file"
+        aria-label="Backup file"
+        accept=".gz,.json"
+        onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+        style={{ width: "100%", marginBottom: 10 }}
+      />
+      <input
+        type="password"
+        aria-label="Current password"
+        placeholder="Current password"
+        autoComplete="current-password"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        style={{ width: "100%", marginBottom: 10, padding: "10px 12px" }}
+      />
+      <label style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+        <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+        Replace the data with this backup
+      </label>
+      <button
+        type="button"
+        className="btn btn-gold"
+        disabled={busy || !file || !password || !confirmed}
+        onClick={() => void doRestore()}
+      >
+        {busy ? "Restoring…" : "Restore"}
       </button>
     </section>
   );
