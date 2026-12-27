@@ -10,6 +10,7 @@
 // otherwise downloaded as PNG, otherwise text/clipboard fallback. Item image
 // is drawn with crossOrigin="anonymous"; if CORS/taint blocks it, the export
 // still succeeds with a placeholder panel instead of failing.
+import { mediaUrl } from "@/lib/apiBase";
 import { useState } from "react";
 import { IconPhoto, IconTrophy } from "@tabler/icons-react";
 import { ItemImage } from "@/components/ItemCard";
@@ -106,7 +107,7 @@ export async function renderShareCardPng(opts: {
   ctx.fillRect(0, 0, size, size);
 
   if (!isWin && opts.imageUrl) {
-    const img = await loadImage(opts.imageUrl);
+    const img = await loadImage(mediaUrl(opts.imageUrl));
     if (img) {
       const panelH = 720;
       const scale = Math.max(size / img.width, panelH / img.height);

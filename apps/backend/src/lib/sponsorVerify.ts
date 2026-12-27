@@ -142,6 +142,33 @@ export async function verifyChannelAdmin(input: {
   };
 }
 
+/** Public channel facts; getChat works for public channels without bot membership. */
+export async function fetchChannelProfile(input: {
+  botToken: string;
+  chatId: string;
+  fetchFn?: TelegramApiFetch;
+}): Promise<{
+  channelTitle: string | null;
+  subscriberCount: number | null;
+  avatarFileId: string | null;
+} | null> {
+  const fetchFn = input.fetchFn ?? (telegramFetch as TelegramApiFetch);
+  const payload = { chat_id: input.chatId };
+  const [chat, count] = await Promise.all([
+    callTelegram<{
+      title?: string;
+      photo?: { big_file_id?: string; small_file_id?: string };
+    }>(fetchFn, input.botToken, "getChat", payload),
+    callTelegram<number>(fetchFn, input.botToken, "getChatMemberCount", payload),
+  ]);
+  if (!chat) return null;
+  return {
+    channelTitle: chat.title ?? null,
+    subscriberCount: typeof count === "number" ? count : null,
+    avatarFileId: chat.photo?.big_file_id ?? chat.photo?.small_file_id ?? null,
+  };
+}
+
 /** Whether the live Bot API check should run for this env. Tests set
  *  SPONSOR_VERIFICATION_API=off so no test ever calls Telegram. */
 export function sponsorVerificationApiEnabled(env: {

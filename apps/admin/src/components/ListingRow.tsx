@@ -1,6 +1,7 @@
 // Listing row (27 Dec 2026 redesign): thumbnail, title + status/featured/
 // category pills, gold sell-through bar, economics caption, 44px icon actions
 // (feature, clone, edit, pause/resume, delete).
+import { mediaUrl } from "@/lib/apiBase";
 import { IconCopy, IconEdit, IconFlag, IconPhoto, IconPlayerPause, IconPlayerPlay, IconStar, IconStarFilled, IconTrash } from "@tabler/icons-react";
 import { memo } from "react";
 import type { Listing } from "@/lib/listings";
@@ -34,8 +35,8 @@ export const ListingRow = memo(function ListingRow({ listing, onEdit, onTogglePa
           display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)",
         }}
       >
-        {listing.imageUrl ? (
-          <img src={listing.imageUrl} alt="" loading="lazy" decoding="async" sizes="72px" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+        {listing.displayImageUrl || listing.imageUrl ? (
+          <img src={mediaUrl(listing.displayImageUrl || listing.imageUrl || "")} alt="" loading="lazy" decoding="async" sizes="72px" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
         ) : (
           <IconPhoto size={26} stroke={1.5} />
         )}

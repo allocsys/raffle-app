@@ -17,6 +17,7 @@ import { parseSchemaBody, type Schema } from "@/lib/schema";
 import { RouteError, routeErrorResponse } from "@/lib/errors";
 import {
   generateVerificationCode,
+  isTelegramPageUrl,
   parseChannelInput,
   quoteCampaign,
   sponsorCaps,
@@ -478,7 +479,11 @@ sponsorRoute.post(
         {
           title: own.campaign.title,
           description: own.campaign.description,
-          imageUrl: own.campaign.image_url,
+          // Older campaigns may hold a channel link, which is now rejected.
+          imageUrl:
+            own.campaign.image_url && isTelegramPageUrl(own.campaign.image_url)
+              ? null
+              : own.campaign.image_url,
           prizeValueUsd: Number(own.campaign.prize_value_usd),
           durationDays: own.campaign.duration_days,
           category: own.campaign.category,

@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { displayImageUrl } from "@/lib/channelMedia";
 import type { AppEnv } from "@/lib/appEnv";
 import { db, type DbClient } from "@/lib/db/client";
 import type { ItemRow } from "@/lib/db/types";
@@ -47,6 +48,8 @@ export interface SponsorBadge {
 export type ItemWithSponsorRow = ItemRow & {
   sponsor_badge: SponsorBadge | null;
   escrowed: boolean;
+  /** Set by queries without the badge, for the image fallback. */
+  sponsor_channel?: string | null;
 };
 
 /** Raffle Hub public sponsor badge + escrowed flag as scalar subqueries
@@ -57,9 +60,9 @@ export function sponsorBadgeColumns(sql: Sql) {
     (select jsonb_build_object(
        'channelTitle', s.channel_title,
        'username', s.channel_username,
-       'avatarUrl', case when s.avatar_file_id is not null
-         then '/api/sponsors/' || s.channel_username || '/avatar'
-         else s.avatar_url end,
+       'avatarUrl', case when s.avatar_file_id is null and s.avatar_url is not null
+         then s.avatar_url
+         else '/api/sponsors/' || s.channel_username || '/avatar' end,
        'subscriberCount', s.subscriber_count,
        'campaignsRun', (select count(*) from campaigns c
                         where c.sponsor_id = s.id and c.status = 'settled'),
@@ -282,7 +285,9 @@ export function toItemResponse(row: ItemRow & Partial<ItemWithSponsorRow>) {
     id: row.id,
     title: row.title,
     description: row.description,
-    imageUrl: row.image_url ?? undefined,
+    imageUrl:
+      displayImageUrl(row.image_url, row.sponsor_badge?.username ?? row.sponsor_channel) ??
+      undefined,
     category: row.category,
     tags: row.tags ?? [],
     isFeatured: row.is_featured ?? false,

@@ -4,6 +4,7 @@
 // Backend contracts land in parallel (P1): every payload goes through the
 // defensive normalizers in lib/sponsor.ts and 404/absent endpoints degrade
 // to honest empty/unavailable states instead of blanking the screen.
+import { mediaUrl } from "@/lib/apiBase";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   IconAlertTriangle,
@@ -568,7 +569,7 @@ function ChannelAvatar({ sponsor, size = 48 }: { sponsor: Pick<Sponsor, "avatarU
   if (sponsor.avatarUrl && !failed) {
     return (
       <img
-        src={sponsor.avatarUrl}
+        src={mediaUrl(sponsor.avatarUrl)}
         alt=""
         width={size}
         height={size}

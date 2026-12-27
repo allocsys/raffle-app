@@ -14,6 +14,16 @@
 import { randomInt } from "node:crypto";
 import { normalizeSlug, normalizeTags } from "./discovery";
 
+/** t.me / telegram.me links are pages, not images. */
+export function isTelegramPageUrl(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+    return host === "t.me" || host === "telegram.me";
+  } catch {
+    return false;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Economics settings
 // ---------------------------------------------------------------------------
@@ -407,6 +417,9 @@ export function validateCampaignInput(
       return fail("invalid_image_url", "imageUrl");
     }
     if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password) {
+      return fail("invalid_image_url", "imageUrl");
+    }
+    if (isTelegramPageUrl(parsed.href)) {
       return fail("invalid_image_url", "imageUrl");
     }
     imageUrl = b.imageUrl.trim();

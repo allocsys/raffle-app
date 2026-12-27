@@ -3,6 +3,7 @@
 // reject/ban carry a reason, unban reuses the ban endpoint toggle
 // (lib/sponsorAdmin.ts). Graceful empty state while the backend route
 // does not exist yet (404 -> unavailable).
+import { mediaUrl } from "@/lib/apiBase";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { IconAlertTriangle, IconBan, IconCheck, IconRefresh, IconSearch, IconSpeakerphone, IconUserCheck, IconX } from "@tabler/icons-react";
 import { useAuth } from "@/lib/auth";
@@ -276,7 +277,7 @@ export function Sponsors() {
                 <div key={sponsor.id} className="row-item" style={{ display: "flex", gap: 12 }}>
                   {sponsor.avatarUrl ? (
                     <img
-                      src={sponsor.avatarUrl}
+                      src={mediaUrl(sponsor.avatarUrl)}
                       alt=""
                       width={44}
                       height={44}

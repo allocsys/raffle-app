@@ -10,6 +10,7 @@ interface RawItem {
   title: string;
   description: string;
   imageUrl: string | null;
+  displayImageUrl?: string | null;
   valueUsd: number;
   marginPct: number;
   ticketPriceUsd: number;
@@ -62,6 +63,7 @@ function toListing(raw: RawItem): Listing {
     title: raw.title,
     description: raw.description,
     imageUrl: raw.imageUrl,
+    displayImageUrl: raw.displayImageUrl,
     valueUsd: raw.valueUsd,
     marginPct: raw.marginPct,
     ticketPriceUsd: raw.ticketPriceUsd,

@@ -4,6 +4,7 @@
 // otherwise derives them from the prize (threshold = prize / ticket
 // price; see lib/sponsorAdmin.ts) and marks them with ≈.
 // Graceful empty state while the backend route does not exist yet.
+import { mediaUrl } from "@/lib/apiBase";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { IconAlertTriangle, IconCash, IconCheck, IconPhoto, IconRefresh, IconSearch, IconTicket, IconX } from "@tabler/icons-react";
 import { useAuth } from "@/lib/auth";
@@ -299,7 +300,7 @@ export function Campaigns() {
                   <div key={campaign.id} className="row-item" style={{ display: "flex", gap: 12 }}>
                     {campaign.imageUrl ? (
                       <img
-                        src={campaign.imageUrl}
+                        src={mediaUrl(campaign.imageUrl)}
                         alt=""
                         width={56}
                         height={56}

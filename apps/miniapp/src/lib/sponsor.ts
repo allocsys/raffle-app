@@ -592,7 +592,8 @@ export function validateCampaignForm(
   if (title.length < 3 || title.length > 100) errors.push("title");
   if (input.description.trim().length > 1000) errors.push("description");
   const imageUrl = input.imageUrl.trim();
-  if (imageUrl && !isHttpsUrl(imageUrl)) errors.push("imageUrl");
+  if (imageUrl && (!isHttpsUrl(imageUrl) || /^https:\/\/(www\.)?(t|telegram)\.me([/?#]|$)/i.test(imageUrl)))
+    errors.push("imageUrl");
   if (!Number.isFinite(input.prizeUsd) || input.prizeUsd < PRIZE_MIN_USD || input.prizeUsd > PRIZE_MAX_USD) {
     errors.push("prizeRange");
   } else if (input.prizeUsd > capUsd) {
