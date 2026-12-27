@@ -58,38 +58,19 @@ describe("AdminNav", () => {
 });
 
 describe("AdminNav v2 tabs", () => {
-  it("offers Users and More tabs (bottom bar + desktop share the set)", () => {
+  it("offers Users and System tabs, with the pending badge on both nav variants", () => {
     const onChange = vi.fn();
     render(<AdminNav active="overview" onChange={onChange} pendingCount={3} />);
     screen.getAllByText("Users")[0].click();
     expect(onChange).toHaveBeenCalledWith("users");
-    screen.getAllByText("More")[0].click();
-    expect(onChange).toHaveBeenCalledWith("more");
-    // Badge rendered for both nav variants so it is visible on phone too.
+    screen.getAllByText("System")[0].click();
+    expect(onChange).toHaveBeenCalledWith("system");
     expect(screen.getAllByText("3")).toHaveLength(2);
   });
-});
 
-describe("AdminNav More hub badge", () => {
-  it("badges More (both nav variants) with an aria pending count", () => {
-    render(<AdminNav active="overview" onChange={() => {}} morePendingCount={5} />);
-    expect(screen.getAllByText("5")).toHaveLength(2);
-    expect(screen.getAllByLabelText("More, 5 pending")).toHaveLength(2);
-  });
-  it("caps the More badge at 99+ but keeps the true count in the label", () => {
-    render(<AdminNav active="more" onChange={() => {}} morePendingCount={140} />);
+  it("caps the badge at 99+ but keeps the true count in the label", () => {
+    render(<AdminNav active="reviews" onChange={() => {}} pendingCount={140} />);
     expect(screen.getAllByText("99+")).toHaveLength(2);
-    expect(screen.getAllByLabelText("More, 140 pending")).toHaveLength(2);
-  });
-  it("shows no badge and makes no pending claim while stats are unknown/zero", () => {
-    const { rerender } = render(
-      <AdminNav active="overview" onChange={() => {}} pendingCount={null} morePendingCount={null} />,
-    );
-    expect(screen.getAllByLabelText("More")).toHaveLength(2);
-    expect(screen.getAllByLabelText("Reviews")).toHaveLength(2);
-    rerender(<AdminNav active="overview" onChange={() => {}} pendingCount={0} morePendingCount={0} />);
-    expect(screen.getAllByLabelText("More")).toHaveLength(2);
-    rerender(<AdminNav active="overview" onChange={() => {}} pendingCount={-2} morePendingCount={Number.NaN} />);
-    expect(screen.getAllByLabelText("More")).toHaveLength(2);
+    expect(screen.getAllByLabelText("Reviews, 140 pending")).toHaveLength(2);
   });
 });

@@ -1,9 +1,5 @@
-// More hub (27 Dec 2026 admin v2): Settings, audit Activity, Broadcast,
-// Failed jobs (outbox DLQ) and CSV Export behind one bottom-tab destination
-// on phones (and one desktop nav tab), each a section of this screen so
-// nothing needs a second nav row. P3 adds the Raffle Hub queues — Sponsors
-// and Campaigns (lazy-loaded like the other non-landing screens) — as the
-// first sections, with pending counts from the shared stats fetch.
+// System hub: settings, broadcast, audit activity, failed jobs, data tools and
+// agent tokens. Review queues live under Reviews (ReviewsHub).
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   IconActivity,
@@ -13,7 +9,6 @@ import {
   IconRefresh,
   IconSpeakerphone,
   IconSettings,
-  IconTicket,
   IconKey,
 } from "@tabler/icons-react";
 import { useAuth } from "@/lib/auth";
@@ -34,107 +29,55 @@ import {
   type FailedJob,
 } from "@/lib/management";
 import { ConfirmDialog, useToast } from "@/components/feedback";
-import { badgeText, sanitizePendingCount } from "@/lib/charts";
 import { Settings } from "@/screens/Settings";
 
-const Sponsors = lazy(() => import("@/screens/Sponsors").then((m) => ({ default: m.Sponsors })));
-const Campaigns = lazy(() => import("@/screens/Campaigns").then((m) => ({ default: m.Campaigns })));
 const AgentTokens = lazy(() => import("@/screens/AgentTokens").then((m) => ({ default: m.AgentTokens })));
 
-export type MoreSection =
-  | "sponsors"
-  | "campaigns"
+export type SystemSection =
   | "settings"
-  | "activity"
   | "broadcast"
+  | "activity"
   | "failed"
-  | "export"
+  | "data"
   | "agent-tokens";
 
-const SECTIONS: Array<{ key: MoreSection; label: string; icon: typeof IconSettings }> = [
-  { key: "sponsors", label: "Sponsors", icon: IconSpeakerphone },
-  { key: "campaigns", label: "Campaigns", icon: IconTicket },
+const SECTIONS: Array<{ key: SystemSection; label: string; icon: typeof IconSettings }> = [
   { key: "settings", label: "Settings", icon: IconSettings },
-  { key: "activity", label: "Activity", icon: IconHistory },
   { key: "broadcast", label: "Broadcast", icon: IconSpeakerphone },
+  { key: "activity", label: "Activity", icon: IconHistory },
   { key: "failed", label: "Failed jobs", icon: IconAlertTriangle },
-  { key: "export", label: "Export", icon: IconDownload },
+  { key: "data", label: "Data", icon: IconDownload },
   { key: "agent-tokens", label: "Agent tokens", icon: IconKey },
 ];
 
-export function More({
+export function System({
   section,
   onSectionChange,
-  hubPending,
 }: {
-  section: MoreSection;
-  onSectionChange: (section: MoreSection) => void;
-  /** Pending sponsor applications / campaign reviews+escrow from the shared
-   *  stats fetch. null/undefined = stats not loaded yet: badge space is
-   *  reserved but no count is claimed. */
-  hubPending?: { sponsors: number; campaigns: number } | null;
+  section: SystemSection;
+  onSectionChange: (section: SystemSection) => void;
 }) {
-  const pendingFor = (key: MoreSection): number =>
-    sanitizePendingCount(
-      key === "sponsors" ? hubPending?.sponsors : key === "campaigns" ? hubPending?.campaigns : 0,
-    );
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">More</h1>
-          <p className="page-sub">Sponsors, campaigns, settings, audit activity, broadcasts, failed jobs and data export.</p>
+      <div className="section-tabs" role="group" aria-label="System sections">
+        {SECTIONS.map(({ key, label, icon: Icon }) => (
+          <button key={key} className="chip" aria-pressed={section === key} onClick={() => onSectionChange(key)}>
+            <Icon size={16} stroke={2} aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </div>
+      {/* Settings brings its own header; the other sections get exactly one here. */}
+      {section !== "settings" && section !== "agent-tokens" && (
+        <div className="page-head">
+          <h1 className="page-title">{SECTIONS.find((s) => s.key === section)?.label}</h1>
         </div>
-      </div>
-      <div className="section-tabs" role="group" aria-label="More sections">
-        {SECTIONS.map(({ key, label, icon: Icon }) => {
-          const pending = pendingFor(key);
-          const badge = badgeText(pending);
-          const isQueue = key === "sponsors" || key === "campaigns";
-          return (
-            <button
-              key={key}
-              className="chip"
-              aria-pressed={section === key}
-              aria-label={badge ? `${label}, ${pending} pending` : label}
-              onClick={() => onSectionChange(key)}
-            >
-              <Icon size={16} stroke={2} aria-hidden="true" />
-              {label}
-              {/* Queue chips always reserve the badge slot so counts loading
-                  in (or clearing) never widen the chip or reflow the row. */}
-              {isQueue && (
-                <span className="nav-badge-slot" aria-hidden="true">
-                  {badge && <span className="nav-badge">{badge}</span>}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-      {(section === "sponsors" || section === "campaigns") && (
-        <Suspense
-          fallback={
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }} role="status" aria-label="Loading">
-              {/* Match the queue screens' own skeletons (filter row + rows)
-                  so the lazy chunk landing doesn't shift the page. */}
-              <div className="skeleton queue-filter-skeleton" />
-              {[0, 1, 2].map((i) => (
-                <div key={i} className="skeleton" style={{ height: section === "campaigns" ? 148 : 128 }} />
-              ))}
-            </div>
-          }
-        >
-          <div className="screen-enter" key={section}>
-            {section === "sponsors" ? <Sponsors /> : <Campaigns />}
-          </div>
-        </Suspense>
       )}
       {section === "settings" && <Settings />}
       {section === "activity" && <Activity />}
       {section === "broadcast" && <Broadcast />}
       {section === "failed" && <FailedJobs />}
-      {section === "export" && (
+      {section === "data" && (
         <>
           <ExportData />
           <Backup />

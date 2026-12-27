@@ -3,14 +3,15 @@ import { useAuth } from "@/lib/auth";
 import { AdminNav, type AdminTab } from "@/components/AdminNav";
 import { Login } from "@/screens/Login";
 import { Overview } from "@/screens/Overview";
-import type { MoreSection } from "@/screens/More";
+import type { ReviewSection } from "@/screens/ReviewsHub";
+import type { SystemSection } from "@/screens/System";
 
 // Code-splitting (item 19): Overview/Login are landing screens and stay
 // eager; the rest load on first navigation.
 const Listings = lazy(() => import("@/screens/Listings").then((m) => ({ default: m.Listings })));
 const Users = lazy(() => import("@/screens/Users").then((m) => ({ default: m.Users })));
-const More = lazy(() => import("@/screens/More").then((m) => ({ default: m.More })));
-const Reviews = lazy(() => import("@/screens/Reviews").then((m) => ({ default: m.Reviews })));
+const System = lazy(() => import("@/screens/System").then((m) => ({ default: m.System })));
+const ReviewsHub = lazy(() => import("@/screens/ReviewsHub").then((m) => ({ default: m.ReviewsHub })));
 const ListingForm = lazy(() => import("@/screens/ListingForm").then((m) => ({ default: m.ListingForm })));
 
 function ScreenFallback() {
@@ -60,7 +61,8 @@ function AppInner() {
   const [pauseTarget, setPauseTarget] = useState<Listing | null>(null);
   const [cloneTarget, setCloneTarget] = useState<Listing | null>(null);
   const [endTarget, setEndTarget] = useState<Listing | null>(null);
-  const [moreSection, setMoreSection] = useState<MoreSection>("settings");
+  const [reviewSection, setReviewSection] = useState<ReviewSection>("topups");
+  const [systemSection, setSystemSection] = useState<SystemSection>("settings");
   // Stats live here so the nav pending badge and Overview share one fetch;
   // refreshed on tab change (e.g. after clearing review queues).
   const [stats, setStats] = useState<PlatformStats | null>(null);
@@ -251,18 +253,19 @@ function AppInner() {
   }
 
   function renderTabContent() {
-    // Reviews/Settings do not depend on listings; a listings failure must not
+    // Reviews/System do not depend on listings; a listings failure must not
     // block manual top-up/withdrawal/KYC review.
-    if (activeTab === "reviews") return <Reviews />;
-    if (activeTab === "users") return <Users />;
-    if (activeTab === "more")
+    if (activeTab === "reviews")
       return (
-        <More
-          section={moreSection}
-          onSectionChange={setMoreSection}
-          hubPending={
+        <ReviewsHub
+          section={reviewSection}
+          onSectionChange={setReviewSection}
+          pending={
             stats
               ? {
+                  topups: stats.pendingTopups,
+                  withdrawals: stats.pendingWithdrawals,
+                  kyc: stats.pendingKyc,
                   sponsors: hubPendingCounts(stats).sponsors,
                   campaigns: hubPendingCounts(stats).campaignsTotal,
                 }
@@ -270,6 +273,8 @@ function AppInner() {
           }
         />
       );
+    if (activeTab === "users") return <Users />;
+    if (activeTab === "system") return <System section={systemSection} onSectionChange={setSystemSection} />;
     if (isLoadingListings) {
       return (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }} role="status" aria-label="Loading listings">
@@ -298,8 +303,7 @@ function AppInner() {
             stats={stats}
             statsError={statsError}
             onRetryStats={() => token && loadStats(token)}
-            onOpenReviews={() => setActiveTab("reviews")}
-            onOpenMoreSection={(section) => { setMoreSection(section); setActiveTab("more"); }}
+            onOpenQueue={(section) => { setReviewSection(section); setActiveTab("reviews"); }}
             onOpenListings={() => setActiveTab("listings")}
             onEditListing={handleEditListing}
             onTogglePause={handleTogglePause}
@@ -330,7 +334,7 @@ function AppInner() {
 
   return (
     <div className="admin-shell">
-      <AdminNav active={activeTab} onChange={setActiveTab} pendingCount={stats ? pendingTotal(stats) : null} morePendingCount={stats ? hubPendingCounts(stats).total : null} />
+      <AdminNav active={activeTab} onChange={setActiveTab} pendingCount={stats ? pendingTotal(stats) + hubPendingCounts(stats).total : null} />
       <main className="admin-content screen-enter" key={formRoute.open ? "form" : activeTab}>
         <Suspense fallback={<ScreenFallback />}>
         {formRoute.open ? (

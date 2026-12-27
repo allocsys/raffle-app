@@ -1,29 +1,27 @@
 // Admin shell (27 Dec 2026 v2): brand + sign-out header row that never
 // squeezes, desktop pill nav in the header, and a phone bottom tab bar
-// (Overview/Listings/Reviews/Users/More) with safe-area padding and the
+// (Overview/Listings/Reviews/Users/System) with safe-area padding and the
 // pending badge always visible — fixes Joe's cramped-header screenshot.
 import {
   IconChartBar,
-  IconDots,
   IconInbox,
   IconList,
   IconLogout,
+  IconSettings,
   IconTicket,
   IconUsers,
 } from "@tabler/icons-react";
 import { useAuth } from "@/lib/auth";
 import { badgeText, sanitizePendingCount } from "@/lib/charts";
 
-export type AdminTab = "overview" | "listings" | "reviews" | "users" | "more";
+export type AdminTab = "overview" | "listings" | "reviews" | "users" | "system";
 
 interface AdminNavProps {
   active: AdminTab;
   onChange: (tab: AdminTab) => void;
-  /** Pending top-ups + withdrawals + KYC; badge hidden at 0.
+  /** All pending review queues; badge hidden at 0.
    *  null/undefined = stats not loaded yet (no badge, no pending claim). */
   pendingCount?: number | null;
-  /** Pending hub work (sponsors/campaigns/escrow) for the More badge. */
-  morePendingCount?: number | null;
 }
 
 export const ADMIN_TABS: Array<{ key: AdminTab; label: string; icon: typeof IconChartBar }> = [
@@ -31,20 +29,18 @@ export const ADMIN_TABS: Array<{ key: AdminTab; label: string; icon: typeof Icon
   { key: "listings", label: "Listings", icon: IconList },
   { key: "reviews", label: "Reviews", icon: IconInbox },
   { key: "users", label: "Users", icon: IconUsers },
-  { key: "more", label: "More", icon: IconDots },
+  { key: "system", label: "System", icon: IconSettings },
 ];
 
 export function badgeLabel(pendingCount: number | null | undefined): string | null {
   return badgeText(pendingCount);
 }
 
-export function AdminNav({ active, onChange, pendingCount, morePendingCount }: AdminNavProps) {
+export function AdminNav({ active, onChange, pendingCount }: AdminNavProps) {
   const { admin, logout } = useAuth();
   const name = admin?.username ?? admin?.email ?? "";
   const pending = sanitizePendingCount(pendingCount);
-  const morePending = sanitizePendingCount(morePendingCount);
   const badge = badgeLabel(pending);
-  const moreBadge = badgeLabel(morePending);
 
   const tabButton = (tab: (typeof ADMIN_TABS)[number], variant: "top" | "bottom") => {
     const Icon = tab.icon;
@@ -54,13 +50,7 @@ export function AdminNav({ active, onChange, pendingCount, morePendingCount }: A
         key={`${variant}-${tab.key}`}
         className={variant === "top" ? "nav-tab" : "bottom-tab"}
         aria-current={isActive ? "page" : undefined}
-        aria-label={
-          tab.key === "reviews" && badge
-            ? `Reviews, ${pending} pending`
-            : tab.key === "more" && moreBadge
-              ? `More, ${morePending} pending`
-              : tab.label
-        }
+        aria-label={tab.key === "reviews" && badge ? `Reviews, ${pending} pending` : tab.label}
         onClick={() => onChange(tab.key)}
       >
         {/* Badge is absolutely positioned over the icon: appearing counts never shift the tab. */}
@@ -68,9 +58,6 @@ export function AdminNav({ active, onChange, pendingCount, morePendingCount }: A
           <Icon size={variant === "top" ? 17 : 21} stroke={2} aria-hidden="true" />
           {tab.key === "reviews" && badge && (
             <span className="nav-badge tab-badge" aria-hidden="true">{badge}</span>
-          )}
-          {tab.key === "more" && moreBadge && (
-            <span className="nav-badge tab-badge" aria-hidden="true">{moreBadge}</span>
           )}
         </span>
         <span>{tab.label}</span>

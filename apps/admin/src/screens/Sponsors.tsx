@@ -1,4 +1,4 @@
-// Raffle Hub P3: sponsor applications queue (More > Sponsors). Channel
+// Raffle Hub P3: sponsor applications queue (Reviews > Sponsors). Channel
 // admins who applied to run sponsored raffles; approve verifies them,
 // reject/ban carry a reason, unban reuses the ban endpoint toggle
 // (lib/sponsorAdmin.ts). Graceful empty state while the backend route
@@ -153,7 +153,7 @@ export function Sponsors() {
       <div className="page-head">
         <div>
           <div className="queue-title-row">
-            <h2 className="page-title" style={{ fontSize: 22 }}>Sponsors</h2>
+            <h1 className="page-title">Sponsors</h1>
             {/* Reserved slot: the pending badge loading in/out never shifts the header. */}
             <span className="queue-pending-slot">
               {badgeText(pendingCount) && (

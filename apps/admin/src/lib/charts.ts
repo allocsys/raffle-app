@@ -104,7 +104,7 @@ export interface HubPendingCounts {
   escrow: number;
   /** Campaigns + escrow — the Campaigns queue's total pending work. */
   campaignsTotal: number;
-  /** All hub queues — drives the More tab badge. */
+  /** All hub queues — drives the Reviews tab badge. */
   total: number;
 }
 
@@ -127,7 +127,7 @@ export function hubPendingCounts(
   };
 }
 
-/** Pending hub work — drives the More tab badge; 0 until stats expose it. */
+/** Pending hub work — drives the Reviews tab badge; 0 until stats expose it. */
 export function hubPendingTotal(stats: PlatformStats | null | undefined): number {
   return hubPendingCounts(stats).total;
 }

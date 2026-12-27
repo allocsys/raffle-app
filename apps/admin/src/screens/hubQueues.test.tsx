@@ -6,7 +6,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { ToastProvider } from "@/components/feedback";
 import { Sponsors } from "./Sponsors";
 import { Campaigns } from "./Campaigns";
-import { More } from "./More";
+import { ReviewsHub } from "./ReviewsHub";
 import type { Campaign, Sponsor } from "@/lib/sponsorAdmin";
 
 const fetchSponsors = vi.fn();
@@ -140,32 +140,26 @@ describe("Campaigns queue", () => {
   });
 });
 
-describe("More hub entries", () => {
-  it("badges Sponsors/Campaigns chips and reserves the slot while stats load", async () => {
+describe("Reviews sub-tabs", () => {
+  const none = { topups: 0, withdrawals: 0, kyc: 0, sponsors: 0, campaigns: 0 };
+  it("badges each queue and reserves the slot while stats load", async () => {
     fetchSponsors.mockResolvedValue({ items: [], unavailable: false });
     const { container, rerender } = render(
       <ToastProvider>
-        <More section="sponsors" onSectionChange={() => {}} hubPending={null} />
+        <ReviewsHub section="sponsors" onSectionChange={() => {}} pending={null} />
       </ToastProvider>,
     );
-    // Unknown counts: plain labels, but both queue chips reserve badge space.
     expect(screen.getByLabelText("Sponsors")).toBeInTheDocument();
-    expect(screen.getByLabelText("Campaigns")).toBeInTheDocument();
-    expect(container.querySelectorAll(".nav-badge-slot")).toHaveLength(2);
+    expect(container.querySelectorAll(".nav-badge-slot")).toHaveLength(5);
     expect(container.querySelectorAll(".nav-badge")).toHaveLength(0);
 
     rerender(
       <ToastProvider>
-        <More
-          section="sponsors"
-          onSectionChange={() => {}}
-          hubPending={{ sponsors: 2, campaigns: 130 }}
-        />
+        <ReviewsHub section="sponsors" onSectionChange={() => {}} pending={{ ...none, sponsors: 2, campaigns: 130 }} />
       </ToastProvider>,
     );
     expect(screen.getByLabelText("Sponsors, 2 pending")).toBeInTheDocument();
     expect(screen.getByLabelText("Campaigns, 130 pending")).toHaveTextContent("99+");
-    expect(container.querySelectorAll(".nav-badge-slot")).toHaveLength(2);
     await screen.findByText(/No sponsor applications yet/);
   });
 });

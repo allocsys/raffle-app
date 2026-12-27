@@ -5,7 +5,7 @@
 // in-app confirm dialog (amount/reason inputs) and toasts instead of
 // window.confirm/prompt.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { IconRefresh, IconSearch } from "@tabler/icons-react";
 import { useAuth } from "@/lib/auth";
 import {
@@ -28,7 +28,7 @@ type PendingAction =
   | { type: "single"; kind: ReviewKind; item: ReviewItem; action: "approve" | "reject" }
   | { type: "bulk"; kind: ReviewKind; items: ReviewItem[]; action: "approve" | "reject" };
 
-export function Reviews() {
+export function Reviews({ kind: activeKind }: { kind: ReviewKind }) {
   const { token } = useAuth();
   const toast = useToast();
   const [queues, setQueues] = useState<Record<ReviewKind, ReviewItem[]>>({
@@ -39,7 +39,6 @@ export function Reviews() {
   const [errors, setErrors] = useState<Partial<Record<ReviewKind, string>>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [kindFilter, setKindFilter] = useState<"all" | ReviewKind>("all");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [pending, setPending] = useState<PendingAction | null>(null);
@@ -48,12 +47,12 @@ export function Reviews() {
     if (!token) return;
     if (!background) setLoading(true);
     const results = await Promise.allSettled(
-      SECTIONS.map(async ({ kind }) => [kind, await fetchReviewQueue(token, kind)] as const),
+      [activeKind].map(async (kind) => [kind, await fetchReviewQueue(token, kind)] as const),
     );
     const nextQueues = { topups: [], withdrawals: [], kyc: [] } as Record<ReviewKind, ReviewItem[]>;
     const nextErrors: Partial<Record<ReviewKind, string>> = {};
     results.forEach((result, i) => {
-      const kind = SECTIONS[i].kind;
+      const kind = [activeKind][i];
       if (result.status === "fulfilled") nextQueues[kind] = result.value[1];
       else nextErrors[kind] = result.reason instanceof Error ? result.reason.message : "Couldn't load.";
     });
@@ -66,7 +65,7 @@ export function Reviews() {
       return new Set([...prev].filter((id) => alive.has(id)));
     });
     setLoading(false);
-  }, [token]);
+  }, [token, activeKind]);
 
   useEffect(() => {
     void load();
@@ -101,10 +100,7 @@ export function Reviews() {
     [search],
   );
 
-  const visibleSections = useMemo(
-    () => SECTIONS.filter(({ kind }) => kindFilter === "all" || kindFilter === kind),
-    [kindFilter],
-  );
+  const visibleSections = SECTIONS.filter(({ kind }) => kind === activeKind);
 
   const totalPending = SECTIONS.reduce(
     (sum, { kind }) => sum + queues[kind].filter((i) => i.status === "pending").length,
@@ -232,7 +228,7 @@ export function Reviews() {
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Reviews</h1>
+          <h1 className="page-title">{visibleSections[0].title}</h1>
           <p className="page-sub">
             {totalPending === 0
               ? "All caught up — no requests waiting."
@@ -244,22 +240,6 @@ export function Reviews() {
         </button>
       </div>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-        <div style={{ display: "flex", gap: 6 }} role="tablist" aria-label="Queue filter">
-          {[{ key: "all" as const, label: `All (${totalPending} pending)` }, ...SECTIONS.map((s) => ({
-            key: s.kind,
-            label: `${s.title.split(" ")[0] === "Manual" ? "Top-ups" : s.title.split(" ")[0]} (${queues[s.kind].filter((i) => i.status === "pending").length})`,
-          }))].map((tab) => (
-            <button
-              key={tab.key}
-              role="tab"
-              aria-selected={kindFilter === tab.key}
-              onClick={() => setKindFilter(tab.key)}
-              className="chip"
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
         <label style={{ position: "relative", flex: 1, minWidth: 200 }}>
           <IconSearch
             size={16}
@@ -270,7 +250,7 @@ export function Reviews() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search user, receipt, destination…"
-            aria-label="Search review queues"
+            aria-label="Search requests"
             className="input"
             style={{ borderRadius: 999, paddingInlineStart: 38 }}
           />
@@ -282,12 +262,8 @@ export function Reviews() {
         const pendingItems = items.filter((i) => i.status === "pending");
         const selectedHere = pendingItems.filter((i) => selected.has(i.id));
         return (
-          <section key={kind}>
+          <section key={kind} aria-label={title}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, gap: 10, flexWrap: "wrap" }}>
-              <h2 style={{ fontSize: 16, fontWeight: 700, margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
-                {title}
-                {pendingItems.length > 0 && <span className="pill pill-gold">{pendingItems.length} pending</span>}
-              </h2>
               {pendingItems.length > 1 && (
                 <button
                   className="btn btn-ghost"
