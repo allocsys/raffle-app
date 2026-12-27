@@ -80,9 +80,19 @@ const limit = bodyLimit({
 });
 app.use("/api/*", async (c, next) => {
   if (c.req.path.startsWith("/api/kyc")) return next(); // larger limit below (documentDataUrl)
+  if (c.req.path === "/api/admin/restore") return next(); // restoreLimit below
   return limit(c, next);
 });
-app.use("/admin/*", limit);
+const restoreLimit = bodyLimit({
+  maxSize: 20 * 1024 * 1024,
+  onError: (c) => c.json({ error: "payload_too_large" }, 413),
+});
+app.use("/api/admin/restore", restoreLimit);
+app.use("/admin/restore", restoreLimit);
+app.use("/admin/*", async (c, next) => {
+  if (c.req.path === "/admin/restore") return next();
+  return limit(c, next);
+});
 const kycLimit = bodyLimit({
   maxSize: 3 * 1024 * 1024,
   onError: (c) => c.json({ error: "payload_too_large" }, 413),

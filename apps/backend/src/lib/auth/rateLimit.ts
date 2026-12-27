@@ -174,6 +174,8 @@ export function clientKey(headers: Headers, scope: string, ip?: string): string 
 export const LOGIN_LIMIT = { maxHits: 10, windowMs: 15 * 60 * 1000 } as const;
 /** First-admin setup: persisted, 5 / hour / IP. */
 export const SETUP_LIMIT = { maxHits: 5, windowMs: 60 * 60 * 1000 } as const;
+/** Database backup (re-checks the password): persisted, 5 / hour / IP. */
+export const BACKUP_LIMIT = { maxHits: 5, windowMs: 60 * 60 * 1000 } as const;
 /** Session exchange: persisted per IP (pre-validation) … */
 export const SESSION_IP_LIMIT = { maxHits: 60, windowMs: 5 * 60 * 1000 } as const;
 /** … plus in-process per user+IP after initData validates. */

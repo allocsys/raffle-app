@@ -51,7 +51,9 @@ export async function apiFetch(path: string, options: ApiFetchOptions = {}): Pro
 
 function apiFetchUncached(path: string, options: ApiFetchOptions): Promise<Response> {
   const headers: Record<string, string> = { ...(options.headers ?? {}) };
-  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  // FormData sets its own multipart Content-Type.
+  const isForm = options.body instanceof FormData;
+  if (options.body !== undefined && !isForm) headers["Content-Type"] = "application/json";
   if (options.token) headers.Authorization = `Bearer ${options.token}`;
 
   return fetchWithTimeout(
@@ -59,7 +61,12 @@ function apiFetchUncached(path: string, options: ApiFetchOptions): Promise<Respo
     {
       method: options.method ?? "GET",
       headers,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      body:
+        options.body instanceof FormData
+          ? options.body
+          : options.body !== undefined
+            ? JSON.stringify(options.body)
+            : undefined,
     },
     options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     options.signal,

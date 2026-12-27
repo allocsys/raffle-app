@@ -1,4 +1,9 @@
 import { Hono } from "hono";
+import { gzipSync } from "node:zlib";
+import { createBackup, restoreBackup, RestoreError } from "@/lib/backup";
+import { verifyPassword } from "@/lib/auth/password";
+import { BACKUP_LIMIT } from "@/lib/auth/rateLimit";
+import { rateLimit } from "@/api/middleware/rateLimit";
 import type { AppEnv } from "@/lib/appEnv";
 import { db, type DbClient } from "@/lib/db/client";
 import { requireAdminAuth } from "@/api/middleware/adminAuth";
@@ -646,3 +651,83 @@ adminControlRoute.get("/export/:file", requireAdminAuth(), async (c) => {
     ...(truncated ? { "X-Export-Truncated": "true" } : {}),
   });
 });
+
+/** Re-check the signed-in admin's password before a database backup or restore. */
+async function passwordMatches(sql: ReturnType<typeof db>, adminId: string, password: unknown) {
+  if (typeof password !== "string" || password.length > 256) return false;
+  const [admin] = await sql<
+    { password_hash: string; password_salt: string; password_iterations: number }[]
+  >`select password_hash, password_salt, password_iterations from admins where id = ${adminId}`;
+  if (!admin) return false;
+  return verifyPassword(password, {
+    hash: admin.password_hash,
+    salt: admin.password_salt,
+    iterations: admin.password_iterations,
+  });
+}
+
+// POST /api/admin/backup {password} -> gzipped JSON of the whole database.
+// Holds password hashes and personal data: human admins only (agent tokens are
+// default-denied), password re-checked, rate-limited and audited.
+adminControlRoute.post(
+  "/backup",
+  requireAdminAuth(),
+  rateLimit({ scope: "admin-backup", persisted: BACKUP_LIMIT, key: "ip" }),
+  async (c) => {
+    if (c.var.principal?.type !== "admin") return c.json({ error: "admin_required" }, 403);
+    const parsed = await parseSchemaBody(c.req, {
+      password: { type: "string", error: "invalid_password" },
+    });
+    if (!parsed.ok) return c.json({ error: parsed.error, field: parsed.field }, 400);
+    const sql = db(c);
+    const ok = await passwordMatches(sql, c.var.principal.adminId, parsed.body.password);
+    // 403, not 401: a typo must not sign the admin out.
+    if (!ok) return c.json({ error: "wrong_password", message: "Wrong password." }, 403);
+    await writeAdminAudit(sql, {
+      ...auditActor(c.var.principal),
+      action: "database.backup",
+      entityType: "database",
+    });
+    const file = gzipSync(await createBackup(sql));
+    const day = new Date().toISOString().slice(0, 10);
+    return c.body(new Uint8Array(file), 200, {
+      "Content-Type": "application/gzip",
+      "Content-Disposition": `attachment; filename="raffle-backup-${day}.json.gz"`,
+    });
+  },
+);
+
+// POST /api/admin/restore (multipart: file, password). Replaces a new database
+// with a backup; refused once the database holds real data (lib/backup.ts).
+adminControlRoute.post(
+  "/restore",
+  requireAdminAuth(),
+  rateLimit({ scope: "admin-restore", persisted: BACKUP_LIMIT, key: "ip" }),
+  async (c) => {
+    if (c.var.principal?.type !== "admin") return c.json({ error: "admin_required" }, 403);
+    const form = await c.req.formData().catch(() => null);
+    const file = form?.get("file");
+    if (!form || !file || typeof file === "string") {
+      return c.json({ error: "missing_file", message: "Choose a backup file." }, 400);
+    }
+    const sql = db(c);
+    if (!(await passwordMatches(sql, c.var.principal.adminId, form.get("password")))) {
+      return c.json({ error: "wrong_password", message: "Wrong password." }, 403);
+    }
+    try {
+      await restoreBackup(sql, Buffer.from(await file.arrayBuffer()));
+    } catch (err) {
+      if (!(err instanceof RestoreError)) throw err;
+      return c.json({ error: "restore_refused", message: err.message }, 409);
+    }
+    // The acting admin may no longer exist, so the entry carries no admin id.
+    await writeAdminAudit(sql, {
+      adminId: null,
+      actorType: "system",
+      actorName: c.var.principal.username,
+      action: "database.restore",
+      entityType: "database",
+    });
+    return c.json({ restored: true });
+  },
+);
