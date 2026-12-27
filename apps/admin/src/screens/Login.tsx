@@ -22,7 +22,7 @@ export function Login() {
 
   useEffect(() => {
     let cancelled = false;
-    apiFetch("/admin/auth/status")
+    apiFetch("/api/admin/auth/status")
       .then(async (res) => {
         if (!res.ok) throw new Error("status_check_failed");
         const data = await res.json();
@@ -175,7 +175,7 @@ function SetupForm() {
     setSubmitting(true);
     setError(null);
     try {
-      const res = await apiFetch("/admin/auth/setup", { method: "POST", body: { username: username.trim(), email: email.trim(), password } });
+      const res = await apiFetch("/api/admin/auth/setup", { method: "POST", body: { username: username.trim(), email: email.trim(), password } });
       const data = await res.json();
       if (!res.ok) {
         setError(typeof data?.message === "string" ? data.message : "Couldn't create the account.");

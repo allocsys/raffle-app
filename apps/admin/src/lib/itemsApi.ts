@@ -81,35 +81,35 @@ function toWriteBody(input: ListingInput) {
 }
 
 export async function fetchListings(token: string): Promise<Listing[]> {
-  const res = await apiFetch("/admin/items", { token });
+  const res = await apiFetch("/api/admin/items", { token });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(extractMessage(data, "Couldn't load listings."));
   return (data.items as RawItem[]).map(toListing);
 }
 
 export async function createListing(token: string, input: ListingInput): Promise<Listing> {
-  const res = await apiFetch("/admin/items", { method: "POST", token, body: toWriteBody(input) });
+  const res = await apiFetch("/api/admin/items", { method: "POST", token, body: toWriteBody(input) });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(extractMessage(data, "Couldn't create listing."));
   return toListing(data.item as RawItem);
 }
 
 export async function updateListing(token: string, id: string, input: ListingInput): Promise<Listing> {
-  const res = await apiFetch(`/admin/items/${id}`, { method: "PUT", token, body: toWriteBody(input) });
+  const res = await apiFetch(`/api/admin/items/${id}`, { method: "PUT", token, body: toWriteBody(input) });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(extractMessage(data, "Couldn't save listing."));
   return toListing(data.item as RawItem);
 }
 
 export async function togglePauseListing(token: string, id: string): Promise<Listing> {
-  const res = await apiFetch(`/admin/items/${id}/pause`, { method: "PATCH", token });
+  const res = await apiFetch(`/api/admin/items/${id}/pause`, { method: "PATCH", token });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(extractMessage(data, "Couldn't pause/resume listing."));
   return toListing(data.item as RawItem);
 }
 
 export async function deleteListing(token: string, id: string): Promise<void> {
-  const res = await apiFetch(`/admin/items/${id}`, { method: "DELETE", token });
+  const res = await apiFetch(`/api/admin/items/${id}`, { method: "DELETE", token });
   if (res.status === 204) return;
   const data = await res.json().catch(() => null);
   throw new Error(extractMessage(data, "Couldn't delete listing."));

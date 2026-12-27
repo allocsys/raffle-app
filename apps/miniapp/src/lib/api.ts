@@ -15,7 +15,7 @@
 
 import { getInitData, getStartParam } from "@/lib/telegram";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL as string;
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ""; // same-origin: one service serves API + app + /admin
 
 export interface ApiFetchOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
