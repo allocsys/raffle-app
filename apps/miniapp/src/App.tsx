@@ -359,6 +359,7 @@ function AppInner() {
             onOpenKyc={() => setRoute({ screen: "kyc" })}
             onOpenSponsor={() => setRoute({ screen: "sponsor" })}
             onReplayTutorial={() => setOnboardingMode("replay")}
+            onOpenWallet={() => setActiveTab("wallet")}
           />
         );
     }

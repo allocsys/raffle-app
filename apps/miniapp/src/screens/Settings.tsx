@@ -1,52 +1,68 @@
-// Screen 20 — Settings / profile. See design.md pattern notes: single raised surface-2 card
-// holding the whole screen (short/low-density, one card reads cleaner than sectioned blocks),
-// avatar-initial header matching the referral screen's avatar pattern, quiet read-only KYC status
-// row, segmented pill language toggle (English / فارسی) driving `dir`/`lang` via useLanguage(),
-// and a plain navigational row-list for referral/terms/support links. Deliberately does not
-// duplicate wallet balance or referral stats — those stay owned by screens 4 and 5.
-//
-// KYC status comes from GET /api/kyc; terms/support open VITE_TERMS_URL/VITE_SUPPORT_URL when
-// configured, otherwise show an honest not-yet-available note instead of doing nothing.
-// This is the first screen actually wired to useLanguage(), so it's also the first real exercise
-// of the i18n system end-to-end.
-import { useEffect, useState, type CSSProperties } from "react";
+// Profile tab — identity header (Telegram photo/name/@handle, member-since
+// when the API exposes it), balance snapshot card into Wallet, grouped menu
+// rows with status chips: Account (For channels + sponsor status, Referral
+// stats, Verification/KYC), daily Limits (unchanged), Preferences (language,
+// notification toggles), Help (replay tutorial, terms, support from
+// payment-config). Sponsor entry lives here only. Skeletons reserve async
+// chip/balance space so nothing shifts as fetches land.
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import {
-  IconChevronRight,
-  IconShieldCheck,
-  IconUsers,
-  IconFileText,
-  IconHeadset,
-  IconSpeakerphone,
-  IconPlayerPlay,
+  IconBell, IconChevronRight, IconFileText, IconHeadset, IconLanguage,
+  IconPlayerPlay, IconShieldCheck, IconSpeakerphone, IconUsers, IconWallet,
 } from "@tabler/icons-react";
 import { useLanguage, Num } from "@/lib/i18n";
 import { getTelegramUser, haptic } from "@/lib/telegram";
 import { apiFetch } from "@/lib/api";
 import { normalizeKycStatus, type KycStatus } from "@/screens/Kyc";
-import {
-  normalizeLimits,
-  safeExternalUrl,
-  supportLink,
-  usagePct,
-  type LimitsPayload,
-} from "@/lib/contracts";
+import { normalizeLimits, safeExternalUrl, supportLink, usagePct, type LimitsPayload } from "@/lib/contracts";
 import { usePaymentConfig } from "@/lib/paymentConfig";
+import { normalizeSponsor, type Sponsor } from "@/lib/sponsor";
+import { usePlatformRate } from "@/lib/platformRate";
+import { formatGrouped, usdToToman } from "@/lib/wallet";
+import {
+  balanceSnapshot, memberSinceMs, normalizeNotificationPrefs, referralSummary,
+  sponsorChipStatus, telegramIdentity,
+  type BalanceSnapshot, type NotificationPrefs, type ReferralSummary,
+} from "@/lib/profile";
 
+// Keep in sync with apps/miniapp/package.json "version".
+const APP_VERSION = "0.0.1";
 
 interface SettingsProps {
   onOpenReferral?: () => void;
   onOpenKyc?: () => void;
   onOpenSponsor?: () => void;
   onReplayTutorial?: () => void;
+  onOpenWallet?: () => void;
 }
 
-export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTutorial }: SettingsProps) {
-  const { language, strings, setLanguage } = useLanguage();
-  const user = getTelegramUser();
-  // Real KYC status from GET /api/kyc -- never a hardcoded "verified" (audit).
-  // KYC is optional and never blocks buying.
+type LoadState = "loading" | "ready" | "error";
+
+// Module cache: tab unmounts on switch; without it skeletons replayed and
+// the layout jumped on every Profile open.
+let profileCache: {
+  balance: BalanceSnapshot | null;
+  sponsor: Sponsor | null;
+  sponsorState: LoadState;
+  referral: ReferralSummary | null;
+  memberSince: number | null;
+  prefs: NotificationPrefs | null;
+} | null = null;
+
+export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTutorial, onOpenWallet }: SettingsProps) {
+  const { language, strings, setLanguage, dir } = useLanguage();
+  const usdToTomanRate = usePlatformRate();
+  const identity = telegramIdentity(getTelegramUser(), strings.settings.guest);
+  const [photoOk, setPhotoOk] = useState(true);
   const [kycStatus, setKycStatus] = useState<KycStatus | "loading">("loading");
+  const [balance, setBalance] = useState<BalanceSnapshot | null>(profileCache?.balance ?? null);
+  const [balanceState, setBalanceState] = useState<LoadState>(profileCache?.balance ? "ready" : "loading");
+  const [sponsor, setSponsor] = useState<Sponsor | null>(profileCache?.sponsor ?? null);
+  const [sponsorState, setSponsorState] = useState<LoadState>(profileCache?.sponsorState ?? "loading");
+  const [referral, setReferral] = useState<ReferralSummary | null>(profileCache?.referral ?? null);
+  const [memberSince, setMemberSince] = useState<number | null>(profileCache?.memberSince ?? null);
   const [openInfo, setOpenInfo] = useState<"terms" | "support" | null>(null);
+
   useEffect(() => {
     let cancelled = false;
     apiFetch("/api/kyc")
@@ -55,173 +71,390 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTut
         const data = await res.json().catch(() => null);
         if (!cancelled) setKycStatus(normalizeKycStatus(data).status);
       })
-      .catch(() => {
-        if (!cancelled) setKycStatus("unknown");
-      });
-    return () => {
-      cancelled = true;
-    };
+      .catch(() => { if (!cancelled) setKycStatus("unknown"); });
+    apiFetch("/api/wallet")
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const snap = balanceSnapshot(await res.json().catch(() => null));
+        if (cancelled) return;
+        setBalance(snap);
+        setBalanceState(snap ? "ready" : "error");
+        profileCache = { ...(profileCache ?? emptyCache()), balance: snap };
+      })
+      .catch(() => { if (!cancelled) setBalanceState("error"); });
+    apiFetch("/api/sponsor/me")
+      .then(async (res) => {
+        if (res.status === 404) {
+          if (!cancelled) { setSponsor(null); setSponsorState("ready"); }
+          return;
+        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json().catch(() => null);
+        if (cancelled) return;
+        const next = normalizeSponsor(data);
+        setSponsor(next);
+        setSponsorState("ready");
+        profileCache = { ...(profileCache ?? emptyCache()), sponsor: next, sponsorState: "ready" };
+      })
+      .catch(() => { if (!cancelled) setSponsorState("error"); });
+    apiFetch("/api/referral")
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const summary = referralSummary(await res.json().catch(() => null));
+        if (cancelled) return;
+        setReferral(summary);
+        profileCache = { ...(profileCache ?? emptyCache()), referral: summary };
+      })
+      .catch(() => { /* subtitle falls back to generic copy */ });
+    apiFetch("/api/auth/me")
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const ms = memberSinceMs(await res.json().catch(() => null));
+        if (cancelled) return;
+        setMemberSince(ms);
+        profileCache = { ...(profileCache ?? emptyCache()), memberSince: ms };
+      })
+      .catch(() => { /* member-since line stays hidden */ });
+    return () => { cancelled = true; };
   }, []);
 
-  const displayName = [user?.first_name, user?.last_name].filter(Boolean).join(" ") || "Guest";
-  const handle = user?.username ? `@${user.username}` : "—";
-  const initial = displayName.charAt(0).toUpperCase();
-
-  const kycLabel =
-    kycStatus === "verified"
-      ? strings.settings.verified
-      : kycStatus === "pending"
-        ? strings.settings.kycPending
-        : kycStatus === "rejected"
-          ? strings.settings.kycRejected
-          : kycStatus === "none"
-            ? `${strings.settings.kycOptional} · ${strings.settings.kycNotSubmitted}`
-            : strings.settings.kycUnknown;
-  const kycColor = kycStatus === "verified" ? "var(--text-success)" : "var(--text-muted)";
   const paymentConfig = usePaymentConfig();
-  const termsUrl =
-    safeExternalUrl(paymentConfig?.termsUrl) ??
-    safeExternalUrl(import.meta.env.VITE_TERMS_URL as string | undefined);
-  const supportUrl =
-    supportLink(paymentConfig) ??
-    safeExternalUrl(import.meta.env.VITE_SUPPORT_URL as string | undefined);
+  const termsUrl = safeExternalUrl(paymentConfig?.termsUrl) ?? safeExternalUrl(import.meta.env.VITE_TERMS_URL as string | undefined);
+  const supportUrl = supportLink(paymentConfig) ?? safeExternalUrl(import.meta.env.VITE_SUPPORT_URL as string | undefined);
+
+  const sponsorChip = sponsorChipStatus(sponsor, sponsorState);
+  const sponsorChipLabel =
+    sponsorChip === "verified" ? strings.sponsor.statusApproved
+    : sponsorChip === "pending" ? strings.sponsor.statusPending
+    : sponsorChip === "rejected" ? strings.sponsor.statusRejected
+    : sponsorChip === "banned" ? strings.sponsor.statusBanned
+    : sponsorChip === "none" ? strings.settings.sponsorNone
+    : sponsorChip === "unknown" ? strings.sponsor.statusUnknown
+    : null;
+  const kycChipLabel =
+    kycStatus === "verified" ? strings.settings.verified
+    : kycStatus === "pending" ? strings.settings.kycPending
+    : kycStatus === "rejected" ? strings.settings.kycRejected
+    : kycStatus === "none" ? strings.settings.kycNotSubmitted
+    : kycStatus === "unknown" ? strings.settings.kycUnknown
+    : null;
+
+  const chevron = (
+    <IconChevronRight size={18} stroke={1.75} color="var(--text-muted)" aria-hidden
+      style={{ transform: dir === "rtl" ? "scaleX(-1)" : undefined, flexShrink: 0 }} />
+  );
 
   return (
-    <div
-      className="screen-enter"
-      style={{
-        background: "var(--gradient-hero)",
-        border: "1px solid var(--hairline)",
-        borderRadius: "var(--radius-card)",
-        padding: 18,
-        boxShadow: "var(--shadow-card)",
-        marginTop: 16,
-        display: "flex",
-        flexDirection: "column",
-        gap: 20,
-      }}
-    >
-      {/* Header: avatar-initial circle + display name + @handle */}
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <div
-          style={{
-            width: 56,
-            height: 56,
-            borderRadius: "50%",
-            background: "var(--gradient-gold)",
-            color: "#3D2C05",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            fontFamily: "var(--font-heading)", fontSize: 22,
-            fontWeight: 800,
-            flexShrink: 0,
-          }}
-        >
-          {initial}
-        </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-          <span style={{ fontFamily: "var(--font-heading)", fontSize: 17, fontWeight: 700, color: "var(--text-1)" }}>{displayName}</span>
-          <span style={{ fontSize: 13, color: "var(--text-muted)" }}>{handle}</span>
+    <div className="screen-enter" style={{ display: "flex", flexDirection: "column", gap: 16, marginTop: 16 }}>
+      {/* Identity header */}
+      <div style={{
+        background: "var(--gradient-hero)", border: "1px solid var(--hairline)",
+        borderRadius: "var(--radius-card)", padding: 18, boxShadow: "var(--shadow-card)",
+        display: "flex", alignItems: "center", gap: 14, minHeight: 92,
+      }}>
+        {identity.photoUrl && photoOk ? (
+          <img src={identity.photoUrl} alt="" width={64} height={64} onError={() => setPhotoOk(false)}
+            style={{ width: 64, height: 64, borderRadius: "50%", objectFit: "cover", flexShrink: 0, border: "2px solid var(--gold)" }} />
+        ) : (
+          <div aria-hidden style={{
+            width: 64, height: 64, borderRadius: "50%", background: "var(--gradient-gold)", color: "#3D2C05",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            fontFamily: "var(--font-heading)", fontSize: 26, fontWeight: 800, flexShrink: 0,
+          }}>{identity.initial}</div>
+        )}
+        <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+          <span style={{ fontFamily: "var(--font-heading)", fontSize: 19, fontWeight: 700, color: "var(--text-1)" }}>{identity.displayName}</span>
+          {identity.handle && <span style={{ fontSize: 13, color: "var(--text-muted)" }} dir="ltr">{identity.handle}</span>}
+          {memberSince != null && (
+            <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+              {strings.settings.memberSince}{" "}
+              <Num>{new Date(memberSince).toLocaleDateString(language === "fa" ? "fa-IR" : "en-US", { year: "numeric", month: "short" })}</Num>
+            </span>
+          )}
         </div>
       </div>
 
-      {/* KYC status: quiet read-only row, routes to screen 10 */}
-      <button
-        onClick={() => { haptic("tap"); onOpenKyc?.(); }}
+      {/* Balance snapshot -> Wallet */}
+      <button onClick={() => { haptic("tap"); onOpenWallet?.(); }} aria-label={strings.settings.viewWallet}
         style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          background: "var(--surface-1)",
-          border: "1px solid var(--border)",
-          borderRadius: "var(--radius-sm)",
-          padding: "12px 14px",
-          textAlign: "start",
-        }}
-      >
-        <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <IconShieldCheck size={18} stroke={1.75} color={kycColor} />
-          <span style={{ fontSize: 14 }}>{strings.settings.verification}</span>
+          display: "flex", alignItems: "center", gap: 12, textAlign: "start",
+          background: "var(--surface-2)", border: "1px solid var(--border)",
+          borderRadius: "var(--radius-card)", padding: "14px 16px", minHeight: 76, boxShadow: "var(--shadow-card)",
+        }}>
+        <IconBadge><IconWallet size={20} stroke={1.75} color="var(--gold-text)" /></IconBadge>
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <span style={{ display: "block", fontSize: 12, color: "var(--text-muted)" }}>{strings.wallet.balance}</span>
+          {balanceState === "loading" ? (
+            <span className="skeleton" style={{ display: "block", width: 120, height: 26, marginTop: 4 }} role="status" aria-label={strings.common.loading} />
+          ) : balance ? (
+            <span style={{ display: "block", fontFamily: "var(--font-heading)", fontSize: 22, fontWeight: 800, color: "var(--text-1)", lineHeight: 1.25 }}>
+              <Num>${balance.balanceUsd.toFixed(2)}</Num>
+              <span style={{ fontSize: 12, fontWeight: 500, color: "var(--text-muted)", marginInlineStart: 8 }}>
+                ≈ {formatGrouped(usdToToman(balance.balanceUsd, usdToTomanRate), language)} {strings.wallet.toman}
+              </span>
+            </span>
+          ) : (
+            <span style={{ display: "block", fontSize: 14, color: "var(--text-muted)", marginTop: 4 }}>{strings.wallet.loadError}</span>
+          )}
         </span>
-        <span style={{ fontSize: 13, fontWeight: 500, color: kycColor }}>{kycLabel}</span>
+        {balance != null && balance.pendingCount > 0 && (
+          <Chip tone="gold"><Num>{balance.pendingCount}</Num> {strings.settings.pendingWord}</Chip>
+        )}
+        {chevron}
       </button>
 
-      {/* Language toggle: segmented pill, bg-accent fill on active side */}
-      <div>
-        <SectionLabel>{strings.settings.language}</SectionLabel>
-        <div
-          role="group"
-          style={{
-            marginTop: 8,
-            display: "flex",
-            border: "1px solid var(--border)",
-            borderRadius: "var(--radius-sm)",
-            overflow: "hidden",
-          }}
-        >
-          <LanguagePillButton
-            active={language === "en"}
-            onClick={() => { haptic("select"); setLanguage("en"); }}
-            label={strings.settings.english}
-          />
-          <LanguagePillButton
-            active={language === "fa"}
-            onClick={() => { haptic("select"); setLanguage("fa"); }}
-            label={strings.settings.persian}
-          />
-        </div>
+      <Group label={strings.settings.groupAccount}>
+        <MenuRow first
+          icon={<IconSpeakerphone size={19} stroke={1.75} color="var(--gold-text)" />}
+          label={strings.sponsor.forChannels}
+          subtitle={strings.settings.forChannelsSub}
+          chip={sponsorChipLabel
+            ? <Chip tone={sponsorChip === "verified" ? "success" : sponsorChip === "banned" || sponsorChip === "rejected" ? "coral" : "muted"}>{sponsorChipLabel}</Chip>
+            : <ChipSkeleton />}
+          chevron={chevron}
+          onClick={() => { haptic("tap"); onOpenSponsor?.(); }} />
+        <MenuRow
+          icon={<IconUsers size={19} stroke={1.75} color="var(--gold-text)" />}
+          label={strings.settings.referralProgram}
+          subtitle={referral ? undefined : strings.settings.referralSub}
+          subtitleNode={referral ? (
+            <span><Num>{referral.invited}</Num> {strings.settings.invitedWord} · <Num>${referral.earnedUsd.toFixed(2)}</Num> {strings.referral.earnedLabel}</span>
+          ) : undefined}
+          chevron={chevron}
+          onClick={() => { haptic("tap"); onOpenReferral?.(); }} />
+        <MenuRow
+          icon={<IconShieldCheck size={19} stroke={1.75} color="var(--gold-text)" />}
+          label={strings.settings.verification}
+          subtitle={strings.settings.kycSub}
+          chip={kycChipLabel
+            ? <Chip tone={kycStatus === "verified" ? "success" : kycStatus === "rejected" ? "coral" : "muted"}>{kycChipLabel}</Chip>
+            : <ChipSkeleton />}
+          chevron={chevron}
+          onClick={() => { haptic("tap"); onOpenKyc?.(); }} />
+      </Group>
+
+      <div style={{
+        background: "var(--surface-2)", border: "1px solid var(--border)",
+        borderRadius: "var(--radius-card)", padding: 16, boxShadow: "var(--shadow-card)",
+      }}>
+        <LimitsSection />
       </div>
 
-      <LimitsSection />
+      <Group label={strings.settings.groupPreferences}>
+        <div style={{ padding: "12px 14px", minHeight: 56 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <IconBadge><IconLanguage size={19} stroke={1.75} color="var(--gold-text)" /></IconBadge>
+            <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "var(--text-1)" }}>{strings.settings.language}</span>
+          </div>
+          <div role="group" aria-label={strings.settings.language}
+            style={{ marginTop: 10, display: "flex", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", overflow: "hidden" }}>
+            <LanguagePillButton active={language === "en"} onClick={() => { haptic("select"); setLanguage("en"); }} label={strings.settings.english} />
+            <LanguagePillButton active={language === "fa"} onClick={() => { haptic("select"); setLanguage("fa"); }} label={strings.settings.persian} />
+          </div>
+        </div>
+        <NotificationsRow chevron={chevron} />
+      </Group>
 
-      {/* Links: referral program, terms, support — plain navigational row-list */}
-      <div
-        style={{
-          border: "1px solid var(--border)",
-          borderRadius: "var(--radius-sm)",
-          overflow: "hidden",
-        }}
-      >
-        <LinkRow
-          icon={<IconSpeakerphone size={18} stroke={1.75} color="var(--text-muted)" />}
-          label={strings.sponsor.forChannels}
-          onClick={onOpenSponsor}
-          first
-        />
-        <LinkRow
-          icon={<IconUsers size={18} stroke={1.75} color="var(--text-muted)" />}
-          label={strings.settings.referralProgram}
-          onClick={onOpenReferral}
-        />
-        <LinkRow
-          icon={<IconPlayerPlay size={18} stroke={1.75} color="var(--text-muted)" />}
+      <Group label={strings.settings.groupHelp}>
+        <MenuRow first
+          icon={<IconPlayerPlay size={19} stroke={1.75} color="var(--gold-text)" />}
           label={strings.settings.replayTutorial}
-          onClick={onReplayTutorial}
-        />
-        <LinkRow
-          icon={<IconFileText size={18} stroke={1.75} color="var(--text-muted)" />}
+          subtitle={strings.settings.replaySub}
+          chevron={chevron}
+          onClick={() => { haptic("tap"); onReplayTutorial?.(); }} />
+        <MenuRow
+          icon={<IconFileText size={19} stroke={1.75} color="var(--gold-text)" />}
           label={strings.settings.terms}
+          subtitle={strings.settings.termsSub}
+          chevron={chevron}
           onClick={() => {
+            haptic("tap");
             if (termsUrl) window.open(termsUrl, "_blank", "noopener,noreferrer");
             else setOpenInfo(openInfo === "terms" ? null : "terms");
-          }}
-        />
-        <LinkRow
-          icon={<IconHeadset size={18} stroke={1.75} color="var(--text-muted)" />}
+          }} />
+        <MenuRow
+          icon={<IconHeadset size={19} stroke={1.75} color="var(--gold-text)" />}
           label={strings.settings.support}
+          subtitle={strings.settings.supportSub}
+          chevron={chevron}
           onClick={() => {
+            haptic("tap");
             if (supportUrl) window.open(supportUrl, "_blank", "noopener,noreferrer");
             else setOpenInfo(openInfo === "support" ? null : "support");
-          }}
-        />
-      </div>
+          }} />
+      </Group>
       {openInfo && (
         <p style={{ fontSize: 13, color: "var(--text-muted)", margin: 0, lineHeight: 1.5 }}>
           {openInfo === "terms" ? strings.settings.termsUnavailable : strings.settings.supportUnavailable}
         </p>
       )}
+
+      <p style={{ textAlign: "center", fontSize: 12, color: "var(--text-muted)", margin: "4px 0 8px" }}>
+        Mad Raffle · {strings.settings.versionWord} <Num>{APP_VERSION}</Num>
+      </p>
     </div>
+  );
+}
+
+function emptyCache(): NonNullable<typeof profileCache> {
+  return { balance: null, sponsor: null, sponsorState: "loading", referral: null, memberSince: null, prefs: null };
+}
+
+function NotificationsRow({ chevron }: { chevron: ReactNode }) {
+  const { strings } = useLanguage();
+  const [open, setOpen] = useState(false);
+  const [prefs, setPrefs] = useState<NotificationPrefs | null>(profileCache?.prefs ?? null);
+  const [loadError, setLoadError] = useState(false);
+
+  useEffect(() => {
+    if (!open || prefs) return;
+    let cancelled = false;
+    apiFetch("/api/me/notification-preferences")
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const next = normalizeNotificationPrefs(await res.json().catch(() => null));
+        if (cancelled) return;
+        setPrefs(next);
+        profileCache = { ...(profileCache ?? emptyCache()), prefs: next };
+      })
+      .catch(() => { if (!cancelled) setLoadError(true); });
+    return () => { cancelled = true; };
+  }, [open, prefs]);
+
+  async function toggle(key: keyof NotificationPrefs) {
+    if (!prefs) return;
+    const next = { ...prefs, [key]: !prefs[key] };
+    setPrefs(next);
+    haptic("select");
+    try {
+      const res = await apiFetch("/api/me/notification-preferences", { method: "PUT", body: { [key]: next[key] } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const saved = normalizeNotificationPrefs(await res.json().catch(() => null));
+      setPrefs(saved);
+      profileCache = { ...(profileCache ?? emptyCache()), prefs: saved };
+    } catch {
+      setPrefs(prefs);
+      haptic("error");
+    }
+  }
+
+  const rows: { key: keyof NotificationPrefs; label: string }[] = [
+    { key: "drawResults", label: strings.settings.notifDrawResults },
+    { key: "walletActivity", label: strings.settings.notifWalletActivity },
+    { key: "marketing", label: strings.settings.notifMarketing },
+  ];
+
+  return (
+    <div style={{ borderTop: "1px solid var(--border)" }}>
+      <button onClick={() => { haptic("tap"); setOpen(!open); }} aria-expanded={open}
+        style={{
+          width: "100%", display: "flex", alignItems: "center", gap: 12,
+          background: "transparent", border: "none", padding: "12px 14px", minHeight: 56, textAlign: "start",
+        }}>
+        <IconBadge><IconBell size={19} stroke={1.75} color="var(--gold-text)" /></IconBadge>
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <span style={{ display: "block", fontSize: 14, fontWeight: 600, color: "var(--text-1)" }}>{strings.settings.notifications}</span>
+          <span style={{ display: "block", fontSize: 12, color: "var(--text-muted)", marginTop: 1 }}>{strings.settings.notificationsSub}</span>
+        </span>
+        <span style={{ transform: open ? "rotate(90deg)" : undefined, transition: "transform 0.2s ease", display: "inline-flex" }}>{chevron}</span>
+      </button>
+      {open && (
+        <div style={{ padding: "0 14px 12px", display: "flex", flexDirection: "column", gap: 4 }}>
+          {loadError ? (
+            <p style={{ fontSize: 13, color: "var(--coral-text)", margin: 0 }}>{strings.settings.kycUnknown}</p>
+          ) : !prefs ? (
+            <div className="skeleton" style={{ height: 132 }} role="status" aria-label={strings.common.loading} />
+          ) : rows.map(({ key, label }) => (
+            <button key={key} role="switch" aria-checked={prefs[key]} aria-label={label}
+              onClick={() => void toggle(key)}
+              style={{
+                display: "flex", alignItems: "center", justifyContent: "space-between",
+                background: "var(--surface-1)", border: "1px solid var(--border)",
+                borderRadius: "var(--radius-sm)", padding: "10px 12px", minHeight: 48, textAlign: "start",
+              }}>
+              <span style={{ fontSize: 14, color: "var(--text-1)" }}>{label}</span>
+              <span aria-hidden style={{
+                width: 46, height: 26, borderRadius: 100, flexShrink: 0, position: "relative",
+                background: prefs[key] ? "var(--gradient-gold)" : "var(--border)", transition: "background 0.2s ease",
+              }}>
+                <span style={{
+                  position: "absolute", top: 3, insetInlineStart: prefs[key] ? 23 : 3,
+                  width: 20, height: 20, borderRadius: "50%", background: "#fff",
+                  boxShadow: "0 1px 3px rgba(0,0,0,0.35)", transition: "inset-inline-start 0.2s ease",
+                }} />
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Group({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <section aria-label={label}>
+      <SectionLabel>{label}</SectionLabel>
+      <div style={{
+        marginTop: 8, background: "var(--surface-2)", border: "1px solid var(--border)",
+        borderRadius: "var(--radius-card)", overflow: "hidden", boxShadow: "var(--shadow-card)",
+      }}>{children}</div>
+    </section>
+  );
+}
+
+function IconBadge({ children }: { children: ReactNode }) {
+  return (
+    <span aria-hidden style={{
+      width: 38, height: 38, borderRadius: 12, background: "var(--bg-accent)",
+      display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+    }}>{children}</span>
+  );
+}
+
+function Chip({ tone, children }: { tone: "success" | "gold" | "coral" | "muted"; children: ReactNode }) {
+  const styles: Record<string, CSSProperties> = {
+    success: { background: "var(--bg-success)", color: "var(--text-success)" },
+    gold: { background: "var(--bg-accent)", color: "var(--gold-text)" },
+    coral: { background: "var(--surface-1)", color: "var(--coral-text)" },
+    muted: { background: "var(--surface-1)", color: "var(--text-muted)" },
+  };
+  return (
+    <span style={{
+      ...styles[tone], fontSize: 11, fontWeight: 700, borderRadius: 100, padding: "4px 9px",
+      whiteSpace: "nowrap", flexShrink: 0, minHeight: 22,
+      display: "inline-flex", alignItems: "center", gap: 4,
+    }}>{children}</span>
+  );
+}
+
+function ChipSkeleton() {
+  return <span className="skeleton" style={{ width: 72, height: 22, borderRadius: 100, flexShrink: 0 }} aria-hidden />;
+}
+
+function MenuRow({ icon, label, subtitle, subtitleNode, chip, chevron, first, onClick }: {
+  icon: ReactNode; label: string; subtitle?: string; subtitleNode?: ReactNode;
+  chip?: ReactNode; chevron: ReactNode; first?: boolean; onClick?: () => void;
+}) {
+  return (
+    <button onClick={onClick} style={{
+      width: "100%", display: "flex", alignItems: "center", gap: 12,
+      background: "transparent", border: "none",
+      borderTop: first ? "none" : "1px solid var(--border)",
+      padding: "12px 14px", minHeight: 60, textAlign: "start",
+    }}>
+      <IconBadge>{icon}</IconBadge>
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: "block", fontSize: 14, fontWeight: 600, color: "var(--text-1)" }}>{label}</span>
+        {(subtitleNode ?? subtitle) && (
+          <span style={{ display: "block", fontSize: 12, color: "var(--text-muted)", marginTop: 1, lineHeight: 1.45 }}>
+            {subtitleNode ?? subtitle}
+          </span>
+        )}
+      </span>
+      {chip}
+      {chevron}
+    </button>
   );
 }
 
@@ -507,38 +740,3 @@ function LanguagePillButton({
   );
 }
 
-function LinkRow({
-  icon,
-  label,
-  first,
-  onClick,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  first?: boolean;
-  onClick?: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      style={{
-        width: "100%",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        background: "var(--surface-2)",
-        border: "none",
-        borderTop: first ? "none" : "1px solid var(--border)",
-        padding: "12px 14px",
-        minHeight: 48,
-        textAlign: "start",
-      }}
-    >
-      <span style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14 }}>
-        {icon}
-        {label}
-      </span>
-      <IconChevronRight size={18} stroke={1.75} color="var(--text-muted)" />
-    </button>
-  );
-}

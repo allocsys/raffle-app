@@ -274,6 +274,27 @@ export interface Strings {
     limitInvalid: string;
     limitPlaceholder: string;
     replayTutorial: string;
+    guest: string;
+    memberSince: string;
+    viewWallet: string;
+    pendingWord: string;
+    groupAccount: string;
+    groupPreferences: string;
+    groupHelp: string;
+    forChannelsSub: string;
+    sponsorNone: string;
+    referralSub: string;
+    invitedWord: string;
+    kycSub: string;
+    notifications: string;
+    notificationsSub: string;
+    notifDrawResults: string;
+    notifWalletActivity: string;
+    notifMarketing: string;
+    replaySub: string;
+    termsSub: string;
+    supportSub: string;
+    versionWord: string;
   };
   onboarding: {
     title: string;
@@ -834,6 +855,27 @@ const en: Strings = {
     limitInvalid: "Enter a positive amount, or leave empty for no limit.",
     limitPlaceholder: "No limit",
     replayTutorial: "Replay tutorial",
+    guest: "Guest",
+    memberSince: "Member since",
+    viewWallet: "View wallet",
+    pendingWord: "pending",
+    groupAccount: "Account",
+    groupPreferences: "Preferences",
+    groupHelp: "Help",
+    forChannelsSub: "Escrowed raffles for your Telegram channel",
+    sponsorNone: "Not a sponsor yet",
+    referralSub: "Invite friends, earn a share",
+    invitedWord: "invited",
+    kycSub: "Optional identity check",
+    notifications: "Notifications",
+    notificationsSub: "Choose what the bot messages you about",
+    notifDrawResults: "Draw results",
+    notifWalletActivity: "Wallet activity",
+    notifMarketing: "Offers & news",
+    replaySub: "See how Mad Raffle works again",
+    termsSub: "Rules of every draw",
+    supportSub: "Talk to the team",
+    versionWord: "Version",
   },
   onboarding: {
     title: "How Mad Raffle works",
@@ -1399,6 +1441,27 @@ const fa: Strings = {
     limitInvalid: "مبلغی مثبت وارد کنید یا برای بدون سقف خالی بگذارید.",
     limitPlaceholder: "بدون سقف",
     replayTutorial: "تماشای دوباره آموزش",
+    guest: "مهمان",
+    memberSince: "عضو از",
+    viewWallet: "مشاهده کیف پول",
+    pendingWord: "در انتظار",
+    groupAccount: "حساب",
+    groupPreferences: "تنظیمات",
+    groupHelp: "پشتیبانی",
+    forChannelsSub: "قرعه‌کشی با جایزه تضمین‌شده برای کانال تلگرام شما",
+    sponsorNone: "هنوز حامی نیستید",
+    referralSub: "دوستان را دعوت کنید و سهم بگیرید",
+    invitedWord: "دعوت‌شده",
+    kycSub: "احراز هویت اختیاری",
+    notifications: "اعلان‌ها",
+    notificationsSub: "انتخاب کنید ربات درباره چه چیزهایی پیام بدهد",
+    notifDrawResults: "نتایج قرعه‌کشی",
+    notifWalletActivity: "فعالیت کیف پول",
+    notifMarketing: "پیشنهادها و اخبار",
+    replaySub: "مرور دوباره نحوه کار مد رافل",
+    termsSub: "قوانین همه قرعه‌کشی‌ها",
+    supportSub: "گفتگو با تیم پشتیبانی",
+    versionWord: "نسخه",
   },
   onboarding: {
     title: "رافل چطور کار می‌کند",
