@@ -24,6 +24,7 @@ import { adminUsersRoute } from "@/api/routes/adminUsers";
 import { adminControlRoute } from "@/api/routes/adminControl";
 import { healthRoute } from "@/api/routes/health";
 import { requestLogger } from "@/lib/logging";
+import { defaultNoStore } from "@/api/middleware/cacheControl";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -36,6 +37,10 @@ app.onError((err, c) => {
 app.notFound((c) => c.json({ error: "not_found" }, 404));
 
 app.use("*", requestLogger());
+// Item 14: authenticated/API default is Cache-Control: no-store; only
+// routes that explicitly opt in (payment-config/winners/categories/rate)
+// are cacheable. See lib/displayCache.ts for the contract.
+app.use("*", defaultNoStore());
 app.use("/api/*", miniappCors());
 app.use("/admin/*", adminCors());
 app.use("/api/admin/*", adminCors());

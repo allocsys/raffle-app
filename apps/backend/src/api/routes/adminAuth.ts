@@ -5,7 +5,8 @@ import type { AdminRow } from "@/lib/db/types";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { issueAdminToken } from "@/lib/auth/adminJwt";
 import { requireAdminAuth } from "@/api/middleware/adminAuth";
-import { clientKey, loginLimiter, setupLimiter } from "@/lib/auth/rateLimit";
+import { LOGIN_LIMIT, SETUP_LIMIT, adminStatusLimiter } from "@/lib/auth/rateLimit";
+import { rateLimit } from "@/api/middleware/rateLimit";
 import { parseJsonBody } from "@/lib/http";
 import { writeAdminAudit } from "@/lib/audit";
 
@@ -23,23 +24,29 @@ function adminToIdentity(admin: AdminRow) {
   return { id: admin.id, username: admin.username, email: admin.email };
 }
 
-adminAuthRoute.get("/status", async (c) => {
+adminAuthRoute.get(
+  "/status",
+  rateLimit({ scope: "admin-status", limiter: adminStatusLimiter, key: "ip" }),
+  async (c) => {
   const sql = createDbClient(c.env);
   const [row] = await sql<{ count: string }[]>`
     select count(*)::text as count from admins
     -- cache-bust: now()
   `;
-  return c.json({ hasAdmin: Number(row?.count ?? "0") > 0 });
-});
+    return c.json({ hasAdmin: Number(row?.count ?? "0") > 0 });
+  },
+);
 
 // POST /admin/auth/setup — FIRST admin only. The admin_setup_lock singleton row is
 // claimed in the same transaction as the insert, so concurrent setup requests with
 // different identities cannot both become admins (audit P0-5 race). Rate-limited
-// (best-effort in-Worker; see lib/auth/rateLimit.ts).
-adminAuthRoute.post("/setup", async (c) => {
-  if (!setupLimiter.allow(clientKey(c.req.raw.headers, "setup"))) {
-    return c.json({ error: "rate_limited" }, 429);
-  }
+// per trusted-proxy IP, persisted (item 6; see lib/auth/rateLimit.ts) so a
+// redeploy does not reset the budget. 429 {error:"rate_limited",
+// retryAfterSeconds} + Retry-After header.
+adminAuthRoute.post(
+  "/setup",
+  rateLimit({ scope: "admin-setup", persisted: SETUP_LIMIT, key: "ip" }),
+  async (c) => {
   const body = await parseJsonBody<{ username?: unknown; email?: unknown; password?: unknown }>(c.req);
   if (!body) return c.json({ error: "invalid_json" }, 400);
   const username = typeof body.username === "string" ? body.username.trim() : "";
@@ -98,15 +105,16 @@ adminAuthRoute.post("/setup", async (c) => {
   if (!admin) return c.json({ error: "admin_already_exists" }, 409);
 
   const token = await issueAdminToken(admin, c.env.ADMIN_JWT_SECRET);
-  return c.json({ token, admin: adminToIdentity(admin) }, 201);
-});
+    return c.json({ token, admin: adminToIdentity(admin) }, 201);
+  },
+);
 
-// POST /admin/auth/login — identifier is username or email. Rate-limited per IP
-// (best-effort in-Worker). Disabled admins cannot log in.
-adminAuthRoute.post("/login", async (c) => {
-  if (!loginLimiter.allow(clientKey(c.req.raw.headers, "login"))) {
-    return c.json({ error: "rate_limited" }, 429);
-  }
+// POST /admin/auth/login — identifier is username or email. Rate-limited per
+// trusted-proxy IP, persisted (item 6). Disabled admins cannot log in.
+adminAuthRoute.post(
+  "/login",
+  rateLimit({ scope: "admin-login", persisted: LOGIN_LIMIT, key: "ip" }),
+  async (c) => {
   const body = await parseJsonBody<{ identifier?: unknown; password?: unknown }>(c.req);
   if (!body) return c.json({ error: "invalid_json" }, 400);
   const identifier = typeof body.identifier === "string" ? normalize(body.identifier) : "";
@@ -140,8 +148,9 @@ adminAuthRoute.post("/login", async (c) => {
   });
 
   const token = await issueAdminToken(admin, c.env.ADMIN_JWT_SECRET);
-  return c.json({ token, admin: adminToIdentity(admin) });
-});
+    return c.json({ token, admin: adminToIdentity(admin) });
+  },
+);
 
 adminAuthRoute.get("/me", requireAdminAuth(), async (c) => {
   const payload = c.var.admin;

@@ -6,6 +6,13 @@ import { requireAuth } from "@/api/middleware/auth";
 import { isUuid } from "@/lib/http";
 import { escapeLike, normalizeSlug, parseFeedQuery, type FeedSort } from "@/lib/discovery";
 import { isFiniteNumber, isIsoDateString, pageResult, parsePageParams } from "@/lib/pagination";
+import { sharedTtlCache } from "@/lib/ttlCache";
+import {
+  CATEGORIES_CACHE_KEY,
+  CATEGORIES_CACHE_TTL_MS,
+  PRIVATE_SHORT_CACHE_CONTROL,
+  jsonWithEtag,
+} from "@/lib/displayCache";
 
 export const itemsRoute = new Hono<{ Bindings: Env }>();
 
@@ -120,26 +127,38 @@ itemsRoute.get("/", requireAuth("read"), async (c) => {
 });
 
 // GET /api/items/categories — live category/tag facets with counts for filter UI.
+// Item 14: 45s in-process TTL, invalidated on any admin item write (and on
+// draw resolution); HTTP private max-age=15 + ETag/If-None-Match.
 itemsRoute.get("/categories", requireAuth("read"), async (c) => {
   const sql = createDbClient(c.env);
-  const categories = await sql<{ category: string; count: string }[]>`
-    select category, count(*) as count from items
-    where status = 'open' and is_paused = false and ends_at > now()
-      and (starts_at is null or starts_at <= now()) and category is not null
-    group by category order by count desc, category asc
-    -- cache-bust: now()
-  `;
-  const tags = await sql<{ tag: string; count: string }[]>`
-    select tag, count(*) as count from items, unnest(tags) as tag
-    where status = 'open' and is_paused = false and ends_at > now()
-      and (starts_at is null or starts_at <= now())
-    group by tag order by count desc, tag asc limit 100
-    -- cache-bust: now()
-  `;
-  return c.json({
-    categories: categories.map((r) => ({ category: r.category, count: Number(r.count) })),
-    tags: tags.map((r) => ({ tag: r.tag, count: Number(r.count) })),
-  });
+  const body = await sharedTtlCache.getOrLoad(
+    CATEGORIES_CACHE_KEY,
+    CATEGORIES_CACHE_TTL_MS,
+    async () => {
+      // Independent facet reads in parallel (item 30).
+      const [categories, tags] = await Promise.all([
+    sql<{ category: string; count: string }[]>`
+      select category, count(*) as count from items
+      where status = 'open' and is_paused = false and ends_at > now()
+        and (starts_at is null or starts_at <= now()) and category is not null
+      group by category order by count desc, category asc
+      -- cache-bust: now()
+    `,
+    sql<{ tag: string; count: string }[]>`
+      select tag, count(*) as count from items, unnest(tags) as tag
+      where status = 'open' and is_paused = false and ends_at > now()
+        and (starts_at is null or starts_at <= now())
+      group by tag order by count desc, tag asc limit 100
+      -- cache-bust: now()
+    `,
+  ]);
+      return {
+        categories: categories.map((r) => ({ category: r.category, count: Number(r.count) })),
+        tags: tags.map((r) => ({ tag: r.tag, count: Number(r.count) })),
+      };
+    },
+  );
+  return jsonWithEtag(c, body, PRIVATE_SHORT_CACHE_CONTROL);
 });
 
 itemsRoute.get("/:id", requireAuth("read"), async (c) => {

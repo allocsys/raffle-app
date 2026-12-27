@@ -6,23 +6,101 @@ import {
   shouldDeliver,
   type NotificationPreferences,
 } from "@/lib/notificationPrefs";
+import { TelegramDeliveryError } from "@/lib/telegramDelivery";
 
 type Sql = postgres.Sql | postgres.TransactionSql;
+
+// Queue-core constants (best-practices items 1/3/7).
+export const OUTBOX_BATCH_SIZE = 50;
+export const OUTBOX_CONCURRENCY = 5;
+export const OUTBOX_TIME_BUDGET_MS = 25_000;
+export const OUTBOX_LEASE_MS = 5 * 60_000;
+export const OUTBOX_MAX_ATTEMPTS = 20;
+
+/** Priority lanes, lower = sooner: draw > poll > transactional > broadcast/watchlist. */
+export const OUTBOX_PRIORITY = {
+  executeDraw: 0,
+  poll: 10,
+  transactional: 20,
+  broadcast: 30,
+} as const;
+
+/**
+ * Dedupe key for a queue message: at most one live (pending/processing) job
+ * per key, enforced by the partial unique index in migration 0015.
+ * Stars polls carry their generation (pollAttempt): the next poll is enqueued
+ * while the current one is still 'processing', so a bare topup key would
+ * conflict with itself and kill the chain; per-generation keys still collapse
+ * duplicate enqueues of the same generation.
+ */
+export function dedupeKeyForMessage(message: DrawQueueMessage): string {
+  switch (message.type) {
+    case "execute_draw":
+      return `execute_draw:${message.itemId}`;
+    case "poll_payment_confirmation":
+      return `poll_stars_topup:${message.topupRequestId}:${message.pollAttempt ?? 0}`;
+    case "send_notification":
+      return `send_notification:${message.notificationId}`;
+  }
+}
+
+export function priorityForMessage(
+  message: DrawQueueMessage,
+  notificationType?: string,
+): number {
+  switch (message.type) {
+    case "execute_draw":
+      return OUTBOX_PRIORITY.executeDraw;
+    case "poll_payment_confirmation":
+      return OUTBOX_PRIORITY.poll;
+    case "send_notification":
+      return notificationType === "announcement" ||
+        notificationType?.startsWith("marketing") ||
+        notificationType?.startsWith("promo") ||
+        notificationType?.startsWith("watchlist_")
+        ? OUTBOX_PRIORITY.broadcast
+        : OUTBOX_PRIORITY.transactional;
+  }
+}
+
+/**
+ * Retry backoff with equal jitter: base 30s doubling per attempt, capped at
+ * 15min; the actual delay is base/2 + random*base/2, so retries spread out
+ * instead of stampeding in lockstep after an outage.
+ */
+export function backoffSeconds(attempt: number, random: () => number = Math.random): number {
+  const base = Math.min(900, 30 * 2 ** Math.max(0, attempt - 1));
+  return Math.round(base / 2 + random() * (base / 2));
+}
+
+/** Truncated, token-redacted error text for outbox_events.last_error / DLQ. */
+export function truncateError(err: unknown, maxLength = 500): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  const redacted = raw.replace(/bot[0-9]+:[A-Za-z0-9_-]+/g, "bot<redacted>");
+  return redacted.length > maxLength ? redacted.slice(0, maxLength) : redacted;
+}
 
 /**
  * Transactional outbox: call inside the same DB transaction as the state change that needs
  * a queue job. Dispatch happens after commit (dispatchOutbox) and the cron reconciler
  * retries anything still pending, so a failed queue send can't strand work (audit P1).
+ * A duplicate live job (same dedupe key pending/processing) is a no-op.
  */
 export async function enqueueOutbox(
   tx: Sql,
   message: DrawQueueMessage,
   delaySeconds = 0,
+  options: { notificationType?: string } = {},
 ): Promise<void> {
   await tx`
-    insert into outbox_events (type, payload, available_at)
+    insert into outbox_events (type, payload, available_at, dedupe_key, priority)
     values (${message.type}, ${tx.json(JSON.parse(JSON.stringify(message)))},
-            now() + make_interval(secs => ${delaySeconds}))
+            now() + make_interval(secs => ${delaySeconds}),
+            ${dedupeKeyForMessage(message)},
+            ${priorityForMessage(message, options.notificationType)})
+    on conflict (dedupe_key)
+      where dedupe_key is not null and status in ('pending', 'processing')
+      do nothing
   `;
 }
 
@@ -69,37 +147,177 @@ export async function enqueueNotification(
             ${deliver ? "pending" : "skipped"})
     returning id
   `;
-  if (row && deliver) await enqueueOutbox(tx, { type: "send_notification", notificationId: row.id });
+  if (row && deliver) {
+    await enqueueOutbox(
+      tx,
+      { type: "send_notification", notificationId: row.id },
+      0,
+      { notificationType: input.type },
+    );
+  }
 }
 
-/** Send pending outbox events to the queue; failures stay pending for the reconciler. */
-export async function dispatchOutbox(sql: DbClient, env: Env, limit = 50): Promise<number> {
-  const rows = await sql<{ id: string; payload: DrawQueueMessage }[]>`
-    select id, payload from outbox_events
-    where status = 'pending' and available_at <= now()
-    order by created_at asc limit ${limit}
-    -- cache-bust: now()
-  `;
-  let sent = 0;
-  for (const row of rows) {
-    try {
-      if (!processor) throw new Error("outbox processor not registered");
-      await processor(row.payload, env);
-      await sql`
-        update outbox_events set status = 'sent', sent_at = now(), attempts = attempts + 1
-        where id = ${row.id} and status = 'pending'
-      `;
-      sent++;
-    } catch (err) {
-      console.error("outbox dispatch failed", row.id, err);
+interface ClaimedJob {
+  id: string;
+  payload: DrawQueueMessage;
+  attempts: number;
+  priority: number;
+  available_at: Date;
+  created_at: Date;
+}
+
+/**
+ * Claim one batch: reap expired leases, then flip due pending rows to
+ * 'processing' under FOR UPDATE SKIP LOCKED so concurrent dispatchers (inline
+ * fire-and-forget + reconciler + another instance) never take the same job.
+ * The batch shares one claim_token; only the holder may mark its rows.
+ */
+async function claimBatch(
+  sql: DbClient,
+  batchSize: number,
+): Promise<{ jobs: ClaimedJob[]; claimToken: string }> {
+  const claimToken = crypto.randomUUID();
+  const jobs = await sql.begin(async (tx) => {
+    await tx`
+      update outbox_events
+      set status = 'pending', claimed_at = null, claim_token = null
+      where status = 'processing'
+        and (claimed_at is null or claimed_at < now() - make_interval(secs => ${OUTBOX_LEASE_MS / 1000}))
+    `;
+    return tx<ClaimedJob[]>`
+      update outbox_events o
+      set status = 'processing', claimed_at = now(), claim_token = ${claimToken}
+      where o.id in (
+        select id from outbox_events
+        where status = 'pending' and available_at <= now()
+        order by priority asc, available_at asc, created_at asc, id asc
+        limit ${batchSize}
+        for update skip locked
+      )
+      returning o.id, o.payload, o.attempts, o.priority, o.available_at, o.created_at
+    `;
+  });
+  jobs.sort(
+    (a, b) =>
+      a.priority - b.priority ||
+      new Date(a.available_at).getTime() - new Date(b.available_at).getTime() ||
+      new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+  );
+  return { jobs, claimToken };
+}
+
+async function runJob(
+  sql: DbClient,
+  env: Env,
+  job: ClaimedJob,
+  claimToken: string,
+): Promise<boolean> {
+  try {
+    if (!processor) throw new Error("outbox processor not registered");
+    await processor(job.payload, env);
+    const marked = await sql`
+      update outbox_events
+      set status = 'sent', sent_at = now(), attempts = attempts + 1,
+          claimed_at = null, claim_token = null, last_error = null
+      where id = ${job.id} and status = 'processing' and claim_token = ${claimToken}
+    `;
+    return marked.count > 0;
+  } catch (err) {
+    const lastError = truncateError(err);
+    if (err instanceof TelegramDeliveryError && err.kind === "rate_limited") {
+      // Honor retry_after without burning an attempt.
+      const delay = Math.max(1, err.retryAfterSeconds ?? 1);
+      console.error("outbox dispatch rate limited", job.id, lastError);
       await sql`
         update outbox_events
-        set attempts = attempts + 1,
-            available_at = now() + interval '1 minute',
-            status = case when attempts + 1 >= 20 then 'failed' else 'pending' end
-        where id = ${row.id}
+        set status = 'pending',
+            available_at = now() + make_interval(secs => ${delay}),
+            claimed_at = null, claim_token = null, last_error = ${lastError}
+        where id = ${job.id} and status = 'processing' and claim_token = ${claimToken}
       `;
+      return false;
     }
+    console.error("outbox dispatch failed", job.id, err);
+    const attempts = job.attempts + 1;
+    const terminal = err instanceof TelegramDeliveryError && err.kind === "terminal";
+    const failed = terminal || attempts >= OUTBOX_MAX_ATTEMPTS;
+    await sql`
+      update outbox_events
+      set attempts = ${attempts},
+          status = ${failed ? "failed" : "pending"},
+          available_at = now() + make_interval(secs => ${backoffSeconds(attempts)}),
+          claimed_at = null, claim_token = null, last_error = ${lastError}
+      where id = ${job.id} and status = 'processing' and claim_token = ${claimToken}
+    `;
+    return false;
+  }
+}
+
+export interface DispatchOptions {
+  concurrency?: number;
+  timeBudgetMs?: number;
+  now?: () => number;
+}
+
+/**
+ * Drain due outbox events: claim batches of <=50 in priority order, run each
+ * batch with bounded concurrency, and keep claiming until the queue is empty
+ * or the ~25s time budget runs out (the reconciler tick picks up the rest).
+ * `limit` caps the batch size (legacy callers passed a row limit).
+ * Returns how many jobs completed successfully in this tick.
+ */
+export async function dispatchOutbox(
+  sql: DbClient,
+  env: Env,
+  limit = OUTBOX_BATCH_SIZE,
+  options: DispatchOptions = {},
+): Promise<number> {
+  const batchSize = Math.max(1, Math.min(limit, OUTBOX_BATCH_SIZE));
+  const concurrency = Math.max(1, options.concurrency ?? OUTBOX_CONCURRENCY);
+  const now = options.now ?? Date.now;
+  const deadline = now() + (options.timeBudgetMs ?? OUTBOX_TIME_BUDGET_MS);
+  let sent = 0;
+  for (;;) {
+    const { jobs, claimToken } = await claimBatch(sql, batchSize);
+    if (jobs.length === 0) break;
+    let next = 0;
+    const workers = Array.from({ length: Math.min(concurrency, jobs.length) }, async () => {
+      for (;;) {
+        const job = jobs[next++];
+        if (!job) return;
+        if (await runJob(sql, env, job, claimToken)) sent++;
+      }
+    });
+    await Promise.all(workers);
+    if (jobs.length < batchSize || now() >= deadline) break;
   }
   return sent;
+}
+
+/**
+ * Fire-and-forget inline dispatch for request handlers: the response must not
+ * wait on Telegram/draw work. Failures are logged; the reconciler retries
+ * anything still pending. Cron/reconciler paths keep awaiting dispatchOutbox.
+ */
+// In-flight fire-and-forget dispatches, tracked so graceful shutdown
+// (item 10, server.ts) can drain them within its budget instead of
+// abandoning a claimed batch mid-flight (the lease reaper would recover
+// it, but draining is cleaner and faster).
+const inflightDispatches = new Set<Promise<unknown>>();
+
+export function dispatchOutboxSoon(sql: DbClient, env: Env): void {
+  const promise = dispatchOutbox(sql, env).catch((err) =>
+    console.error("outbox dispatch", err),
+  );
+  inflightDispatches.add(promise);
+  void promise.finally(() => inflightDispatches.delete(promise));
+}
+
+/** Wait for in-flight inline dispatches, up to timeoutMs. */
+export async function awaitInflightDispatches(timeoutMs: number): Promise<void> {
+  if (inflightDispatches.size === 0) return;
+  await Promise.race([
+    Promise.allSettled([...inflightDispatches]),
+    new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+  ]);
 }

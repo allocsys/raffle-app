@@ -20,6 +20,10 @@ a 60s reconciler interval claims deadlines and retries pending outbox events
    database), `BOT_TOKEN`, `ADMIN_JWT_SECRET` (long random),
    `TELEGRAM_WEBHOOK_SECRET` (long random, **required** — webhook fails
    closed without it), `MINIAPP_ORIGIN`, `ADMIN_ORIGIN`, `BOT_USERNAME`.
+   Optional tuning (wave-1 group C): `DB_POOL_MAX` (pool size, default 5,
+   clamped 1..20), `TRUSTED_PROXY_HOPS` (trusted X-Forwarded-For hops for
+   rate-limit IPs, default 1 = Render edge; 0 = direct/socket only),
+   `TRUST_CLOUDFLARE_IP=1` (only if Cloudflare is really in front).
 4. Register the webhook WITH the secret:
    `https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://raffle-backend-3h3i.onrender.com/telegram/webhook&secret_token=<TELEGRAM_WEBHOOK_SECRET>`
 5. Local dev: `DATABASE_URL=... BOT_TOKEN=... ADMIN_JWT_SECRET=... npm run dev`
@@ -81,9 +85,39 @@ commitment (`seedHash: null` in the transcript).
 - Mini App: `POST /api/auth/session {initData}` (fresh, <=5 min) -> 12h Bearer token.
   Raw `Authorization: tma <initData>` still works (read 24h / write 1h).
 - Admin: username/email + password (min 12 chars), 12h JWT re-checked against the DB
-  (disabled/deleted admins lose access immediately). Login/setup are rate-limited
-  in-Worker (best-effort per isolate — add a WAF rate rule for production).
-  First-admin setup is singleton-locked; once claimed it can never run again.
+  (disabled/deleted admins lose access immediately). First-admin setup is
+  singleton-locked; once claimed it can never run again.
+
+## Rate limiting / caching / pool (wave-1 group C, items 6/10/11/14)
+
+- Rate limits: persisted in Postgres (`rate_limit_hits`, hashed keys) for
+  admin login (10/15min/IP), admin setup (5/hour/IP) and session exchange
+  (60/5min/IP + 20/5min/user+IP) so redeploys don't reset budgets;
+  in-process for wallet writes (30/min/user+IP), ticket buys
+  (60/min/user+IP), `GET /api/auth/me` (120/min/user+IP), admin status
+  (60/min/IP), public payment-config (120/min/IP) and `/readyz`
+  (300/min/IP). Client IP = X-Forwarded-For entry vouched for by
+  `TRUSTED_PROXY_HOPS` (default 1, Render edge; never the spoofable first
+  entry), socket address as fallback; `cf-connecting-ip` only with
+  `TRUST_CLOUDFLARE_IP=1`. Every 429 is
+  `{error:"rate_limited", retryAfterSeconds, message}` + `Retry-After`
+  header (broadcast keeps `broadcast_rate_limited` with the same fields).
+- Caching (display only; NEVER balance/ledger, queues, watchlist,
+  notifications, auth/me, draw outcome, or the rate inside money
+  transactions): in-process TTL — rate 45s, payment-config 30s,
+  categories/tags 45s, winners 20s (admin stats/leaderboard from group B)
+  — invalidated on admin settings/payment-config/item writes and draw
+  resolution. HTTP: payment-config `public, max-age=30,
+  stale-while-revalidate=60` + ETag; winners/categories
+  `private, max-age=15` + ETag; rate `private, max-age=15`; everything
+  else `Cache-Control: no-store` by default.
+- Pool: `DB_POOL_MAX` ~5, connect_timeout 10s, idle_timeout 30s,
+  statement_timeout 30s (draw transaction raises its own to 120s),
+  lock_timeout 5s, idle-in-transaction 30s. SIGTERM/SIGINT: stop
+  accepting, drain reconciler/inline dispatch (<=20s), `sql.end` (5s).
+- Indexes (migration 0015): plain `CREATE INDEX IF NOT EXISTS` because the
+  migration runner wraps each file in a transaction (no CONCURRENTLY);
+  pre-create concurrently by hand before applying to large tables.
 
 ## API
 

@@ -5,8 +5,10 @@ import type { ItemRow } from "@/lib/db/types";
 import { requireAuth } from "@/api/middleware/auth";
 import { isUuid, isValidIdempotencyKey, parseJsonBody } from "@/lib/http";
 import { roundUsd } from "@/lib/economics";
-import { dispatchOutbox, enqueueOutbox } from "@/lib/outbox";
+import { dispatchOutboxSoon, enqueueOutbox } from "@/lib/outbox";
 import { checkTicketSpendLimit, type LimitBreach } from "@/lib/limits";
+import { ticketBuyLimiter } from "@/lib/auth/rateLimit";
+import { rateLimit } from "@/api/middleware/rateLimit";
 
 export const ticketsRoute = new Hono<{ Bindings: Env }>();
 
@@ -24,7 +26,13 @@ const MAX_QUANTITY_PER_PURCHASE = 1000;
  * transactional outbox, so a queue-send failure can't strand the draw (audit P1).
  * KYC status deliberately does NOT block buying (manual KYC is optional).
  */
-ticketsRoute.post("/:itemId/tickets", requireAuth("write"), async (c) => {
+ticketsRoute.post(
+  "/:itemId/tickets",
+  requireAuth("write"),
+  // Item 6: buys bounded per user+IP (60/min); idempotency/balance/lock
+  // semantics inside are unchanged.
+  rateLimit({ scope: "ticket-buy", limiter: ticketBuyLimiter, key: "userIp" }),
+  async (c) => {
   const telegramUser = c.var.telegramUser;
   const itemId = c.req.param("itemId");
   if (!isUuid(itemId)) return c.json({ error: "invalid_id" }, 400);
@@ -123,7 +131,7 @@ ticketsRoute.post("/:itemId/tickets", requireAuth("write"), async (c) => {
 
     if (result.soldOut) {
       // Best-effort immediate dispatch; reconciler cron retries if this fails.
-      await dispatchOutbox(sql, c.env).catch((err) => console.error("outbox dispatch", err));
+      dispatchOutboxSoon(sql, c.env);
     }
     return c.json(
       {
@@ -148,9 +156,10 @@ ticketsRoute.post("/:itemId/tickets", requireAuth("write"), async (c) => {
         err.status,
       );
     }
-    throw err;
-  }
-});
+      throw err;
+    }
+  },
+);
 
 class RouteError extends Error {
   constructor(

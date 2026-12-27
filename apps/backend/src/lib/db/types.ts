@@ -205,7 +205,7 @@ export interface NotificationRow {
   title: string;
   body: string;
   metadata: Record<string, unknown>;
-  status: "pending" | "sent" | "failed" | "skipped";
+  status: "pending" | "sending" | "sent" | "failed" | "skipped";
   attempts: number;
   /** Migration 0013 server-side read-state; null = unread. */
   read_at: Date | null;

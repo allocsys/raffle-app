@@ -16,11 +16,17 @@ import {
 } from "@/lib/outbox";
 import { shouldDeliver } from "@/lib/notificationPrefs";
 import {
-  ALMOST_FULL_THRESHOLD_RATIO,
-  ENDING_SOON_WINDOW_MS,
-  watchlistAlertKinds,
-  watchlistAlertNotification,
-} from "@/lib/gapfill";
+  TelegramDeliveryError,
+  classifyTelegramError,
+  telegramFetch,
+  telegramPacer,
+} from "@/lib/telegramDelivery";
+import { invalidateWinnersCache } from "@/lib/displayCache";
+import {
+  fanOutDrawResultNotifications,
+  fanOutRefundNotifications,
+  fanOutWatchlistAlerts,
+} from "@/lib/fanout";
 
 // In-process job processor + reconciler (Render: no external queue/cron).
 //  - execute_draw: commit-reveal draw / reroll / refund (idempotent).
@@ -43,36 +49,55 @@ export async function processMessage(body: DrawQueueMessage, env: Env): Promise<
 }
 
 const MAX_POLL_ATTEMPTS = 12;
+// Terminally-failed draw jobs tolerated per item before the reconciler stops
+// re-enqueueing and alerts instead (item 7 cap; see checkDeadlines).
+export const MAX_STRANDED_DRAW_REENQUEUES = 3;
 
 async function pollPaymentConfirmation(topupRequestId: string, env: Env): Promise<void> {
   const sql = createDbClient(env);
-  const [request] = await sql<WalletTopupRequestRow[]>`
-    select * from wallet_topup_requests where id = ${topupRequestId}
-    -- cache-bust: now()
-  `;
-  if (!request || request.status !== "pending") return;
-  // Manual top-ups wait for an admin, never for polling.
-  if (request.method !== "stars") return;
-
-  const expired =
-    (request.expires_at && new Date(request.expires_at).getTime() <= Date.now()) ||
-    request.poll_attempts >= MAX_POLL_ATTEMPTS;
-  if (expired) {
-    await sql`
-      update wallet_topup_requests set status = 'expired'
-      where id = ${topupRequestId} and status = 'pending'
-    `;
-    return;
-  }
-  await sql`
-    update wallet_topup_requests set poll_attempts = poll_attempts + 1 where id = ${topupRequestId}
-  `;
-  // Delayed, bounded re-check (5 min apart, max MAX_POLL_ATTEMPTS). Confirmation itself
-  // arrives via the successful_payment webhook; this only drives expiry.
+  // Increment-and-enqueue in ONE transaction with a status guard: the row lock
+  // serializes concurrent poll jobs for the same top-up, poll_attempts only
+  // moves while still pending+stars, and the next poll (dedupe key carries the
+  // new generation) commits or rolls back with the increment — no branching
+  // chains, no increment without a successor, no successor without increment.
   await sql.begin(async (tx) => {
-    await enqueueOutbox(tx, { type: "poll_payment_confirmation", topupRequestId }, 300);
+    const [request] = await tx<WalletTopupRequestRow[]>`
+      select * from wallet_topup_requests where id = ${topupRequestId} for update
+    `;
+    if (!request || request.status !== "pending") return;
+    // Manual top-ups wait for an admin, never for polling.
+    if (request.method !== "stars") return;
+
+    const expired =
+      (request.expires_at && new Date(request.expires_at).getTime() <= Date.now()) ||
+      request.poll_attempts >= MAX_POLL_ATTEMPTS;
+    if (expired) {
+      await tx`
+        update wallet_topup_requests set status = 'expired'
+        where id = ${topupRequestId} and status = 'pending'
+      `;
+      return;
+    }
+    const [updated] = await tx<{ poll_attempts: number }[]>`
+      update wallet_topup_requests set poll_attempts = poll_attempts + 1
+      where id = ${topupRequestId} and status = 'pending' and method = 'stars'
+      returning poll_attempts
+    `;
+    if (!updated) return;
+    // Delayed, bounded re-check (5 min apart, max MAX_POLL_ATTEMPTS). Confirmation itself
+    // arrives via the successful_payment webhook; this only drives expiry.
+    await enqueueOutbox(
+      tx,
+      { type: "poll_payment_confirmation", topupRequestId, pollAttempt: updated.poll_attempts },
+      300,
+    );
   });
 }
+
+const MAX_NOTIFICATION_ATTEMPTS = 5;
+// A 'sending' row older than this is a crashed attempt and may be reclaimed;
+// a fresher one means another worker is mid-send (fetch timeout is 10s).
+const NOTIFICATION_SENDING_STALE_MS = 2 * 60_000;
 
 async function sendNotification(notificationId: string, env: Env): Promise<void> {
   const sql = createDbClient(env);
@@ -82,33 +107,92 @@ async function sendNotification(notificationId: string, env: Env): Promise<void>
     select user_id, type, title, body, status, attempts from notifications where id = ${notificationId}
     -- cache-bust: now()
   `;
-  if (!n || n.status === "sent" || n.status === "skipped") return;
-  // Re-check preferences at delivery time (user may have muted since enqueue).
+  if (!n || n.status === "sent" || n.status === "skipped" || n.status === "failed") return;
+  // Claim pending -> sending BEFORE the Telegram call: a duplicate or
+  // concurrent delivery job loses this update and must not resend. A stale
+  // 'sending' (crash mid-send) is reclaimable; a fresh one reschedules via
+  // the rate-limit path (no attempt burned) until it resolves or goes stale.
+  const claimed = await sql`
+    update notifications set status = 'sending', sending_since = now()
+    where id = ${notificationId}
+      and (status = 'pending'
+           or (status = 'sending'
+               and (sending_since is null
+                    or sending_since < now() - make_interval(secs => ${NOTIFICATION_SENDING_STALE_MS / 1000}))))
+  `;
+  if (claimed.count === 0) {
+    const [current] = await sql<{ status: string }[]>`
+      select status from notifications where id = ${notificationId}
+    `;
+    if (!current || current.status !== "sending") return; // sent/skipped/failed meanwhile
+    throw new TelegramDeliveryError({
+      kind: "rate_limited",
+      status: null,
+      retryAfterSeconds: 30,
+      message: "notification already sending",
+    });
+  }
+  // Re-check preferences at delivery time, under our claim (user may have
+  // muted since enqueue; checking before claiming could skip a row another
+  // worker is mid-send on).
   const prefs = await loadNotificationPreferences(sql, n.user_id);
   if (!shouldDeliver(n.type, prefs)) {
-    await sql`update notifications set status = 'skipped' where id = ${notificationId}`;
+    await sql`
+      update notifications set status = 'skipped', sending_since = null
+      where id = ${notificationId} and status = 'sending'
+    `;
     return;
   }
   try {
-    const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
+    await telegramPacer.acquire(n.user_id);
+    const res = await telegramFetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ chat_id: n.user_id, text: `${n.title}\n${n.body}` }),
     });
-    const data = (await res.json().catch(() => null)) as { ok: boolean } | null;
-    if (!data?.ok) throw new Error("telegram sendMessage not ok");
+    const data = (await res.json().catch(() => null)) as
+      | { ok: boolean; error_code?: number; description?: string; parameters?: { retry_after?: number } }
+      | null;
+    if (!data?.ok) {
+      throw new TelegramDeliveryError(
+        classifyTelegramError(data ?? { status: res.status, description: "telegram sendMessage not ok" }),
+      );
+    }
     await sql`
-      update notifications set status = 'sent', sent_at = now(), attempts = attempts + 1
-      where id = ${notificationId}
+      update notifications
+      set status = 'sent', sent_at = now(), attempts = attempts + 1, sending_since = null
+      where id = ${notificationId} and status = 'sending'
     `;
   } catch (err) {
+    const classified =
+      err instanceof TelegramDeliveryError ? err : new TelegramDeliveryError(classifyTelegramError(err));
+    if (classified.kind === "rate_limited") {
+      // Honor retry_after; attempts unchanged here and in the outbox.
+      await sql`
+        update notifications set status = 'pending', sending_since = null
+        where id = ${notificationId} and status = 'sending'
+      `;
+      throw classified;
+    }
+    if (classified.kind === "terminal") {
+      // 400/403: chat gone or bot blocked. Notification failed, outbox job
+      // completes (return, no throw) — never retried.
+      await sql`
+        update notifications
+        set status = 'failed', attempts = attempts + 1, sending_since = null
+        where id = ${notificationId} and status = 'sending'
+      `;
+      console.error("notification delivery terminal", notificationId, classified.message);
+      return;
+    }
     const attempts = n.attempts + 1;
     await sql`
       update notifications
-      set attempts = ${attempts}, status = ${attempts >= 5 ? "failed" : "pending"}
-      where id = ${notificationId}
+      set attempts = ${attempts}, sending_since = null,
+          status = ${attempts >= MAX_NOTIFICATION_ATTEMPTS ? "failed" : "pending"}
+      where id = ${notificationId} and status = 'sending'
     `;
-    if (attempts < 5) throw err; // outbox retry with backoff
+    if (attempts < MAX_NOTIFICATION_ATTEMPTS) throw classified; // outbox retry with backoff
   }
 }
 
@@ -123,20 +207,38 @@ export async function checkDeadlines(env: Env): Promise<void> {
     `;
     for (const { id } of claimed) await enqueueOutbox(tx, { type: "execute_draw", itemId: id });
 
-    // Reconciler: sold_out/drawing items with no draw row and no pending outbox job
-    // (e.g. a queue send failed before the outbox existed) get a fresh job.
-    const stranded = await tx<{ id: string }[]>`
-      select i.id from items i
+    // Reconciler: sold_out/drawing items with no draw row and no live outbox
+    // job (pending OR processing; dedupe key makes a duplicate enqueue a
+    // no-op anyway) get a fresh job — but capped: an item whose draw job has
+    // already terminally failed MAX_STRANDED_DRAW_REENQUEUES times is NOT
+    // re-enqueued forever. It stays sold_out/drawing, an alert is logged each
+    // tick, and an admin can requeue the failed job from the DLQ endpoint
+    // (POST /api/admin/outbox/:id/requeue) once the cause is fixed.
+    const stranded = await tx<{ id: string; failed_draws: string }[]>`
+      select i.id,
+             (select count(*) from outbox_events f
+              where f.status = 'failed' and f.type = 'execute_draw'
+                and f.payload->>'itemId' = i.id::text) as failed_draws
+      from items i
       where i.status in ('sold_out', 'drawing')
         and not exists (select 1 from draws d where d.item_id = i.id)
         and not exists (
           select 1 from outbox_events o
-          where o.status = 'pending' and o.type = 'execute_draw'
+          where o.status in ('pending', 'processing') and o.type = 'execute_draw'
             and o.payload->>'itemId' = i.id::text
         )
       limit 100
     `;
-    for (const { id } of stranded) await enqueueOutbox(tx, { type: "execute_draw", itemId: id });
+    for (const { id, failed_draws } of stranded) {
+      if (Number(failed_draws) >= MAX_STRANDED_DRAW_REENQUEUES) {
+        console.error(
+          "ALERT stranded draw re-enqueue cap reached; manual intervention required",
+          { itemId: id, failedDrawJobs: Number(failed_draws) },
+        );
+        continue;
+      }
+      await enqueueOutbox(tx, { type: "execute_draw", itemId: id });
+    }
   });
 
   // Watchlist ending-soon / almost-full alerts (deduped per user+item+kind,
@@ -154,7 +256,15 @@ export async function checkDeadlines(env: Env): Promise<void> {
     where status = 'pending' and method = 'stars' and expires_at is not null and expires_at <= now()
   `;
 
-  await dispatchOutbox(sql, env, 100);
+  // Prune persisted rate-limit hits older than any window (item 6; the
+  // longest window is the 1h setup limit). Best-effort housekeeping.
+  try {
+    await sql`delete from rate_limit_hits where hit_at < now() - interval '1 day'`;
+  } catch (err) {
+    console.error("rate_limit_hits prune failed", err);
+  }
+
+  await dispatchOutbox(sql, env);
 }
 
 // Pure decision logic (unit-tested). reroll_threshold is a required TICKET COUNT.
@@ -173,6 +283,11 @@ export function decideDrawOutcome(
 async function executeDraw(itemId: string, env: Env): Promise<void> {
   const sql = createDbClient(env);
   await sql.begin(async (tx) => {
+    // Item 10: the pool default statement_timeout is 30s; a draw/refund
+    // fan-out statement on a very large item is the one legitimate long
+    // statement, so raise it for THIS transaction only (bounded, local).
+    // lock_timeout / idle-in-transaction bounds stay at pool defaults.
+    await tx`set local statement_timeout = '120s'`;
     const [item] = await tx<ItemRow[]>`select * from items where id = ${itemId} for update`;
     if (!item) return;
     const outcome = decideDrawOutcome(item);
@@ -183,7 +298,11 @@ async function executeDraw(itemId: string, env: Env): Promise<void> {
     }
     await drawWinner(tx, item, outcome === "complete" ? "completed" : "rerolled");
   });
-  await dispatchOutbox(sql, env).catch((err) => console.error("outbox dispatch", err));
+  // Item 14: a resolved draw changes the winners wall + feed facets.
+  invalidateWinnersCache();
+  // No recursive dispatch here: the dispatch loop that claimed this job
+  // claims until empty/time-budget, so draw notifications enqueued above
+  // are delivered in the same tick (and the reconciler is the backstop).
 }
 
 async function drawWinner(
@@ -237,21 +356,17 @@ async function drawWinner(
       metadata: { itemId: item.id, winningTicketNumber },
     });
   }
-  // Notify other participants of the result.
-  const participants = await tx<{ user_id: string }[]>`
-    select distinct user_id from tickets
-    where item_id = ${item.id} and user_id <> ${winningTicket?.user_id ?? "0"}
-    limit 1000
-  `;
-  for (const p of participants) {
-    await enqueueNotification(tx, {
-      userId: p.user_id,
-      type: resolvedStatus === "rerolled" ? "draw_rerolled" : "draw_completed",
-      title: resolvedStatus === "rerolled" ? "Draw completed (reroll pool)" : "Draw completed",
-      body: `The draw for "${item.title}" is complete. Winning ticket: #${winningTicketNumber}.`,
-      metadata: { itemId: item.id, winningTicketNumber },
-    });
-  }
+  // Notify other participants of the result: set-based, chunked fan-out
+  // (item 4) inside this draw transaction — no participant cap, preferences
+  // joined in SQL (muted = in-app 'skipped', no outbox job).
+  await fanOutDrawResultNotifications(tx, {
+    itemId: item.id,
+    excludeUserId: winningTicket?.user_id ?? "0",
+    type: resolvedStatus === "rerolled" ? "draw_rerolled" : "draw_completed",
+    title: resolvedStatus === "rerolled" ? "Draw completed (reroll pool)" : "Draw completed",
+    body: `The draw for "${item.title}" is complete. Winning ticket: #${winningTicketNumber}.`,
+    metadata: { itemId: item.id, winningTicketNumber },
+  });
 }
 
 async function refundItem(tx: postgres.TransactionSql, item: ItemRow): Promise<void> {
@@ -267,18 +382,15 @@ async function refundItem(tx: postgres.TransactionSql, item: ItemRow): Promise<v
                    'referral_bonus','first_charge_bonus','withdrawal_hold','withdrawal_refund')
     do nothing
   `;
-  const buyers = await tx<{ user_id: string; tickets: string }[]>`
-    select user_id, count(*)::text as tickets from tickets where item_id = ${item.id} group by user_id limit 1000
-  `;
-  for (const b of buyers) {
-    await enqueueNotification(tx, {
-      userId: b.user_id,
-      type: "draw_refunded",
-      title: "Tickets refunded",
-      body: `"${item.title}" did not reach its required ticket count, so your ${b.tickets} ticket(s) were refunded in full.`,
-      metadata: { itemId: item.id },
-    });
-  }
+  // Set-based, chunked refund fan-out (item 4), same transaction as the
+  // refund ledger insert above; per-buyer ticket count is built in SQL.
+  await fanOutRefundNotifications(tx, {
+    itemId: item.id,
+    title: "Tickets refunded",
+    bodyPrefix: `"${item.title}" did not reach its required ticket count, so your `,
+    bodySuffix: " ticket(s) were refunded in full.",
+    metadata: { itemId: item.id },
+  });
 }
 
 export type { DbClient };
@@ -288,82 +400,11 @@ export type { DbClient };
  *  - ending_soon: live item ends within the final hour.
  *  - almost_full: tickets_sold >= 90% of reroll_threshold (required ticket
  *    count) but still below it.
- * Each kind fires at most once per user+item ever: watchlist_alerts' primary key
- * is claimed first, and a notification is enqueued only when the claim inserts.
- * Muted users (drawResults preference off) get the in-app record as 'skipped'
- * with no Telegram delivery, and the dedupe slot is still consumed (no spam
- * when they unmute later).
+ * Set-based batch claim + notify (item 5, lib/fanout.ts): anti-join against
+ * watchlist_alerts, earliest ends_at first, each kind at most once per
+ * user+item ever; muted users get the in-app record as 'skipped' with no
+ * Telegram delivery and the dedupe slot is still consumed.
  */
 export async function processWatchlistAlerts(sql: DbClient, now: Date = new Date()): Promise<number> {
-  const endingSoonCutoff = new Date(now.getTime() + ENDING_SOON_WINDOW_MS);
-  const candidates = await sql<
-    {
-      user_id: string;
-      item_id: string;
-      title: string;
-      status: string;
-      is_paused: boolean;
-      starts_at: Date | null;
-      ends_at: Date;
-      tickets_sold: number;
-      reroll_threshold: number;
-    }[]
-  >`
-    select w.user_id, i.id as item_id, i.title, i.status, i.is_paused,
-           i.starts_at, i.ends_at, i.tickets_sold, i.reroll_threshold
-    from watchlist_items w
-    join items i on i.id = w.item_id
-    where i.status = 'open' and i.is_paused = false
-      and (i.starts_at is null or i.starts_at <= ${now})
-      and i.ends_at > ${now}
-      and (
-        i.ends_at <= ${endingSoonCutoff}
-        or (i.reroll_threshold > 0
-            and i.tickets_sold >= ceil(i.reroll_threshold * ${ALMOST_FULL_THRESHOLD_RATIO})
-            and i.tickets_sold < i.reroll_threshold)
-      )
-    limit 500
-    -- cache-bust: now()
-  `;
-  let sent = 0;
-  for (const row of candidates) {
-    const kinds = watchlistAlertKinds(
-      {
-        status: row.status,
-        isPaused: row.is_paused,
-        startsAt: row.starts_at,
-        endsAt: row.ends_at,
-        ticketsSold: row.tickets_sold,
-        rerollThreshold: row.reroll_threshold,
-      },
-      now,
-    );
-    for (const kind of kinds) {
-      const claimed = await sql.begin(async (tx) => {
-        const [inserted] = await tx<{ user_id: string }[]>`
-          insert into watchlist_alerts (user_id, item_id, kind)
-          values (${row.user_id}, ${row.item_id}, ${kind})
-          on conflict (user_id, item_id, kind) do nothing
-          returning user_id
-        `;
-        if (!inserted) return false;
-        const note = watchlistAlertNotification(kind, {
-          id: row.item_id,
-          title: row.title,
-          ticketsSold: row.tickets_sold,
-          rerollThreshold: row.reroll_threshold,
-        });
-        await enqueueNotification(tx, {
-          userId: row.user_id,
-          type: note.type,
-          title: note.title,
-          body: note.body,
-          metadata: note.metadata,
-        });
-        return true;
-      });
-      if (claimed) sent++;
-    }
-  }
-  return sent;
+  return fanOutWatchlistAlerts(sql, now);
 }

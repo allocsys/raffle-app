@@ -16,9 +16,29 @@ const MAX_AGE_SECONDS: Record<"read" | "write", number> = {
   write: 60 * 60,
 };
 
+/**
+ * Request-context user row (item 14): the DB users row for the caller,
+ * loaded lazily on first use and memoised for the rest of THIS request
+ * only (never cached across requests — auth/me and ban/KYC state stay
+ * fresh). Routes that need kyc_status/referral_code share one query
+ * instead of each re-selecting; routes that don't need it pay nothing.
+ * Money writes must NOT use this for their ban check: they keep their own
+ * SELECT ... FOR UPDATE inside the transaction (fresh + locked).
+ */
+export interface RequestUserRow {
+  telegram_id: string;
+  username: string | null;
+  first_name: string | null;
+  language_code: string | null;
+  kyc_status: string;
+  referral_code: string | null;
+  banned_at: Date | null;
+}
+
 declare module "hono" {
   interface ContextVariableMap {
     telegramUser: TelegramWebAppUser;
+    loadUserRow: () => Promise<RequestUserRow | null>;
   }
 }
 
@@ -39,9 +59,20 @@ export function requireAuth(mode: "read" | "write"): MiddlewareHandler<{ Binding
     }
 
     // Upsert on authenticated access: direct/startapp opens never ran bot /start, and
-    // ticket/topup/watchlist FKs need the users row (audit P1). Cached in-isolate.
-    await upsertTelegramUser(createDbClient(c.env), user);
+    // ticket/topup/watchlist FKs need the users row (audit P1). Cached in-process.
+    const sql = createDbClient(c.env);
+    await upsertTelegramUser(sql, user);
     c.set("telegramUser", user);
+    let userRowPromise: Promise<RequestUserRow | null> | null = null;
+    c.set("loadUserRow", () => {
+      userRowPromise ??= sql<RequestUserRow[]>`
+        select telegram_id, username, first_name, language_code,
+               kyc_status, referral_code, banned_at
+        from users where telegram_id = ${user.id}
+        -- cache-bust: now()
+      `.then((rows) => rows[0] ?? null);
+      return userRowPromise;
+    });
     await next();
   };
 }

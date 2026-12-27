@@ -4,25 +4,50 @@ import { generateReferralCode } from "@/lib/referral";
 
 type Sql = postgres.Sql | postgres.TransactionSql;
 
-// In-isolate cache so authenticated requests don't write on every call. Best-effort only:
-// a cold isolate simply upserts again (the SQL is idempotent).
+// In-process cache so authenticated requests don't write on every call.
+// Best-effort only: a cold process simply upserts again (the SQL is
+// idempotent). Item 14 fixes: the cache key covers EVERY profile field the
+// upsert writes (id + username + first/last name + language_code) — the old
+// id:username key silently skipped name/language changes for the TTL — and
+// the bound evicts oldest entries instead of clear()-all at 10k.
 const seen = new Map<string, number>();
 const TTL_MS = 5 * 60 * 1000;
+const MAX_SEEN = 10_000;
+
+export function upsertCacheKey(user: TelegramWebAppUser): string {
+  return [
+    user.id,
+    user.username ?? "",
+    user.first_name ?? "",
+    user.last_name ?? "",
+    user.language_code ?? "",
+  ].join("\n");
+}
+
+export interface UpsertedUser {
+  inserted: boolean;
+  kycStatus: string;
+  referralCode: string | null;
+}
 
 /**
  * Ensure a users row exists for an authenticated Telegram user (audit P1: direct/startapp
- * Mini App opens never ran bot /start, so writes hit FK errors). Returns true if this call
- * created the row. Referral attribution is separate (routes/referral.ts) because it must
- * validate the referrer and new-user eligibility.
+ * Mini App opens never ran bot /start, so writes hit FK errors). Returns the row's
+ * kyc_status/referral_code when this call actually upserted (session exchange reuses
+ * them instead of re-selecting), or null when the in-process cache skipped the write.
+ * Referral attribution is separate (routes/referral.ts) because it must validate the
+ * referrer and new-user eligibility.
  */
 export async function upsertTelegramUser(
   sql: Sql,
   user: TelegramWebAppUser,
   opts: { force?: boolean } = {},
-): Promise<boolean> {
-  const key = `${user.id}:${user.username ?? ""}`;
-  if (!opts.force && (seen.get(key) ?? 0) > Date.now() - TTL_MS) return false;
-  const rows = await sql<{ telegram_id: string; inserted: boolean }[]>`
+): Promise<UpsertedUser | null> {
+  const key = upsertCacheKey(user);
+  if (!opts.force && (seen.get(key) ?? 0) > Date.now() - TTL_MS) return null;
+  const rows = await sql<
+    { telegram_id: string; inserted: boolean; kyc_status: string; referral_code: string | null }[]
+  >`
     insert into users (telegram_id, username, first_name, last_name, language_code, referral_code)
     values (${user.id}, ${user.username ?? null}, ${user.first_name}, ${user.last_name ?? null},
             ${user.language_code ?? null}, ${generateReferralCode()})
@@ -32,9 +57,17 @@ export async function upsertTelegramUser(
           last_name = excluded.last_name,
           language_code = excluded.language_code,
           referral_code = coalesce(users.referral_code, excluded.referral_code)
-    returning telegram_id, (xmax = 0) as inserted
+    returning telegram_id, (xmax = 0) as inserted, kyc_status, referral_code
   `;
+  seen.delete(key);
   seen.set(key, Date.now());
-  if (seen.size > 10_000) seen.clear();
-  return rows[0]?.inserted ?? false;
+  while (seen.size > MAX_SEEN) {
+    const oldest = seen.keys().next().value;
+    if (oldest === undefined) break;
+    seen.delete(oldest);
+  }
+  const row = rows[0];
+  return row
+    ? { inserted: row.inserted, kycStatus: row.kyc_status, referralCode: row.referral_code }
+    : null;
 }

@@ -9,9 +9,18 @@ import { isHttpsUrl, isUuid, parseJsonBody } from "@/lib/http";
 import { writeAdminAudit } from "@/lib/audit";
 import { normalizeSlug, normalizeTags } from "@/lib/discovery";
 import { decideEnd, decidePause, decideResume } from "@/lib/adminControl";
-import { dispatchOutbox, enqueueOutbox } from "@/lib/outbox";
+import { dispatchOutboxSoon, enqueueOutbox } from "@/lib/outbox";
+import { invalidateCategoriesCache } from "@/lib/displayCache";
 
 export const adminItemsRoute = new Hono<{ Bindings: Env }>();
+
+// Item 14: any successful admin item write (create/update incl. category/
+// tags, pause/resume/end, featured, clone, delete) invalidates the cached
+// categories/tags facets immediately; TTL is only the backstop.
+adminItemsRoute.use("*", async (c, next) => {
+  await next();
+  if (c.req.method !== "GET" && c.res.status < 400) invalidateCategoriesCache();
+});
 
 const FRACTION_TO_PERCENT = 100; // margin stored as fraction, API uses whole percent
 
@@ -634,7 +643,7 @@ adminItemsRoute.post("/:id/end", requireAdminAuth(), async (c) => {
   });
   if ("error" in result) return c.json({ error: result.error }, result.status);
   if (result.ended) {
-    await dispatchOutbox(sql, c.env).catch((err) => console.error("outbox dispatch", err));
+    dispatchOutboxSoon(sql, c.env);
     const [fresh] = await sql<ItemRow[]>`select * from items where id = ${id} -- cache-bust: now()`;
     if (fresh) return c.json({ item: toItemResponse(fresh) });
   }

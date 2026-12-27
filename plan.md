@@ -442,38 +442,40 @@ settings rate inside money transactions (display quotes only may TTL-cache).
 Payment instructions <=30s TTL + invalidate on admin change.
 
 ### Fix-now (in order)
-- [ ] 1. Outbox claim/lease (`FOR UPDATE SKIP LOCKED` -> processing+claimed_at, lease reaper,
+- [x] 1. Outbox claim/lease (`FOR UPDATE SKIP LOCKED` -> processing+claimed_at, lease reaper,
       mark only with claim token; claim notification pending->sending before Telegram; drop
       recursive dispatch in executeDraw) + dedupe keys (partial unique where pending/processing,
       e.g. `execute_draw:{itemId}`) + broadcast idempotency key. Kills duplicate sends/poll branching.
-- [ ] 2. Telegram error classification: parse status/retry_after (honor, don't burn attempt),
+- [x] 2. Telegram error classification: parse status/retry_after (honor, don't burn attempt),
       400/403 terminal, pacing ~25/s global + 1/s per chat, `AbortSignal.timeout(10_000)` on fetch.
-- [ ] 3. Priority lanes (draw > poll > transactional > broadcast/watchlist), bounded concurrency
+- [x] 3. Priority lanes (draw > poll > transactional > broadcast/watchlist), bounded concurrency
       5-10 under rate limiter, claim-until-empty/time-budget per tick, fire-and-forget inline dispatch.
-- [ ] 4. Set-based draw/refund notification fan-out (insert..select join prefs + outbox
+- [x] 4. Set-based draw/refund notification fan-out (insert..select join prefs + outbox
       insert..select, chunked), remove silent 1000-participant cap.
-- [ ] 5. Watchlist alerts: anti-join vs watchlist_alerts, order by ends_at, batch claim
-      insert..select on conflict returning, set-based notify, `(item_id,user_id)` index.
-- [ ] 6. Rate limiting: trusted-proxy IP (raw forwarded headers spoofable on Render), no
+- [x] 5. Watchlist alerts: anti-join vs watchlist_alerts, order by ends_at, batch claim
+      insert..select on conflict returning, set-based notify, `(item_id,user_id)` index
+      (index created in 0015 by group B; item 11 need not recreate it).
+- [x] 6. Rate limiting: trusted-proxy IP (raw forwarded headers spoofable on Render), no
       clear()-all at 10k keys, Retry-After, extend beyond admin login (session, wallet writes,
       public config, readyz). Persisted pattern like broadcast limit where it matters.
-- [ ] 7. Retry backoff+jitter (30s->15min), last_error, failed/oldest-age in health, admin
+- [x] 7. Retry backoff+jitter (30s->15min), last_error, failed/oldest-age in health, admin
       requeue (DLQ view), cap stranded-draw re-enqueues + alert.
-- [ ] 8. Stars poll: claim+dedupe, increment-and-enqueue in one tx with status guard.
-- [ ] 9. Broadcast chunking (~5k users/tx by telegram_id range or fan-out job; rate check first chunk).
-- [ ] 10. Pool: env DB_POOL_MAX ~5, connect_timeout 10, idle 30, statement 30s, lock 5s,
+- [x] 8. Stars poll: claim+dedupe, increment-and-enqueue in one tx with status guard.
+- [x] 9. Broadcast chunking (~5k users/tx by telegram_id range or fan-out job; rate check first chunk).
+- [x] 10. Pool: env DB_POOL_MAX ~5, connect_timeout 10, idle 30, statement 30s, lock 5s,
       idle-in-tx 30s, SIGTERM graceful `sql.end()`.
-- [ ] 11. Indexes (verify EXPLAIN first): withdrawal_requests(user_id,created_at desc,id),
+- [x] 11. Indexes (verify EXPLAIN first): withdrawal_requests(user_id,created_at desc,id),
       kyc_submissions(user_id,created_at desc), watchlist_items(item_id,user_id),
       items(ends_at) where open + sold_out/drawing partials, outbox payload/item_id,
       notifications(status,created_at) where pending, ledger covering include(amount_usd,type),
       feed expression-order fix, trigram for %q% ILIKE, admin history queues.
       Boot migrations need CONCURRENTLY path for big tables.
-- [ ] 12. Admin stats: 30-60s cache now; single-pass group-by + (type,created_at) indexes;
+- [x] 12. Admin stats: 30-60s cache now; single-pass group-by + (type,created_at) indexes;
       leaderboard/rank not full-aggregate per request; stream CSV exports.
-- [ ] 13. Balance reads: covering index + lateral aggregates; maintained snapshot in same tx +
-      reconciliation long-term. Never cache authoritative balance.
-- [ ] 14. Caching: in-process TTL 30-60s rate/payment-config/categories/tags/admin stats,
+- [x] 13. Balance reads: covering index + lateral aggregates; maintained snapshot in same tx +
+      reconciliation long-term (snapshot deliberately deferred in wave 1 — covering index
+      makes the ledger-derived sum index-only; see migration 0015). Never cache balance.
+- [x] 14. Caching: in-process TTL 30-60s rate/payment-config/categories/tags/admin stats,
       15-30s winners/leaderboard, invalidate on admin PUT. HTTP Cache-Control/ETag:
       payment-config public max-age=30 swr=60; winners/categories/rate private max-age=15;
       authenticated default no-store. Request-context user row; Promise.all independent reads;
@@ -507,7 +509,7 @@ Payment instructions <=30s TTL + invalidate on admin change.
       admin light polling/focus-refetch, kill FE `any`.
 - [ ] 29. Drop redundant prefix indexes after pg_stat check; batched retention (sent outbox,
       read notifications, audit, item_views); outbox ordering tiebreak.
-- [ ] 30. Daily-limits query batching; sequential independent queries -> Promise.all (items, wallet).
+- [x] 30. Daily-limits query batching; sequential independent queries -> Promise.all (items, wallet).
 
 ### Already good — do not regress
 Transactional outbox, draw idempotency + stranded reconciler, set-based broadcast/refund

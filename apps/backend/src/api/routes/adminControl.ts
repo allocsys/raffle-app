@@ -2,22 +2,24 @@ import { Hono } from "hono";
 import type { Env } from "@/lib/env";
 import { createDbClient } from "@/lib/db/client";
 import { requireAdminAuth } from "@/api/middleware/adminAuth";
-import { isUuid, parseJsonBody } from "@/lib/http";
+import { isUuid, isValidIdempotencyKey, parseJsonBody } from "@/lib/http";
 import { isIsoDateString, pageResult, parsePageParams } from "@/lib/pagination";
 import {
-  broadcastRateLimit,
+  createCsvExportStream,
   csvMoney,
   parseBroadcast,
   parseExportKind,
-  toCsv,
   type ExportKind,
 } from "@/lib/adminControl";
+import { runBroadcast } from "@/lib/broadcast";
 import { writeAdminAudit } from "@/lib/audit";
-import { dispatchOutbox } from "@/lib/outbox";
+import { dispatchOutboxSoon } from "@/lib/outbox";
 
 // Mounted at both /api/admin (Beta contract) and /admin (existing admin app):
 //   GET  /api/admin/audit?limit=&cursor=
-//   POST /api/admin/broadcast { title, body }
+//   POST /api/admin/broadcast { title, body }   (Idempotency-Key supported)
+//   GET  /api/admin/outbox?status=failed&limit=&cursor=   (DLQ view)
+//   POST /api/admin/outbox/:id/requeue
 //   GET  /api/admin/export/:kind.csv   kind = users|topups|withdrawals|tickets
 export const adminControlRoute = new Hono<{ Bindings: Env }>();
 
@@ -81,11 +83,20 @@ adminControlRoute.get("/audit", requireAdminAuth(), async (c) => {
  * the in-app record with status 'skipped' (existing notifier semantics, and
  * delivery re-checks prefs at send time). `recipients` counts the
  * Telegram-deliverable users; totalUsers counts all notification records.
- * Fan-out is one batched INSERT..SELECT plus one outbox INSERT..SELECT.
- * Rate limit is persisted (admin_broadcasts): 1 per 5 minutes, 6 per rolling
+ * Fan-out is chunked (~5k users/transaction by telegram_id keyset range,
+ * lib/broadcast.ts): each chunk is an INSERT..SELECT plus an outbox
+ * INSERT..SELECT, atomically advancing a persisted cursor + counts, so a
+ * failed chunk rolls back whole and an Idempotency-Key retry resumes
+ * exactly there (per-user broadcastId dedupe index prevents duplicates).
+ * Rate limit is persisted (admin_broadcasts), checked when the broadcast
+ * is created (first chunk): 1 per 5 minutes, 6 per rolling
  * hour, serialized by an advisory lock; excess is
  * 429 { error: "broadcast_rate_limited", retryAfterSeconds }.
  * Audit-logged. Title <= 100 chars, body <= 2000 chars.
+ * Idempotency-Key header (optional, 8-128 chars): persisted on the broadcast
+ * row (migration 0015); replaying a completed broadcast returns the original
+ * counts with idempotentReplay: true and does NOT re-fan-out or consume rate
+ * limit; replaying an incomplete one resumes it (resumed: true).
  */
 adminControlRoute.post("/broadcast", requireAdminAuth(), async (c) => {
   const body = await parseJsonBody<Record<string, unknown>>(c.req);
@@ -93,75 +104,163 @@ adminControlRoute.post("/broadcast", requireAdminAuth(), async (c) => {
   const parsed = parseBroadcast(body);
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   const { title, body: text } = parsed.value;
+  const idempotencyKey = c.req.header("Idempotency-Key");
+  if (idempotencyKey !== undefined && !isValidIdempotencyKey(idempotencyKey)) {
+    return c.json({ error: "invalid_idempotency_key" }, 400);
+  }
   const sql = createDbClient(c.env);
-  const result = await sql.begin(async (tx) => {
-    // Serialize broadcasts so concurrent admins can't both pass the rate check.
-    await tx`select pg_advisory_xact_lock(hashtext('admin_broadcast'))`;
-    const recent = await tx<{ created_at: Date }[]>`
-      select created_at from admin_broadcasts
-      where created_at > now() - interval '1 hour'
-      order by created_at desc limit 20
-    `;
-    const limit = broadcastRateLimit(
-      recent.map((r) => new Date(r.created_at).getTime()),
-      Date.now(),
-    );
-    if (!limit.allowed) {
-      return {
-        error: "broadcast_rate_limited" as const,
-        status: 429 as const,
-        retryAfterSeconds: limit.retryAfterSeconds,
-      };
-    }
-    const [broadcast] = await tx<{ id: string }[]>`
-      insert into admin_broadcasts (admin_id, title, body)
-      values (${c.var.admin.sub}, ${title}, ${text})
-      returning id
-    `;
-    if (!broadcast) throw new Error("broadcast insert failed");
-    const [counts] = await tx<{ total: string; recipients: string }[]>`
-      with inserted as (
-        insert into notifications (user_id, type, title, body, metadata, status)
-        select u.telegram_id, 'announcement', ${title}, ${text},
-               jsonb_build_object('broadcastId', ${broadcast.id}::text),
-               case when coalesce(p.marketing, false) then 'pending' else 'skipped' end
-        from users u
-        left join notification_preferences p on p.user_id = u.telegram_id
-        returning id, status
-      ), queued as (
-        insert into outbox_events (type, payload)
-        select 'send_notification',
-               jsonb_build_object('type', 'send_notification', 'notificationId', id::text)
-        from inserted where status = 'pending'
-        returning id
-      )
-      select count(*) as total,
-             count(*) filter (where status = 'pending') as recipients
-      from inserted
-    `;
-    const totalUsers = Number(counts?.total ?? 0);
-    const recipients = Number(counts?.recipients ?? 0);
-    await tx`
-      update admin_broadcasts set recipients = ${recipients}, total_users = ${totalUsers}
-      where id = ${broadcast.id}
-    `;
-    await writeAdminAudit(tx, {
-      adminId: c.var.admin.sub,
-      action: "admin.broadcast",
-      entityType: "broadcast",
-      entityId: broadcast.id,
-      metadata: { title, recipients, totalUsers, skipped: totalUsers - recipients },
-    });
-    return { broadcastId: broadcast.id, recipients, totalUsers, skipped: totalUsers - recipients };
+  const result = await runBroadcast(sql, {
+    adminId: c.var.admin.sub,
+    title,
+    body: text,
+    idempotencyKey: idempotencyKey ?? null,
   });
   if ("error" in result) {
+    // Item 6: same 429 contract as every other limiter (Retry-After header
+    // + retryAfterSeconds); historical error code kept for Beta.
+    c.header("Retry-After", String(Math.max(1, Math.ceil(result.retryAfterSeconds))));
     return c.json(
-      { error: result.error, retryAfterSeconds: result.retryAfterSeconds },
+      {
+        error: result.error,
+        retryAfterSeconds: result.retryAfterSeconds,
+        message: `Too many requests. Retry after ${result.retryAfterSeconds} seconds.`,
+      },
       result.status,
     );
   }
   // Best-effort first delivery batch; the reconciler drains the rest.
-  await dispatchOutbox(sql, c.env, 50).catch((err) => console.error("outbox dispatch", err));
+  // An idempotent replay enqueued nothing, so there is nothing to dispatch.
+  if (!result.idempotentReplay) dispatchOutboxSoon(sql, c.env);
+  return c.json(result);
+});
+
+
+// ---------------------------------------------------------------- Outbox DLQ
+
+const OUTBOX_STATUSES = ["pending", "processing", "failed", "sent"] as const;
+
+/**
+ * GET /api/admin/outbox?status=failed&limit=&cursor= (default status=failed,
+ * limit 50, max 200) — dead-letter / queue inspection view, newest first,
+ * keyset cursor on (created_at, id).
+ * -> { entries: [{ id, type, payload, dedupeKey, priority, status, attempts,
+ *      lastError, availableAt, claimedAt, createdAt, sentAt }], nextCursor }
+ * Times are epoch ms (claimedAt/sentAt null when unset).
+ */
+adminControlRoute.get("/outbox", requireAdminAuth(), async (c) => {
+  const status = c.req.query("status") ?? "failed";
+  if (!(OUTBOX_STATUSES as readonly string[]).includes(status)) {
+    return c.json({ error: "invalid_status" }, 400);
+  }
+  const page = parsePageParams((k) => c.req.query(k), 50, 200);
+  if (!page) return c.json({ error: "invalid_pagination" }, 400);
+  const k = page.cursor;
+  if (k && !(k.length === 2 && isIsoDateString(k[0]) && isUuid(k[1] as string))) {
+    return c.json({ error: "invalid_cursor" }, 400);
+  }
+  const sql = createDbClient(c.env);
+  const rows = await sql<
+    {
+      id: string;
+      type: string;
+      payload: Record<string, unknown>;
+      dedupe_key: string | null;
+      priority: number;
+      status: string;
+      attempts: number;
+      last_error: string | null;
+      available_at: Date;
+      claimed_at: Date | null;
+      created_at: Date;
+      sent_at: Date | null;
+    }[]
+  >`
+    select id, type, payload, dedupe_key, priority, status, attempts, last_error,
+           available_at, claimed_at, created_at, sent_at
+    from outbox_events
+    where status = ${status}
+    ${k ? sql`and (created_at, id) < (${k[0] as string}::timestamptz, ${k[1] as string}::uuid)` : sql``}
+    order by created_at desc, id desc
+    limit ${page.limit + 1}
+    -- cache-bust: now()
+  `;
+  const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
+    new Date(r.created_at).toISOString(),
+    r.id,
+  ]);
+  return c.json({
+    entries: pageRows.map((r) => ({
+      id: r.id,
+      type: r.type,
+      payload: r.payload ?? {},
+      dedupeKey: r.dedupe_key,
+      priority: r.priority,
+      status: r.status,
+      attempts: r.attempts,
+      lastError: r.last_error,
+      availableAt: new Date(r.available_at).getTime(),
+      claimedAt: r.claimed_at ? new Date(r.claimed_at).getTime() : null,
+      createdAt: new Date(r.created_at).getTime(),
+      sentAt: r.sent_at ? new Date(r.sent_at).getTime() : null,
+    })),
+    nextCursor,
+  });
+});
+
+/**
+ * POST /api/admin/outbox/:id/requeue — reset a terminally failed job to
+ * pending with attempts=0, due immediately, claim cleared; audit-logged in
+ * the same transaction. A failed send_notification job also resets its
+ * notification failed -> pending (attempts=0), otherwise the redelivery
+ * would no-op on the failed notification. 404 unknown id, 409 not failed.
+ * -> { id, status: "pending", attempts: 0 }
+ */
+adminControlRoute.post("/outbox/:id/requeue", requireAdminAuth(), async (c) => {
+  const id = c.req.param("id");
+  if (!isUuid(id)) return c.json({ error: "invalid_outbox_id" }, 400);
+  const sql = createDbClient(c.env);
+  const result = await sql.begin(async (tx) => {
+    const [job] = await tx<
+      { id: string; type: string; payload: Record<string, unknown>; status: string }[]
+    >`
+      select id, type, payload, status from outbox_events where id = ${id} for update
+    `;
+    if (!job) return { error: "outbox_not_found" as const, httpStatus: 404 as const };
+    if (job.status !== "failed") {
+      return { error: "outbox_not_failed" as const, httpStatus: 409 as const, jobStatus: job.status };
+    }
+    await tx`
+      update outbox_events
+      set status = 'pending', attempts = 0, available_at = now(),
+          claimed_at = null, claim_token = null
+      where id = ${id} and status = 'failed'
+    `;
+    let notificationReset = false;
+    const notificationId = job.payload?.notificationId;
+    if (job.type === "send_notification" && typeof notificationId === "string" && isUuid(notificationId)) {
+      const reset = await tx`
+        update notifications
+        set status = 'pending', attempts = 0, sending_since = null
+        where id = ${notificationId} and status = 'failed'
+      `;
+      notificationReset = reset.count > 0;
+    }
+    await writeAdminAudit(tx, {
+      adminId: c.var.admin.sub,
+      action: "admin.outbox_requeue",
+      entityType: "outbox_event",
+      entityId: id,
+      metadata: { type: job.type, notificationReset },
+    });
+    return { id, status: "pending" as const, attempts: 0 };
+  });
+  if ("error" in result) {
+    return c.json(
+      { error: result.error, ...("jobStatus" in result ? { status: result.jobStatus } : {}) },
+      result.httpStatus,
+    );
+  }
+  dispatchOutboxSoon(sql, c.env);
   return c.json(result);
 });
 
@@ -172,16 +271,23 @@ const EXPORT_ROW_CAP = 10_000;
 
 interface ExportSpec {
   headers: string[];
-  // One keyset page, newest first. `cursor` is [createdAtIso, id] or null.
+  // Base table for the capped truncation probe (fetchPage joins are FK 1:1).
+  countTable: "users" | "wallet_topup_requests" | "withdrawal_requests" | "tickets";
+  // One keyset page, newest first. `cursor` is the last emitted row's id
+  // (telegram_id for users, uuid otherwise) or null. The keyset condition
+  // looks the cursor row's created_at up in SQL rather than round-tripping
+  // a timestamp through JS/postgres.js, which truncates to milliseconds
+  // and would skip rows sharing the boundary timestamp.
   fetchPage: (
     sql: ReturnType<typeof createDbClient>,
-    cursor: [string, string] | null,
+    cursor: string | null,
     limit: number,
-  ) => Promise<{ rows: unknown[][]; lastKey: [string, string] | null }>;
+  ) => Promise<{ rows: unknown[][]; lastKey: string | null }>;
 }
 
 const EXPORTS: Record<ExportKind, ExportSpec> = {
   users: {
+    countTable: "users",
     headers: [
       "telegram_id", "username", "first_name", "last_name", "language_code",
       "kyc_status", "referral_code", "banned", "banned_at", "ban_reason",
@@ -196,15 +302,28 @@ const EXPORTS: Record<ExportKind, ExportSpec> = {
           balance_usd: string; tickets_count: string; created_at: Date;
         }[]
       >`
+        with page as (
+          select telegram_id, username, first_name, last_name, language_code,
+                 kyc_status, referral_code, banned_at, ban_reason, created_at
+          from users
+          ${cursor ? sql`where (created_at, telegram_id) < (select created_at, telegram_id from users where telegram_id = ${cursor}::bigint)` : sql``}
+          order by created_at desc, telegram_id desc
+          limit ${limit}
+        )
         select u.telegram_id, u.username, u.first_name, u.last_name, u.language_code,
                u.kyc_status, u.referral_code, u.banned_at, u.ban_reason, u.created_at,
-               coalesce((select sum(amount_usd) from wallet_transactions w
-                 where w.user_id = u.telegram_id), 0) as balance_usd,
-               (select count(*) from tickets t where t.user_id = u.telegram_id) as tickets_count
-        from users u
-        ${cursor ? sql`where (u.created_at, u.telegram_id) < (${cursor[0]}::timestamptz, ${cursor[1]}::bigint)` : sql``}
+               coalesce(bal.balance_usd, 0) as balance_usd,
+               coalesce(tc.tickets_count, 0) as tickets_count
+        from page u
+        left join lateral (
+          select sum(amount_usd) as balance_usd
+          from wallet_transactions w where w.user_id = u.telegram_id
+        ) bal on true
+        left join lateral (
+          select count(*) as tickets_count
+          from tickets t where t.user_id = u.telegram_id
+        ) tc on true
         order by u.created_at desc, u.telegram_id desc
-        limit ${limit}
         -- cache-bust: now()
       `;
       const last = rows[rows.length - 1];
@@ -216,11 +335,12 @@ const EXPORTS: Record<ExportKind, ExportSpec> = {
           csvMoney(r.balance_usd), Number(r.tickets_count),
           new Date(r.created_at).toISOString(),
         ]),
-        lastKey: last ? [new Date(last.created_at).toISOString(), String(last.telegram_id)] : null,
+        lastKey: last ? String(last.telegram_id) : null,
       };
     },
   },
   topups: {
+    countTable: "wallet_topup_requests",
     headers: [
       "id", "user_id", "username", "method", "manual_method", "status", "currency",
       "amount_usd", "requested_amount", "amount_rial", "locked_rate_toman_per_usd",
@@ -247,7 +367,7 @@ const EXPORTS: Record<ExportKind, ExportSpec> = {
                t.created_at, t.confirmed_at
         from wallet_topup_requests t
         join users u on u.telegram_id = t.user_id
-        ${cursor ? sql`where (t.created_at, t.id) < (${cursor[0]}::timestamptz, ${cursor[1]}::uuid)` : sql``}
+        ${cursor ? sql`where (t.created_at, t.id) < (select created_at, id from wallet_topup_requests where id = ${cursor}::uuid)` : sql``}
         order by t.created_at desc, t.id desc
         limit ${limit}
         -- cache-bust: now()
@@ -266,11 +386,12 @@ const EXPORTS: Record<ExportKind, ExportSpec> = {
           r.review_note, new Date(r.created_at).toISOString(),
           r.confirmed_at ? new Date(r.confirmed_at).toISOString() : null,
         ]),
-        lastKey: last ? [new Date(last.created_at).toISOString(), last.id] : null,
+        lastKey: last ? last.id : null,
       };
     },
   },
   withdrawals: {
+    countTable: "withdrawal_requests",
     headers: [
       "id", "user_id", "username", "amount_usd", "currency", "amount_rial",
       "locked_rate_toman_per_usd", "usd_held", "method", "destination", "note",
@@ -292,7 +413,7 @@ const EXPORTS: Record<ExportKind, ExportSpec> = {
                w.note, w.status, w.reviewed_by, w.reviewed_at, w.review_note, w.created_at
         from withdrawal_requests w
         join users u on u.telegram_id = w.user_id
-        ${cursor ? sql`where (w.created_at, w.id) < (${cursor[0]}::timestamptz, ${cursor[1]}::uuid)` : sql``}
+        ${cursor ? sql`where (w.created_at, w.id) < (select created_at, id from withdrawal_requests where id = ${cursor}::uuid)` : sql``}
         order by w.created_at desc, w.id desc
         limit ${limit}
         -- cache-bust: now()
@@ -308,11 +429,12 @@ const EXPORTS: Record<ExportKind, ExportSpec> = {
           r.reviewed_at ? new Date(r.reviewed_at).toISOString() : null,
           r.review_note, new Date(r.created_at).toISOString(),
         ]),
-        lastKey: last ? [new Date(last.created_at).toISOString(), last.id] : null,
+        lastKey: last ? last.id : null,
       };
     },
   },
   tickets: {
+    countTable: "tickets",
     headers: ["id", "item_id", "item_title", "user_id", "username", "ticket_number", "created_at"],
     fetchPage: async (sql, cursor, limit) => {
       const rows = await sql<
@@ -326,7 +448,7 @@ const EXPORTS: Record<ExportKind, ExportSpec> = {
         from tickets t
         join items i on i.id = t.item_id
         join users u on u.telegram_id = t.user_id
-        ${cursor ? sql`where (t.created_at, t.id) < (${cursor[0]}::timestamptz, ${cursor[1]}::uuid)` : sql``}
+        ${cursor ? sql`where (t.created_at, t.id) < (select created_at, id from tickets where id = ${cursor}::uuid)` : sql``}
         order by t.created_at desc, t.id desc
         limit ${limit}
         -- cache-bust: now()
@@ -337,7 +459,7 @@ const EXPORTS: Record<ExportKind, ExportSpec> = {
           r.id, r.item_id, r.item_title, r.user_id, r.username, r.ticket_number,
           new Date(r.created_at).toISOString(),
         ]),
-        lastKey: last ? [new Date(last.created_at).toISOString(), last.id] : null,
+        lastKey: last ? last.id : null,
       };
     },
   },
@@ -346,11 +468,14 @@ const EXPORTS: Record<ExportKind, ExportSpec> = {
 /**
  * GET /api/admin/export/:kind.csv — kind in users|topups|withdrawals|tickets.
  * text/csv attachment, header row, RFC 4180 escaping + spreadsheet-formula
- * guard. Newest first, fetched internally in keyset batches of 1000 and
- * capped at 10,000 rows (X-Export-Truncated: true + X-Export-Row-Cap headers
- * when capped). No KYC document data, password hashes, session tokens, or
- * provider charge IDs; withdrawal destinations are included (admin queue
- * parity). Every export is audit-logged.
+ * guard. Newest first, streamed in keyset batches of 1000 (item 12: the
+ * body is a ReadableStream, one page in memory at a time) and capped at
+ * 10,000 rows (X-Export-Truncated: true + X-Export-Row-Cap headers when
+ * capped; truncation is decided by a capped count probe before streaming
+ * because headers precede the body). No KYC document data, password hashes,
+ * session tokens, or provider charge IDs; withdrawal destinations are
+ * included (admin queue parity). Every export is audit-logged before the
+ * first byte streams.
  */
 adminControlRoute.get("/export/:file", requireAdminAuth(), async (c) => {
   const kind = parseExportKind(c.req.param("file"));
@@ -366,21 +491,19 @@ adminControlRoute.get("/export/:file", requireAdminAuth(), async (c) => {
       metadata: { kind, rowCap: EXPORT_ROW_CAP },
     });
   });
-  const allRows: unknown[][] = [];
-  let cursor: [string, string] | null = null;
-  let truncated = false;
-  while (allRows.length <= EXPORT_ROW_CAP) {
-    const want = Math.min(EXPORT_BATCH_SIZE, EXPORT_ROW_CAP + 1 - allRows.length);
-    const { rows, lastKey } = await spec.fetchPage(sql, cursor, want);
-    allRows.push(...rows);
-    if (rows.length < want || !lastKey) break;
-    cursor = lastKey;
-  }
-  if (allRows.length > EXPORT_ROW_CAP) {
-    truncated = true;
-    allRows.length = EXPORT_ROW_CAP;
-  }
-  return c.body(toCsv(spec.headers, allRows), 200, {
+  const [probe] = await sql<{ n: string }[]>`
+    select count(*) as n from (
+      select 1 from ${sql(spec.countTable)} limit ${EXPORT_ROW_CAP + 1}
+    ) capped
+  `;
+  const truncated = Number(probe?.n ?? 0) > EXPORT_ROW_CAP;
+  const stream = createCsvExportStream({
+    headers: spec.headers,
+    rowCap: EXPORT_ROW_CAP,
+    batchSize: EXPORT_BATCH_SIZE,
+    fetchPage: (cursor, limit) => spec.fetchPage(sql, cursor, limit),
+  });
+  return c.body(stream, 200, {
     "Content-Type": "text/csv; charset=utf-8",
     "Content-Disposition": `attachment; filename="${kind}.csv"`,
     "Cache-Control": "no-store",

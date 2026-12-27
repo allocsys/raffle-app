@@ -5,6 +5,7 @@ import { requireAuth } from "@/api/middleware/auth";
 import { attributeReferral } from "@/lib/users/attribution";
 import { parseJsonBody } from "@/lib/http";
 import { isFiniteNumber, pageResult, parsePageParams } from "@/lib/pagination";
+import { sharedTtlCache } from "@/lib/ttlCache";
 
 export const referralRoute = new Hono<{ Bindings: Env }>();
 
@@ -14,53 +15,60 @@ referralRoute.get("/", requireAuth("read"), async (c) => {
   const telegramUser = c.var.telegramUser;
   const sql = createDbClient(c.env);
 
-  const [me] = await sql<{ referral_code: string | null }[]>`
-    select referral_code from users where telegram_id = ${telegramUser.id}
-    -- cache-bust: now()
-  `;
-  const [stats] = await sql<
-    {
-      referred: string; earned: string; active_referred: string;
-      bonuses_awarded: string; pending_bonuses: string; rank: string | null;
-    }[]
-  >`
-    select
-      (select count(*) from referrals where referrer_id = ${telegramUser.id}) as referred,
-      (select coalesce(sum(amount_usd), 0) from wallet_transactions
-        where user_id = ${telegramUser.id} and type = 'referral_bonus') as earned,
-      (select count(*) from referrals r where r.referrer_id = ${telegramUser.id}
-        and exists (select 1 from wallet_transactions wt where wt.user_id = r.referred_id
-          and wt.type in ('topup_crypto','topup_stars','topup_irr','topup_manual')))
-        as active_referred,
-      (select count(*) from referrals
-        where referrer_id = ${telegramUser.id} and bonus_awarded_at is not null)
-        as bonuses_awarded,
-      (select count(*) from referrals
-        where referrer_id = ${telegramUser.id} and bonus_awarded_at is null)
-        as pending_bonuses,
-      (select count(*) + 1 from (
-         select referrer_id, count(*) as c from referrals group by referrer_id
-       ) ranked
-       where ranked.c > (select count(*) from referrals where referrer_id = ${telegramUser.id}))
-        as rank
-    -- cache-bust: now()
-  `;
-  const referredUsers = await sql<
-    { username: string | null; first_name: string | null; has_activity: boolean; joined_at: Date }[]
-  >`
-    select u.username, u.first_name, r.created_at as joined_at,
-      exists (
-        select 1 from wallet_transactions wt
-        where wt.user_id = u.telegram_id
-          and wt.type in ('topup_crypto', 'topup_stars', 'topup_irr', 'topup_manual')
-      ) as has_activity
-    from referrals r
-    join users u on u.telegram_id = r.referred_id
-    where r.referrer_id = ${telegramUser.id}
-    order by r.created_at desc
-    limit 20
-    -- cache-bust: now()
-  `;
+  // Independent reads in parallel (item 30); stats are single-pass CTEs and
+  // rank counts only referrers ahead via GROUP BY ... HAVING over the
+  // covering referrals index (item 12) instead of materialising every
+  // referrer's count and filtering in an outer scan.
+  const [me, [stats], referredUsers] = await Promise.all([
+    // Request-context user row (item 14), shared with any other reader.
+    c.var.loadUserRow(),
+    sql<
+      {
+        referred: string; earned: string; active_referred: string;
+        bonuses_awarded: string; pending_bonuses: string; rank: string | null;
+      }[]
+    >`
+      with mine as (
+        select count(*) as referred,
+               count(*) filter (where r.bonus_awarded_at is not null) as bonuses_awarded,
+               count(*) filter (where r.bonus_awarded_at is null) as pending_bonuses,
+               count(*) filter (where exists (
+                 select 1 from wallet_transactions wt where wt.user_id = r.referred_id
+                   and wt.type in ('topup_crypto','topup_stars','topup_irr','topup_manual')
+               )) as active_referred
+        from referrals r where r.referrer_id = ${telegramUser.id}
+      ), earned as (
+        select coalesce(sum(amount_usd), 0) as earned from wallet_transactions
+        where user_id = ${telegramUser.id} and type = 'referral_bonus'
+      ), ranked as (
+        select count(*) + 1 as rank from (
+          select referrer_id from referrals
+          group by referrer_id
+          having count(*) > (select referred from mine)
+        ) ahead
+      )
+      select mine.referred, mine.active_referred, mine.bonuses_awarded,
+             mine.pending_bonuses, earned.earned, ranked.rank
+      from mine, earned, ranked
+      -- cache-bust: now()
+    `,
+    sql<
+      { username: string | null; first_name: string | null; has_activity: boolean; joined_at: Date }[]
+    >`
+      select u.username, u.first_name, r.created_at as joined_at,
+        exists (
+          select 1 from wallet_transactions wt
+          where wt.user_id = u.telegram_id
+            and wt.type in ('topup_crypto', 'topup_stars', 'topup_irr', 'topup_manual')
+        ) as has_activity
+      from referrals r
+      join users u on u.telegram_id = r.referred_id
+      where r.referrer_id = ${telegramUser.id}
+      order by r.created_at desc
+      limit 20
+      -- cache-bust: now()
+    `,
+  ]);
 
   const botUsername = c.env.BOT_USERNAME ?? "RaffleAppBot";
   const code = me?.referral_code ?? "";
@@ -126,15 +134,20 @@ referralRoute.get("/leaderboard", requireAuth("read"), async (c) => {
   const me = c.var.telegramUser.id;
   const sql = createDbClient(c.env);
   type Row = {
+    telegram_id: string;
     referral_code: string;
     first_name: string | null;
     referred_count: string;
     active_count: string;
     earned_usd: string;
-    is_me: boolean;
     rank: string;
   };
-  const rows = await sql<Row[]>`
+  // 20s TTL cache (items 12/14): the full-aggregate ranking is shared by
+  // every caller; isMe is derived after the cache lookup so one cached page
+  // serves all users. Telegram IDs stay server-side (never serialised).
+  const cacheKey = `referral:leaderboard:${page.limit}:${k ? JSON.stringify(k) : ""}`;
+  const rows = await sharedTtlCache.getOrLoad(cacheKey, 20_000, () =>
+    sql<Row[]>`
     with agg as (
       select u.telegram_id, u.referral_code, u.first_name,
         count(r.referred_id) as referred_count,
@@ -150,8 +163,7 @@ referralRoute.get("/leaderboard", requireAuth("read"), async (c) => {
     ), ranked as (
       select *, rank() over (order by referred_count desc, earned_usd desc) as rank from agg
     )
-    select referral_code, first_name, referred_count, active_count, earned_usd, rank,
-      (telegram_id = ${me}) as is_me
+    select telegram_id, referral_code, first_name, referred_count, active_count, earned_usd, rank
     from ranked
     ${
       k
@@ -164,7 +176,8 @@ referralRoute.get("/leaderboard", requireAuth("read"), async (c) => {
     order by referred_count desc, earned_usd desc, referral_code asc
     limit ${page.limit + 1}
     -- cache-bust: now()
-  `;
+  `,
+  );
   const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
     Number(r.referred_count),
     Number(r.earned_usd),
@@ -177,7 +190,7 @@ referralRoute.get("/leaderboard", requireAuth("read"), async (c) => {
       referredCount: Number(r.referred_count),
       activeReferredCount: Number(r.active_count),
       earnedUsd: Number(r.earned_usd),
-      isMe: r.is_me,
+      isMe: String(r.telegram_id) === String(me),
     })),
     nextCursor,
   });

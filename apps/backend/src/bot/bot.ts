@@ -6,13 +6,51 @@ import { applyTopupConfirmation } from "@/lib/payments/confirmation";
 import { validateStarsBinding } from "@/lib/payments/validation";
 import { upsertTelegramUser } from "@/lib/users/upsert";
 import { attributeReferral } from "@/lib/users/attribution";
-import { dispatchOutbox } from "@/lib/outbox";
+import { dispatchOutboxSoon } from "@/lib/outbox";
+import {
+  classifyTelegramError,
+  telegramFetch,
+  telegramPacer,
+} from "@/lib/telegramDelivery";
 
 // Thin bot: /start (+ referral attribution), Stars pre-checkout + successful_payment.
 // Webhook authenticity: Telegram secret_token header, validated by grammy
 // (createBotWebhookHandler fails closed when TELEGRAM_WEBHOOK_SECRET is unset).
 export function createBot(env: Env) {
-  const bot = new Bot(env.BOT_TOKEN);
+  const bot = new Bot(env.BOT_TOKEN, {
+    client: {
+      // Every Bot API call gets AbortSignal.timeout(10s); webhook-reply is
+      // disabled so sends really go through fetch (timeout + error
+      // classification below) instead of being swallowed into the webhook
+      // response where a 429/403 would be invisible.
+      fetch: telegramFetch,
+      timeoutSeconds: 10,
+      canUseWebhookReply: () => false,
+    },
+  });
+  // Pacing + classification for bot sends: sendMessage goes through the
+  // shared ~25/s global + 1/s per-chat pacer (pre-checkout answers are
+  // deadline-bound and skip pacing). Terminal/rate-limit failures are logged
+  // classified, not retried inline — webhook redelivery would duplicate.
+  bot.api.config.use(async (prev, method, payload, signal) => {
+    if (method === "sendMessage") {
+      const chatId = (payload as { chat_id?: string | number }).chat_id;
+      if (chatId !== undefined) await telegramPacer.acquire(chatId);
+    }
+    try {
+      return await prev(method, payload, signal);
+    } catch (err) {
+      const classified = classifyTelegramError(err);
+      console.error("telegram bot api call failed", {
+        method,
+        kind: classified.kind,
+        status: classified.status,
+        retryAfterSeconds: classified.retryAfterSeconds,
+        message: classified.message,
+      });
+      throw err;
+    }
+  });
 
   bot.command("start", async (ctx) => {
     const from = ctx.from;
@@ -129,7 +167,7 @@ export function createBot(env: Env) {
       console.error("stars confirmation failed", request.id, err);
       return;
     }
-    await dispatchOutbox(sql, env).catch((err) => console.error("outbox dispatch", err));
+    dispatchOutboxSoon(sql, env);
   });
 
   return bot;
