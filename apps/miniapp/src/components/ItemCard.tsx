@@ -1,3 +1,4 @@
+import { mediaUrl } from "@/lib/apiBase";
 import { memo, useState } from "react";
 import { IconHeart, IconHeartFilled, IconPhoto, IconShieldCheck } from "@tabler/icons-react";
 import type { ItemSponsor } from "@/lib/sponsor";
@@ -67,7 +68,7 @@ export function ItemImage({
     >
       {imageUrl && status !== "error" && (
         <img
-          src={imageUrl}
+          src={mediaUrl(imageUrl)}
           alt={title}
           loading="lazy"
           decoding="async"
@@ -227,7 +228,7 @@ export function SponsorAvatar({ sponsor, size = 22 }: { sponsor: ItemSponsor; si
   if (sponsor.avatarUrl && !failed) {
     return (
       <img
-        src={sponsor.avatarUrl}
+        src={mediaUrl(sponsor.avatarUrl)}
         alt=""
         width={size}
         height={size}

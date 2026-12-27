@@ -59,3 +59,9 @@ export function validateApiBaseUrl(
   console.warn(`\n⚠️  [item21] ${problem}\n⚠️  ${hint} (warning only outside production builds)\n`);
   return resolveApiBaseUrl(value);
 }
+
+/** Backend media paths ("/api/...") must point at the API origin, not the static site. */
+export function mediaUrl(url: string): string {
+  if (!url.startsWith("/api/")) return url;
+  return `${resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL as string | undefined)}${url}`;
+}

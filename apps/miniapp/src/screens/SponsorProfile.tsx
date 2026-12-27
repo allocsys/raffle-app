@@ -13,7 +13,6 @@ import { formatGrouped } from "@/lib/wallet";
 import {
   campaignSalesProgress,
   channelUrl,
-  isHttpsUrl,
   mergeSponsorProfile,
   normalizeSponsorProfile,
   sponsorProfileFromSummary,
@@ -358,32 +357,6 @@ function CampaignRow({
 
   const content = (
     <>
-      {campaign.imageUrl && isHttpsUrl(campaign.imageUrl) && (
-        <span
-          aria-hidden="true"
-          style={{
-            width: 48,
-            height: 48,
-            borderRadius: "var(--radius-sm)",
-            background: "var(--surface-1)",
-            overflow: "hidden",
-            flexShrink: 0,
-            display: "block",
-          }}
-        >
-          <img
-            src={campaign.imageUrl}
-            alt=""
-            loading="lazy"
-            width={48}
-            height={48}
-            style={{ width: 48, height: 48, objectFit: "cover", display: "block" }}
-            onError={(e) => {
-              e.currentTarget.style.visibility = "hidden";
-            }}
-          />
-        </span>
-      )}
       <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
         <span
           style={{

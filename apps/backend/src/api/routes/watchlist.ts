@@ -40,6 +40,7 @@ watchlistRoute.get("/", requireAuth("read"), async (c) => {
   const sql = db(c);
   const rows = await sql<(ItemRow & { cursor_ts: string })[]>`
     select ${itemColumns(sql, "i")},
+      (select s.channel_username from sponsors s where s.id = i.sponsor_id) as sponsor_channel,
            to_char(w.created_at at time zone 'UTC',
                    'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
     from watchlist_items w

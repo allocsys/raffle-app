@@ -1,4 +1,5 @@
 import { notificationText } from "@/lib/i18n";
+import { displayImageUrl } from "@/lib/channelMedia";
 import { Hono } from "hono";
 import type { Env } from "@/lib/env";
 import type { AppEnv, Principal } from "@/lib/appEnv";
@@ -29,12 +30,14 @@ adminItemsRoute.use("*", async (c, next) => {
 
 const FRACTION_TO_PERCENT = 100; // margin stored as fraction, API uses whole percent
 
-function toItemResponse(row: ItemRow) {
+function toItemResponse(row: ItemRow & { sponsor_channel?: string | null }) {
   return {
     id: row.id,
     title: row.title,
     description: row.description,
     imageUrl: row.image_url,
+    // What to show; imageUrl stays raw so edits round-trip.
+    displayImageUrl: displayImageUrl(row.image_url, row.sponsor_channel),
     valueUsd: Number(row.value_usd),
     marginPct: Number(row.margin_pct) * FRACTION_TO_PERCENT,
     ticketPriceUsd: Number(row.ticket_price_usd),
@@ -272,6 +275,7 @@ adminItemsRoute.get("/", requireAdminAuth(), async (c) => {
   const pattern = q ? `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%` : null;
   const items = await sql<(ItemRow & { cursor_ts: string })[]>`
     select ${itemColumns(sql)},
+           (select s.channel_username from sponsors s where s.id = items.sponsor_id) as sponsor_channel,
            to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
     from items
     where true
@@ -301,8 +305,10 @@ adminItemsRoute.get("/:id", requireAdminAuth(), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
   const sql = db(c);
-  const [item] = await sql<ItemRow[]>`
-    select ${itemColumns(sql)} from items where id = ${id}
+  const [item] = await sql<(ItemRow & { sponsor_channel: string | null })[]>`
+    select ${itemColumns(sql)},
+           (select s.channel_username from sponsors s where s.id = items.sponsor_id) as sponsor_channel
+    from items where id = ${id}
   `;
   if (!item) return c.json({ error: "not_found" }, 404);
   return c.json({ item: toItemResponse(item) });

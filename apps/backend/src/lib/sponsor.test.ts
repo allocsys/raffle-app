@@ -375,7 +375,7 @@ describe("validateCampaignInput", () => {
       value: {
         title: "Big Giveaway",
         description: "Win stuff",
-        imageUrl: "https://cdn.example.com/img.png",
+        imageUrl: null,
         prizeValueUsd: 33.33,
         durationDays: 14,
         startsAt: "2026-12-28T09:00:00.000Z",
@@ -420,23 +420,10 @@ describe("validateCampaignInput", () => {
     );
   });
 
-  it("imageUrl must be an https URL or null", () => {
-    for (const imageUrl of [null, undefined, ""]) {
+  it("ignores any sent imageUrl", () => {
+    for (const imageUrl of [null, "", "https://cdn.example.com/img.png", "not a url"]) {
       const r = validateCampaignInput({ ...valid, imageUrl }, ECON, NEW_SPONSOR, NOW);
       expect(r.ok && r.value.imageUrl).toBeNull();
-    }
-    for (const imageUrl of [
-      "http://cdn.example.com/img.png",
-      "not-a-url",
-      "//cdn.example.com/img.png",
-      "https://user:pass@cdn.example.com/img.png",
-      42,
-    ]) {
-      expect(validateCampaignInput({ ...valid, imageUrl }, ECON, NEW_SPONSOR, NOW)).toEqual({
-        ok: false,
-        error: "invalid_image_url",
-        field: "imageUrl",
-      });
     }
   });
 

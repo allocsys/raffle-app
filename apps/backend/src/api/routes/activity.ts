@@ -85,6 +85,7 @@ activityRoute.get("/tickets", requireAuth("read"), async (c) => {
   };
   const rows = await sql<Row[]>`
     select ${itemColumns(sql, "i")}, count(t.id) as quantity,
+      (select s.channel_username from sponsors s where s.id = i.sponsor_id) as sponsor_channel,
       array_agg(t.ticket_number order by t.ticket_number) as ticket_numbers,
       min(t.created_at) as first_purchased_at, max(t.created_at) as last_purchased_at,
       d.status as draw_status, d.winner_user_id,

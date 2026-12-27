@@ -16,6 +16,8 @@ import { RouteError, routeErrorResponse } from "@/lib/errors";
 import { writeAdminAudit } from "@/lib/audit";
 import { dispatchOutboxSoon, enqueueNotification, enqueueOutbox } from "@/lib/outbox";
 import { quoteCampaign, sponsorCaps } from "@/lib/sponsor";
+import { displayImageUrl, refreshChannelProfile } from "@/lib/channelMedia";
+import { sponsorVerificationApiEnabled } from "@/lib/sponsorVerify";
 import {
   loadSettings,
   loadSponsorStats,
@@ -215,8 +217,16 @@ function sponsorAction(action: "approve" | "reject" | "ban" | "unban") {
         return updated;
       });
       dispatchOutboxSoon(sql, c.env);
-      const stats = await loadSponsorStats(sql, sponsor.id);
-      return c.json({ sponsor: toSponsorResponse(sponsor, stats) });
+      let fresh = sponsor;
+      if (action === "approve" && sponsorVerificationApiEnabled(c.env)) {
+        await refreshChannelProfile(sql, c.env.BOT_TOKEN, sponsor);
+        const [row] = await sql<SponsorRow[]>`
+          select ${sponsorColumns(sql)} from sponsors where id = ${id}
+        `;
+        fresh = row ?? sponsor;
+      }
+      const stats = await loadSponsorStats(sql, fresh.id);
+      return c.json({ sponsor: toSponsorResponse(fresh, stats) });
     } catch (err) {
       if (err instanceof RouteError) return routeErrorResponse(c as never, err);
       throw err;
@@ -273,6 +283,7 @@ adminCampaignsRoute.get("/", requireAdminAuth(), async (c) => {
       ),
       channelUsername: r.channel_username,
       channelTitle: r.channel_title,
+      displayImageUrl: displayImageUrl(r.image_url, r.channel_username),
     })),
     nextCursor,
   });

@@ -395,23 +395,6 @@ export function validateCampaignInput(
     description = b.description.trim();
   }
 
-  let imageUrl: string | null = null;
-  if (b.imageUrl !== undefined && b.imageUrl !== null && b.imageUrl !== "") {
-    if (typeof b.imageUrl !== "string" || b.imageUrl.trim().length > 2048) {
-      return fail("invalid_image_url", "imageUrl");
-    }
-    let parsed: URL;
-    try {
-      parsed = new URL(b.imageUrl.trim());
-    } catch {
-      return fail("invalid_image_url", "imageUrl");
-    }
-    if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password) {
-      return fail("invalid_image_url", "imageUrl");
-    }
-    imageUrl = b.imageUrl.trim();
-  }
-
   const prize = b.prizeValueUsd;
   if (
     typeof prize !== "number" ||
@@ -463,7 +446,8 @@ export function validateCampaignInput(
     value: {
       title,
       description,
-      imageUrl,
+      // Sponsored listings always use the channel picture; any sent URL is ignored.
+      imageUrl: null,
       prizeValueUsd: Math.round(prize * 100) / 100,
       durationDays,
       startsAt,

@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { displayImageUrl } from "@/lib/channelMedia";
 import type { AppEnv } from "@/lib/appEnv";
 import { db } from "@/lib/db/client";
 import { requireAuth } from "@/api/middleware/auth";
@@ -84,7 +85,7 @@ winnersRoute.get("/", requireAuth("read"), async (c) => {
         drawId: w.draw_id,
         itemId: w.item_id,
         itemTitle: w.item_title,
-        itemImageUrl: w.item_image_url ?? undefined,
+        itemImageUrl: displayImageUrl(w.item_image_url, w.sponsor_username) ?? undefined,
         itemValueUsd: Number(w.item_value_usd),
         winningTicketNumber: w.winning_ticket_number,
         winnerName: w.winner_first_name

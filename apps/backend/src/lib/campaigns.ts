@@ -12,6 +12,7 @@
 // sponsor_id/campaign_id so tickets, commit-reveal draw, refund fan-out,
 // watchlist and winners are reused unchanged. Economics snapshot lives
 // on the campaign (locked at approval) and is copied onto the item.
+import { sponsorAvatarPath } from "@/lib/channelMedia";
 import { notificationText } from "@/lib/i18n";
 import type postgres from "postgres";
 import type { CampaignRow, ItemRow, PlatformSettingsRow, SponsorRow } from "@/lib/db/types";
@@ -107,7 +108,10 @@ export function toSponsorResponse(
     channelId: row.channel_id,
     channelUsername: row.channel_username,
     channelTitle: row.channel_title,
-    avatarUrl: row.avatar_file_id ? `/api/sponsors/${row.channel_username}/avatar` : row.avatar_url,
+    avatarUrl: row.avatar_file_id
+      ? sponsorAvatarPath(row.channel_username)
+      : (row.avatar_url ??
+        (row.status === "verified" ? sponsorAvatarPath(row.channel_username) : null)),
     subscriberCount: row.subscriber_count ? Number(row.subscriber_count) : null,
     status: row.status,
     verifyMethod: row.verify_method,

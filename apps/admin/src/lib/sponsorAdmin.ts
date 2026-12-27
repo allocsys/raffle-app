@@ -367,7 +367,7 @@ export function normalizeCampaign(raw: unknown): Campaign | null {
     id: String(id),
     title: str(pick(r, ["title", "name", "prizeTitle"])) ?? `Campaign ${String(id)}`,
     description: str(pick(r, ["description", "prizeDescription"])),
-    imageUrl: str(pick(r, ["imageUrl", "image_url", "photoUrl", "coverUrl"])),
+    imageUrl: str(pick(r, ["displayImageUrl", "imageUrl", "image_url", "photoUrl", "coverUrl"])),
     prizeUsd: num(pick(r, ["prizeUsd", "prizeValueUsd", "prize_value_usd", "prizeAmountUsd", "prize"]) ?? pick(quote, ["prizeUsd", "prizeValueUsd"])),
     ticketPriceUsd: num(pick(r, ["ticketPriceUsd", "ticket_price_usd", "ticketPrice"]) ?? pick(quote, ["ticketPriceUsd"])),
     durationDays: num(pick(r, ["durationDays", "duration_days", "duration"])),

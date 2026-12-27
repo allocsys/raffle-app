@@ -9,6 +9,8 @@ export interface Listing {
   title: string;
   description: string;
   imageUrl: string | null;
+  /** Falls back to the sponsor channel picture. */
+  displayImageUrl?: string | null;
   valueUsd: number;
   marginPct: number; // e.g. 15 for 15%
   ticketPriceUsd: number;

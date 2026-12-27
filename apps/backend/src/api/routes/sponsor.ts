@@ -278,7 +278,7 @@ sponsorRoute.get("/me", requireAuth("read"), async (c) => {
 });
 
 /**
- * POST /api/sponsor/campaigns { title, description?, imageUrl?,
+ * POST /api/sponsor/campaigns { title, description?,
  *   prizeValueUsd, durationDays, startsAt?, category?, tags? }
  * -> { campaign (with quote) } status pending_review.
  * Weekly cap counts approved/live campaigns only (scenario 2) and is

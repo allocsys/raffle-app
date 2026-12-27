@@ -4,6 +4,7 @@
 // Backend contracts land in parallel (P1): every payload goes through the
 // defensive normalizers in lib/sponsor.ts and 404/absent endpoints degrade
 // to honest empty/unavailable states instead of blanking the screen.
+import { mediaUrl } from "@/lib/apiBase";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   IconAlertTriangle,
@@ -28,7 +29,6 @@ import {
   channelPostText,
   channelPostVariants,
   channelUrl,
-  isHttpsUrl,
   normalizeCampaign,
   normalizeCampaigns,
   normalizeSponsor,
@@ -568,7 +568,7 @@ function ChannelAvatar({ sponsor, size = 48 }: { sponsor: Pick<Sponsor, "avatarU
   if (sponsor.avatarUrl && !failed) {
     return (
       <img
-        src={sponsor.avatarUrl}
+        src={mediaUrl(sponsor.avatarUrl)}
         alt=""
         width={size}
         height={size}
@@ -675,7 +675,6 @@ function CampaignForm({
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [imageUrl, setImageUrl] = useState("");
   const [prizeInput, setPrizeInput] = useState("100");
   const [durationDays, setDurationDays] = useState(7);
   const [category, setCategory] = useState("");
@@ -690,12 +689,10 @@ function CampaignForm({
     () => quoteCampaign(Number.isFinite(prizeUsd) ? prizeUsd : 0),
     [prizeUsd],
   );
-  const showPreview = isHttpsUrl(imageUrl);
 
   const errorText: Record<CampaignFormError, string> = {
     title: t.errTitle,
     description: t.errDescription,
-    imageUrl: t.errImageUrl,
     prizeRange: t.errPrizeRange,
     prizeCap: t.errPrizeCap,
     duration: t.errDuration,
@@ -709,7 +706,7 @@ function CampaignForm({
 
   async function submit() {
     const result = validateCampaignForm(
-      { title, description, imageUrl, prizeUsd, durationDays, category, tagsRaw },
+      { title, description, prizeUsd, durationDays, category, tagsRaw },
       capUsd,
     );
     if (!result.ok) {
@@ -727,7 +724,6 @@ function CampaignForm({
         body: {
           title: title.trim(),
           description: description.trim() || undefined,
-          imageUrl: imageUrl.trim() || undefined,
           prizeValueUsd: prizeUsd,
           durationDays,
           category: category.trim() || undefined,
@@ -744,7 +740,6 @@ function CampaignForm({
       onCreated(normalizeCampaign(await res.json().catch(() => null)));
       setTitle("");
       setDescription("");
-      setImageUrl("");
       setCategory("");
       setTagsRaw("");
     } catch {
@@ -791,33 +786,6 @@ function CampaignForm({
           style={{ ...inputStyle, resize: "vertical" }}
         />
       </Field>
-      <Field id="campaign-image" label={`${t.formImageUrl} (${t.optionalWord})`} error={fieldError("imageUrl")}>
-        <input
-          id="campaign-image"
-          dir="ltr"
-          inputMode="url"
-          autoCapitalize="none"
-          autoCorrect="off"
-          value={imageUrl}
-          aria-invalid={errors.has("imageUrl")}
-          placeholder="https://…"
-          onChange={(e) => setImageUrl(e.target.value)}
-          style={inputStyle}
-        />
-        <span style={{ fontSize: 11, color: "var(--text-3)" }}>{t.formImageHint}</span>
-        {showPreview && (
-          <img
-            key={imageUrl}
-            src={imageUrl.trim()}
-            alt=""
-            style={{ width: "100%", aspectRatio: "16 / 10", objectFit: "cover", borderRadius: "var(--radius-sm)", border: "1px solid var(--hairline)" }}
-            onError={(e) => {
-              e.currentTarget.style.display = "none";
-            }}
-          />
-        )}
-      </Field>
-
       <Field id="campaign-prize" label={t.formPrize} error={fieldError("prizeRange", "prizeCap")}>
         <input
           id="campaign-prize"
@@ -1220,33 +1188,6 @@ function CampaignCard({
   return (
     <article style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
-        {campaign.imageUrl && isHttpsUrl(campaign.imageUrl) && (
-          <span
-            aria-hidden="true"
-            style={{
-              width: 56,
-              height: 56,
-              borderRadius: "var(--radius-sm)",
-              background: "var(--surface-1)",
-              overflow: "hidden",
-              flexShrink: 0,
-              display: "block",
-            }}
-          >
-            <img
-              src={campaign.imageUrl}
-              alt=""
-              loading="lazy"
-              width={56}
-              height={56}
-              style={{ width: 56, height: 56, objectFit: "cover", display: "block" }}
-              onError={(e) => {
-                // Keep the reserved box: hiding it would shift the card.
-                e.currentTarget.style.visibility = "hidden";
-              }}
-            />
-          </span>
-        )}
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontFamily: "var(--font-heading)", fontSize: 15, fontWeight: 700, color: "var(--text-1)", lineHeight: 1.3 }}>
             {campaign.title}
