@@ -27,6 +27,7 @@
 import { useState, type CSSProperties } from "react";
 import { IconCircleCheck, IconAlertTriangle } from "@tabler/icons-react";
 import { useLanguage, Num } from "@/lib/i18n";
+import { limitExceededMessage } from "@/lib/limitMessage";
 import { apiFetch } from "@/lib/api";
 import { haptic } from "@/lib/telegram";
 import { usePlatformRate } from "@/lib/platformRate";
@@ -34,7 +35,6 @@ import {
   instructionForMethod,
   normalizeTopUps,
   parseLimitExceeded,
-  type LimitExceeded,
   type TopUpPayload,
 } from "@/lib/contracts";
 import { usePaymentConfig } from "@/lib/paymentConfig";
@@ -101,31 +101,6 @@ export function PaymentInstructions({ method }: { method: string }) {
   );
 }
 
-export function limitExceededMessage(
-  limit: LimitExceeded,
-  strings: ReturnType<typeof useLanguage>["strings"],
-): string {
-  const base =
-    limit.kind === "deposit"
-      ? strings.wallet.depositLimitExceeded
-      : strings.itemDetail.buyErrors.dailyLimitExceeded;
-  const parts = [base];
-  if (limit.remainingUsd != null) {
-    parts.push(`${strings.wallet.limitRemainingWord}: $${limit.remainingUsd.toFixed(2)}`);
-  }
-  if (limit.resetsAt != null) {
-    const ms =
-      typeof limit.resetsAt === "number"
-        ? limit.resetsAt < 1e11
-          ? limit.resetsAt * 1000
-          : limit.resetsAt
-        : Date.parse(limit.resetsAt);
-    if (Number.isFinite(ms)) {
-      parts.push(`${strings.wallet.limitResetsWord}: ${new Date(ms).toLocaleString()}`);
-    }
-  }
-  return parts.join(" · ");
-}
 
 export function ManualTopUpForm({
   onSubmitted,

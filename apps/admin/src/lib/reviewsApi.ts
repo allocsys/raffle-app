@@ -96,19 +96,27 @@ export function normalizeStats(data: unknown): PlatformStats {
   };
 }
 
-function extractList(data: unknown, kind: ReviewKind): any[] {
-  if (Array.isArray(data)) return data;
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+}
+
+function str(value: unknown): string | undefined {
+  return typeof value === "string" && value ? value : undefined;
+}
+
+function extractList(data: unknown, kind: ReviewKind): Record<string, unknown>[] {
+  if (Array.isArray(data)) return data.map(asRecord);
   if (!data || typeof data !== "object") return [];
   const obj = data as Record<string, unknown>;
   const candidates = [obj[kind], obj.items, obj.requests, obj.submissions, obj.results];
   for (const candidate of candidates) {
-    if (Array.isArray(candidate)) return candidate;
+    if (Array.isArray(candidate)) return candidate.map(asRecord);
   }
   return [];
 }
 
 export function normalizeReviewItems(data: unknown, kind: ReviewKind): ReviewItem[] {
-  return extractList(data, kind).map((raw: any) => ({
+  return extractList(data, kind).map((raw) => ({
     id: String(raw.id),
     status: String(raw.status ?? "pending"),
     amountUsd:
@@ -133,20 +141,20 @@ export function normalizeReviewItems(data: unknown, kind: ReviewKind): ReviewIte
         : raw.lockedRate != null
           ? num(raw.lockedRate)
           : undefined,
-    method: raw.method,
-    receiptReference: raw.receiptReference ?? raw.receipt_reference ?? raw.receiptRef,
-    destination: raw.destination,
-    note: raw.note,
+    method: str(raw.method),
+    receiptReference: str(raw.receiptReference) ?? str(raw.receipt_reference) ?? str(raw.receiptRef),
+    destination: str(raw.destination),
+    note: str(raw.note),
     userLabel:
-      raw.userLabel ??
-      raw.username ??
-      raw.userName ??
+      str(raw.userLabel) ??
+      str(raw.username) ??
+      str(raw.userName) ??
       (raw.telegramId !== undefined ? `#${raw.telegramId}` : undefined) ??
       (raw.userId !== undefined ? `#${raw.userId}` : undefined),
-    dateOfBirth: raw.dateOfBirth ?? raw.date_of_birth,
-    idType: raw.idType ?? raw.id_type,
-    documentReference: raw.documentReference ?? raw.document_reference,
-    createdAt: raw.createdAt ?? raw.created_at,
+    dateOfBirth: str(raw.dateOfBirth) ?? str(raw.date_of_birth),
+    idType: str(raw.idType) ?? str(raw.id_type),
+    documentReference: str(raw.documentReference) ?? str(raw.document_reference),
+    createdAt: str(raw.createdAt) ?? str(raw.created_at) ?? (typeof raw.createdAt === "number" ? String(raw.createdAt) : undefined),
   }));
 }
 
@@ -160,7 +168,7 @@ function extractMessage(body: unknown, fallback: string): string {
 }
 
 export async function fetchStats(token: string): Promise<PlatformStats> {
-  const res = await apiFetch("/api/admin/stats", { token });
+  const res = await apiFetch("/api/admin/stats", { token, cacheTtlMs: 30_000 });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(extractMessage(data, "Couldn't load platform stats."));
   return normalizeStats(data);
@@ -219,7 +227,7 @@ export async function reviewAction(
 }
 
 export async function fetchTimeseries(token: string, days = 30): Promise<TimeseriesDay[]> {
-  const res = await apiFetch(`/api/admin/stats/timeseries?days=${days}`, { token });
+  const res = await apiFetch(`/api/admin/stats/timeseries?days=${days}`, { token, cacheTtlMs: 60_000 });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(extractMessage(data, "Couldn't load activity chart."));
   return normalizeTimeseries(data);

@@ -78,8 +78,8 @@ export function Settings() {
     setLoadError(null);
 
     Promise.all([
-      apiFetch("/api/admin/settings", { token }),
-      apiFetch("/api/admin/settings/payment-config", { token }).catch(() => null),
+      apiFetch("/api/admin/settings", { token, cacheTtlMs: 30_000 }),
+      apiFetch("/api/admin/settings/payment-config", { token, cacheTtlMs: 30_000 }).catch(() => null),
     ])
       .then(async ([res, configRes]) => {
         const data = await res.json().catch(() => null);

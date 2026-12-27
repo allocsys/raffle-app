@@ -14,6 +14,7 @@
 // keeps working during rollout.
 
 import { getInitData, getStartParam } from "@/lib/telegram";
+import { KeyedCache, fetchWithTimeout } from "@/lib/queryCache";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ""; // same-origin: one service serves API + app + /admin
 
@@ -23,6 +24,24 @@ export interface ApiFetchOptions {
   headers?: Record<string, string>;
   /** Set false for public no-auth endpoints (e.g. payment-config). */
   auth?: boolean;
+  /** Abort after this many ms (default 20s; Render cold starts need headroom). */
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  /**
+   * Opt-in TTL cache for safe reads only (plan NEVER-cache list: balance,
+   * queues, notifications, watchlist, auth, draw outcome get no TTL).
+   * Concurrent identical GETs always dedupe. Mutations invalidate all.
+   */
+  cacheTtlMs?: number;
+  forceRefresh?: boolean;
+}
+
+const DEFAULT_TIMEOUT_MS = 20_000;
+const responseCache = new KeyedCache<Response>((res) => res.clone());
+
+/** Drop cached GETs (all, or one path prefix). Mutations call this. */
+export function invalidateApiCache(prefix?: string): void {
+  responseCache.invalidate(prefix);
 }
 
 interface Session {
@@ -39,6 +58,7 @@ let sessionEndpointMissing = false;
 
 /** Test-only: drop cached session state between cases. */
 export function resetSessionForTests(): void {
+  responseCache.invalidate();
   session = null;
   sessionExchange = null;
   sessionEndpointMissing = false;
@@ -68,11 +88,11 @@ async function exchangeSession(): Promise<Session | null> {
 
   sessionExchange = (async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/auth/session`, {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/auth/session`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ initData, ...(getStartParam() ? { startParam: getStartParam() } : {}) }),
-      });
+      }, DEFAULT_TIMEOUT_MS);
       if (res.status === 404 || res.status === 501) {
         sessionEndpointMissing = true;
         return null;
@@ -119,13 +139,35 @@ async function buildHeaders(
 
 export async function apiFetch(path: string, options: ApiFetchOptions = {}): Promise<Response> {
   const method = options.method ?? "GET";
+  if (method === "GET" && !options.signal) {
+    return responseCache.getOrFetch(
+      path,
+      options.cacheTtlMs ?? 0,
+      () => apiFetchUncached(path, options),
+      { force: options.forceRefresh, cacheable: (res) => res.ok },
+    );
+  }
+  const res = await apiFetchUncached(path, options);
+  // A completed mutation may change any cached read (feed counts, stats,
+  // settings): drop the cache rather than risk stale money-adjacent data.
+  if (method !== "GET" && res.ok) responseCache.invalidate();
+  return res;
+}
+
+async function apiFetchUncached(path: string, options: ApiFetchOptions): Promise<Response> {
+  const method = options.method ?? "GET";
   const isWrite = method !== "GET";
   const send = async () =>
-    fetch(`${API_BASE_URL}${path}`, {
-      method,
-      headers: await buildHeaders(options, isWrite),
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-    });
+    fetchWithTimeout(
+      `${API_BASE_URL}${path}`,
+      {
+        method,
+        headers: await buildHeaders(options, isWrite),
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      },
+      options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      options.signal,
+    );
 
   const res = await send();
   // A 401 with a cached session most likely means the token was

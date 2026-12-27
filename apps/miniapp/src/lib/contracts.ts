@@ -54,17 +54,17 @@ export function normalizeReferral(data: unknown): ReferralPayload {
     referralLink: str(raw.referralLink) ?? str(raw.link) ?? "",
     referredCount: num(raw.referredCount, users.length),
     earnedUsd: num(raw.earnedUsd),
-    referredUsers: users.map((u: any, i: number) => ({
-      id: String(u?.id ?? i),
-      username: typeof u?.username === "string" ? u.username : null,
+    referredUsers: users.map((entry, i: number) => { const u = asRecord(entry); return {
+      id: String(u.id ?? i),
+      username: typeof u.username === "string" ? u.username : null,
       firstName:
-        typeof u?.firstName === "string"
+        typeof u.firstName === "string"
           ? u.firstName
-          : typeof u?.first_name === "string"
+          : typeof u.first_name === "string"
             ? u.first_name
             : null,
-      hasActivity: Boolean(u?.hasActivity ?? u?.has_activity),
-    })),
+      hasActivity: Boolean(u.hasActivity ?? u.has_activity),
+    }; }),
   };
 }
 
@@ -78,11 +78,11 @@ export interface WinnerPayload {
 export function normalizeWinners(data: unknown): WinnerPayload[] {
   const raw = asRecord(data);
   const list = Array.isArray(raw.winners) ? raw.winners : Array.isArray(data) ? data : [];
-  return list.map((w: any, i: number) => ({
-    id: String(w?.drawId ?? w?.id ?? i),
-    name: String(w?.winnerName ?? w?.name ?? w?.winnerFirstName ?? ""),
-    itemWon: String(w?.itemTitle ?? w?.itemWon ?? w?.title ?? ""),
-  }));
+  return list.map((entry, i: number) => { const w = asRecord(entry); return {
+    id: String(w.drawId ?? w.id ?? i),
+    name: String(w.winnerName ?? w.name ?? w.winnerFirstName ?? ""),
+    itemWon: String(w.itemTitle ?? w.itemWon ?? w.title ?? ""),
+  }; });
 }
 
 export interface NotificationPayload {
@@ -115,16 +115,16 @@ export function normalizeNotificationsPage(data: unknown): NotificationsPage {
         ? data
         : [];
   const notifications = list
-    .map((n: any, i: number) => ({
-      id: String(n?.id ?? i),
-      type: str(n?.type),
-      title: String(n?.title ?? n?.message ?? n?.type ?? ""),
-      body: str(n?.body) ?? (n?.title ? str(n?.message) : undefined),
-      status: str(n?.status),
-      read: n?.read === true || n?.readAt != null,
-      readAt: n?.readAt ?? n?.read_at,
-      createdAt: n?.createdAt ?? n?.created_at,
-    }))
+    .map((entry, i: number) => { const n = asRecord(entry); return {
+      id: String(n.id ?? i),
+      type: str(n.type),
+      title: String(n.title ?? n.message ?? n.type ?? ""),
+      body: str(n.body) ?? (n.title ? str(n.message) : undefined),
+      status: str(n.status),
+      read: n.read === true || n.readAt != null,
+      readAt: (n.readAt ?? n.read_at) as string | number | undefined,
+      createdAt: (n.createdAt ?? n.created_at) as string | number | undefined,
+    }; })
     .filter((n) => n.title);
   const unread = notifications.filter((n) => !n.read).length;
   return {
@@ -154,33 +154,34 @@ export interface TopUpPayload {
   quotedAmountUsd?: number;
 }
 
-function normalizeTopUp(raw: any): TopUpPayload {
+function normalizeTopUp(entry: unknown): TopUpPayload {
+  const raw = asRecord(entry);
   return {
-    id: String(raw?.id ?? raw?.requestId ?? raw?.topupId ?? ""),
-    status: String(raw?.status ?? "pending"),
+    id: String(raw.id ?? raw.requestId ?? raw.topupId ?? ""),
+    status: String(raw.status ?? "pending"),
     amountUsd:
-      raw?.amountUsd != null || raw?.quotedAmountUsd != null
+      raw.amountUsd != null || raw.quotedAmountUsd != null
         ? num(raw.amountUsd ?? raw.quotedAmountUsd)
         : undefined,
-    method: str(raw?.method),
-    currency: str(raw?.currency),
-    amountRial: raw?.amountRial != null ? num(raw.amountRial) : undefined,
+    method: str(raw.method),
+    currency: str(raw.currency),
+    amountRial: raw.amountRial != null ? num(raw.amountRial) : undefined,
     amountToman:
-      raw?.amountToman != null
+      raw.amountToman != null
         ? num(raw.amountToman)
-        : raw?.amountRial != null
+        : raw.amountRial != null
           ? num(raw.amountRial) / 10
           : undefined,
     lockedRateTomanPerUsd:
-      raw?.lockedRateTomanPerUsd != null
+      raw.lockedRateTomanPerUsd != null
         ? num(raw.lockedRateTomanPerUsd)
-        : raw?.lockedRate != null
+        : raw.lockedRate != null
           ? num(raw.lockedRate)
           : undefined,
-    quotedAmountUsd: raw?.quotedAmountUsd != null ? num(raw.quotedAmountUsd) : undefined,
-    createdAt: raw?.createdAt ?? raw?.created_at,
-    isFirstChargeBonus: Boolean(raw?.isFirstChargeBonus),
-    bonusAmountUsd: raw?.bonusAmountUsd != null ? num(raw.bonusAmountUsd) : undefined,
+    quotedAmountUsd: raw.quotedAmountUsd != null ? num(raw.quotedAmountUsd) : undefined,
+    createdAt: (raw.createdAt ?? raw.created_at) as string | number | undefined,
+    isFirstChargeBonus: Boolean(raw.isFirstChargeBonus),
+    bonusAmountUsd: raw.bonusAmountUsd != null ? num(raw.bonusAmountUsd) : undefined,
   };
 }
 
@@ -462,12 +463,14 @@ export function normalizeMyTickets(data: unknown): MyTicketEntry[] {
         ? data
         : [];
   const byItem = new Map<string, MyTicketEntry>();
-  for (const entry of list as any[]) {
-    const itemId = String(entry?.itemId ?? entry?.item_id ?? entry?.item?.id ?? entry?.id ?? "");
+  for (const rawEntry of list) {
+    const entry = asRecord(rawEntry);
+    const nested = asRecord(entry.item);
+    const itemId = String(entry.itemId ?? entry.item_id ?? nested.id ?? entry.id ?? "");
     if (!itemId) continue;
-    const numbers: number[] = Array.isArray(entry?.ticketNumbers)
+    const numbers: number[] = Array.isArray(entry.ticketNumbers)
       ? entry.ticketNumbers.map(Number).filter(Number.isFinite)
-      : entry?.ticketNumber != null
+      : entry.ticketNumber != null
         ? [Number(entry.ticketNumber)].filter(Number.isFinite)
         : [];
     const existing = byItem.get(itemId);
@@ -476,16 +479,16 @@ export function normalizeMyTickets(data: unknown): MyTicketEntry[] {
       existing.quantity = Math.max(existing.quantity, existing.ticketNumbers.length);
       continue;
     }
-    const endsAtRaw = entry?.endsAt ?? entry?.item?.endsAt;
+    const endsAtRaw = entry.endsAt ?? nested.endsAt;
     byItem.set(itemId, {
       itemId,
-      itemTitle: String(entry?.itemTitle ?? entry?.title ?? entry?.item?.title ?? ""),
-      imageUrl: str(entry?.imageUrl) ?? str(entry?.item?.imageUrl),
-      status: String(entry?.status ?? entry?.item?.status ?? "open"),
+      itemTitle: String(entry.itemTitle ?? entry.title ?? nested.title ?? ""),
+      imageUrl: str(entry.imageUrl) ?? str(nested.imageUrl),
+      status: String(entry.status ?? nested.status ?? "open"),
       endsAt: endsAtRaw != null ? num(endsAtRaw) || undefined : undefined,
       ticketNumbers: numbers,
-      quantity: Math.max(num(entry?.quantity, numbers.length), numbers.length),
-      priceUsd: entry?.priceUsd != null ? num(entry.priceUsd) : undefined,
+      quantity: Math.max(num(entry.quantity, numbers.length), numbers.length),
+      priceUsd: entry.priceUsd != null ? num(entry.priceUsd) : undefined,
     });
   }
   return [...byItem.values()].sort((a, b) => (a.endsAt ?? Infinity) - (b.endsAt ?? Infinity));

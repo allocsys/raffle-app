@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { memo, useState } from "react";
 import { IconHeart, IconHeartFilled, IconPhoto } from "@tabler/icons-react";
 import { useLanguage, Num, OddsText, Countdown } from "@/lib/i18n";
 import { isAlmostFull, progressPct, ticketsLeft } from "@/lib/feed";
 import { ProgressBar } from "@/components/ui";
 import { haptic } from "@/lib/telegram";
+import { useNow } from "@/lib/ticker";
 
 export interface Item {
   id: string;
@@ -62,6 +63,9 @@ export function ItemImage({
         <img
           src={imageUrl}
           alt={title}
+          loading="lazy"
+          decoding="async"
+          sizes="(max-width: 600px) 50vw, 300px"
           onLoad={() => setStatus("loaded")}
           onError={() => setStatus("error")}
           style={{
@@ -92,22 +96,14 @@ export function ItemImage({
   );
 }
 
-export function ItemCard({ item, onSelect, onToggleWatchlist }: ItemCardProps) {
+export const ItemCard = memo(function ItemCard({ item, onSelect, onToggleWatchlist }: ItemCardProps) {
   const { strings } = useLanguage();
   const pct = progressPct(item);
   const left = ticketsLeft(item);
   const hot = isAlmostFull(item);
-  const [msRemaining, setMsRemaining] = useState(() =>
-    item.endsAt != null ? Math.max(0, item.endsAt - Date.now()) : 0,
-  );
-  useEffect(() => {
-    if (item.endsAt == null) return;
-    const tick = () => setMsRemaining(Math.max(0, item.endsAt! - Date.now()));
-    tick();
-    // Minute cadence on list rows; the hero/detail tick every second.
-    const interval = setInterval(tick, 30_000);
-    return () => clearInterval(interval);
-  }, [item.endsAt]);
+  // Shared 30s ticker (item 28) -- one interval for every row, not per-card.
+  const now = useNow(30_000);
+  const msRemaining = item.endsAt != null ? Math.max(0, item.endsAt - now) : 0;
 
   return (
     <div
@@ -214,4 +210,4 @@ export function ItemCard({ item, onSelect, onToggleWatchlist }: ItemCardProps) {
       </div>
     </div>
   );
-}
+});

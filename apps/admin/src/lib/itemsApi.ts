@@ -102,7 +102,7 @@ function toWriteBody(input: ListingInput) {
 }
 
 export async function fetchListings(token: string): Promise<Listing[]> {
-  const res = await apiFetch("/api/admin/items", { token });
+  const res = await apiFetch("/api/admin/items", { token, cacheTtlMs: 15_000 });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(extractMessage(data, "Couldn't load listings."));
   return (data.items as RawItem[]).map(toListing);

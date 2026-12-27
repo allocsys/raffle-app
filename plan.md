@@ -485,11 +485,11 @@ Payment instructions <=30s TTL + invalidate on admin change.
       fields, fallbacks->400; malformed JSON in reviewBody must 400, not approve with defaults.
 - [ ] 17. CI Postgres + migrations so money-path integration tests run; route-level test
       harness; coverage floor; eslint/format; Dependabot.
-- [ ] 18. Frontend data layer: React Query or keyed cache + AbortController timeout in both
+- [x] 18. Frontend data layer: React Query or keyed cache + AbortController timeout in both
       api wrappers; dedupe beyond session/payment-config; no out-of-order overwrite.
 
 ### Nice-to-have (still do, after fix-now)
-- [ ] 19. Code-splitting: lazy non-feed screens, lazy images + srcSet/resize-proxy, private sourcemaps.
+- [x] 19. Code-splitting: lazy non-feed screens, lazy images + srcSet/resize-proxy, private sourcemaps.
 - [ ] 20. Error envelope: always message+requestId, extras under details, catalogue of codes.
 - [ ] 21. Env validation at boot: formats/lengths (JWT secret >=32), require origins in prod,
       PORT validated, readiness fails without webhook secret, FE API base no silent "" fallback.
@@ -503,7 +503,7 @@ Payment instructions <=30s TTL + invalidate on admin change.
       @types/node with CI Node, consider workspace dedupe of FE deps.
 - [ ] 27. Dedupe helpers (RouteError x2, createDbClient x73, outbox-catch x13), shared types
       package from schemas, remove 63 dead Hyperdrive cache-bust comments, alias-mount review.
-- [ ] 28. Frontend: React.memo rows, shared ticker (not per-card timers), provider value memo,
+- [x] 28. Frontend: React.memo rows, shared ticker (not per-card timers), provider value memo,
       admin light polling/focus-refetch, kill FE `any`.
 - [ ] 29. Drop redundant prefix indexes after pg_stat check; batched retention (sent outbox,
       read notifications, audit, item_views); outbox ordering tiebreak.

@@ -11,11 +11,11 @@ function jsonResponse(body: unknown, status = 200): Response {
 describe("apiFetch session auth", () => {
   beforeEach(() => {
     resetSessionForTests();
-    (window as any).Telegram = { WebApp: { initData: "auth_date=1&hash=x", initDataUnsafe: { start_param: "ref_ABC" } } };
+    (window as unknown as { Telegram?: unknown }).Telegram = { WebApp: { initData: "auth_date=1&hash=x", initDataUnsafe: { start_param: "ref_ABC" } } };
   });
   afterEach(() => {
     vi.restoreAllMocks();
-    delete (window as any).Telegram;
+    delete (window as unknown as { Telegram?: unknown }).Telegram;
   });
 
   it("exchanges initData for a Bearer token on writes and reuses it", async () => {

@@ -15,6 +15,7 @@ import {
   type FeedSort,
 } from "@/lib/feed";
 import { haptic } from "@/lib/telegram";
+import { useNow } from "@/lib/ticker";
 
 interface FeedProps {
   items: Item[];
@@ -47,7 +48,7 @@ function WinnerWall() {
 
   useEffect(() => {
     let cancelled = false;
-    apiFetch("/api/winners")
+    apiFetch("/api/winners", { cacheTtlMs: 15_000 })
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = normalizeWinners(await res.json().catch(() => null));
@@ -148,16 +149,8 @@ function pickFeatured(items: Item[]): Item | undefined {
 
 function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => void }) {
   const { strings } = useLanguage();
-  const [msRemaining, setMsRemaining] = useState(() =>
-    Math.max(0, (item.endsAt ?? Date.now()) - Date.now()),
-  );
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setMsRemaining(Math.max(0, (item.endsAt ?? Date.now()) - Date.now()));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [item.endsAt]);
+  const now = useNow(1000); // shared ticker (item 28)
+  const msRemaining = Math.max(0, (item.endsAt ?? now) - now);
 
   const pct = progressPct(item);
   const left = ticketsLeft(item);

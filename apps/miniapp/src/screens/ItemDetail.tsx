@@ -8,12 +8,13 @@ import { ItemImage, type Item } from "@/components/ItemCard";
 import { useLanguage, Num, OddsText, Countdown, type Strings } from "@/lib/i18n";
 import { apiFetch, newIdempotencyKey } from "@/lib/api";
 import { parseLimitExceeded } from "@/lib/contracts";
-import { limitExceededMessage } from "@/screens/TopUpDetail";
+import { limitExceededMessage } from "@/lib/limitMessage";
 import { isPurchasable } from "@/screens/Feed";
 import { usePlatformRate } from "@/lib/platformRate";
 import { ErrorState, ProgressBar, ProgressRing } from "@/components/ui";
 import { formatPct, isAlmostFull, progressPct, ticketsLeft, winChancePct } from "@/lib/feed";
 import { haptic } from "@/lib/telegram";
+import { useNow } from "@/lib/ticker";
 
 interface ItemDetailProps {
   itemId: string;
@@ -43,10 +44,11 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
   const [item, setItem] = useState<Item | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [msRemaining, setMsRemaining] = useState(0);
   const [buying, setBuying] = useState(false);
   const [buyError, setBuyError] = useState<string | null>(null);
   const [balanceUsd, setBalanceUsd] = useState<number | null>(null);
+  const now = useNow(1000); // shared ticker (item 28)
+  const msRemaining = item?.endsAt ? Math.max(0, item.endsAt - now) : 0;
   // One Idempotency-Key per purchase attempt (item + quantity). Reused when the
   // same attempt is retried after a network/ambiguous failure so the backend
   // cannot double-charge; a quantity change or a success starts a new attempt.
@@ -105,41 +107,40 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
       setError(null);
     }
     try {
-      const res = await apiFetch(`/api/items/${itemId}`);
+      const res = await apiFetch(`/api/items/${itemId}`, { cacheTtlMs: 10_000 });
       if (!res.ok) throw new Error(`Failed to load item (${res.status})`);
-      const data = (await res.json()) as { item: any };
-      const raw = data.item;
+      const data = (await res.json()) as { item?: Record<string, unknown> };
+      const raw: Record<string, unknown> = data.item ?? {};
       // Reconcile backend response shape with frontend Item type
       const priceUsd = Number(raw.priceUsd ?? 1);
       const endsAt = Number(raw.endsAt ?? Date.now() + 86400000);
       const mappedItem: Item = {
-          id: raw.id,
-          title: raw.title,
+          id: String(raw.id ?? itemId),
+          title: typeof raw.title === "string" ? raw.title : "",
           description: typeof raw.description === "string" ? raw.description : undefined,
-          imageUrl: raw.imageUrl,
+          imageUrl: typeof raw.imageUrl === "string" ? raw.imageUrl : undefined,
           priceUsd,
           // Derived at render time below (not baked in here) so a rate arriving after this fetch
           // resolves still applies -- see the priceToman line right before the JSX return.
           priceToman: 0,
-          oddsDenominator: raw.oddsDenominator ?? raw.ticketsTotal ?? 100,
+          oddsDenominator: Number(raw.oddsDenominator ?? raw.ticketsTotal ?? 100),
           // Not rendered on this screen -- ItemDetail shows the live Countdown component instead.
           // Left blank rather than a hardcoded/misleading label; composing a real one safely would
           // need a shared non-mixed-language formatter (see i18n.tsx's anti-pattern note on baking
           // translated words together with numbers in one string).
           timeLeftLabel: "",
           endsAt,
-          ticketsSold: raw.ticketsSold ?? 0,
-          ticketsTotal: raw.ticketsTotal ?? 100,
+          ticketsSold: Number(raw.ticketsSold ?? 0),
+          ticketsTotal: Number(raw.ticketsTotal ?? 100),
           watchlisted: false, // real value comes from App via props, not this fetch
-          isPaused: raw.isPaused,
-          status: raw.status,
+          isPaused: typeof raw.isPaused === "boolean" ? raw.isPaused : undefined,
+          status: typeof raw.status === "string" ? raw.status : undefined,
           valueUsd: raw.valueUsd != null ? Number(raw.valueUsd) : undefined,
           rerollThreshold: raw.rerollThreshold != null ? Number(raw.rerollThreshold) : undefined,
           drawSeedHash: typeof raw.drawSeedHash === "string" ? raw.drawSeedHash : undefined,
         };
 
       setItem(mappedItem);
-      setMsRemaining(Math.max(0, endsAt - Date.now()));
     } catch {
       if (initial) setError(strings.itemDetail.loadError);
     } finally {
@@ -165,13 +166,6 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
     return () => clearInterval(interval);
   }, [loadItem]);
 
-  useEffect(() => {
-    if (!item?.endsAt) return;
-    const interval = setInterval(() => {
-      setMsRemaining(Math.max(0, item.endsAt! - Date.now()));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [item?.endsAt]);
 
   if (loading) {
     return (

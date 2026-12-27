@@ -44,9 +44,9 @@ export function Reviews() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [pending, setPending] = useState<PendingAction | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (background = false) => {
     if (!token) return;
-    setLoading(true);
+    if (!background) setLoading(true);
     const results = await Promise.allSettled(
       SECTIONS.map(async ({ kind }) => [kind, await fetchReviewQueue(token, kind)] as const),
     );
@@ -59,12 +59,30 @@ export function Reviews() {
     });
     setQueues(nextQueues);
     setErrors(nextErrors);
-    setSelected(new Set());
+    // Prune selection to items still queued (background polls must not
+    // wipe an in-progress bulk selection).
+    setSelected((prev) => {
+      const alive = new Set(Object.values(nextQueues).flat().map((i) => i.id));
+      return new Set([...prev].filter((id) => alive.has(id)));
+    });
     setLoading(false);
   }, [token]);
 
   useEffect(() => {
     void load();
+    // Light polling + focus refetch (item 28); queues are never TTL-cached,
+    // and background loads don't flip the skeleton on.
+    const refresh = () => {
+      if (document.visibilityState === "visible") void load(true);
+    };
+    const interval = setInterval(refresh, 60_000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [load]);
 
   const matchesSearch = useCallback(
