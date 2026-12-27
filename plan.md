@@ -428,3 +428,97 @@ webhook auth, wallet concurrency, CORS DELETE, etc.) are the parallel backend wo
       pagination) would let the timeline show pending/approved states inline.
 - [ ] Admin stats time series (e.g. `GET /api/admin/stats/timeseries?days=30`) for trend
       charts; current dashboard charts are all-time aggregates only.
+
+## Best-practices programme (27 Dec 2026) — anti-drift checklist for all agents
+
+Source: full audit off main `c352103` (Charlie, read-only, file:line evidence in report
+`best-practices-audit.md` held by waley). Joe: do them ALL. This section is the single
+source of truth mid-work — tick items here as they land, do not invent parallel lists.
+Money invariants never regress: ledger-derived balance, row locks user-then-item,
+idempotency on money writes, rate locked at submission/request, manual flows.
+NEVER cache: balance/ledger, purchase/idempotency checks, top-up/withdrawal/KYC queues,
+notifications/unread, watchlist, auth/me, admin enabled check, draw outcome/seed, and the
+settings rate inside money transactions (display quotes only may TTL-cache).
+Payment instructions <=30s TTL + invalidate on admin change.
+
+### Fix-now (in order)
+- [ ] 1. Outbox claim/lease (`FOR UPDATE SKIP LOCKED` -> processing+claimed_at, lease reaper,
+      mark only with claim token; claim notification pending->sending before Telegram; drop
+      recursive dispatch in executeDraw) + dedupe keys (partial unique where pending/processing,
+      e.g. `execute_draw:{itemId}`) + broadcast idempotency key. Kills duplicate sends/poll branching.
+- [ ] 2. Telegram error classification: parse status/retry_after (honor, don't burn attempt),
+      400/403 terminal, pacing ~25/s global + 1/s per chat, `AbortSignal.timeout(10_000)` on fetch.
+- [ ] 3. Priority lanes (draw > poll > transactional > broadcast/watchlist), bounded concurrency
+      5-10 under rate limiter, claim-until-empty/time-budget per tick, fire-and-forget inline dispatch.
+- [ ] 4. Set-based draw/refund notification fan-out (insert..select join prefs + outbox
+      insert..select, chunked), remove silent 1000-participant cap.
+- [ ] 5. Watchlist alerts: anti-join vs watchlist_alerts, order by ends_at, batch claim
+      insert..select on conflict returning, set-based notify, `(item_id,user_id)` index.
+- [ ] 6. Rate limiting: trusted-proxy IP (raw forwarded headers spoofable on Render), no
+      clear()-all at 10k keys, Retry-After, extend beyond admin login (session, wallet writes,
+      public config, readyz). Persisted pattern like broadcast limit where it matters.
+- [ ] 7. Retry backoff+jitter (30s->15min), last_error, failed/oldest-age in health, admin
+      requeue (DLQ view), cap stranded-draw re-enqueues + alert.
+- [ ] 8. Stars poll: claim+dedupe, increment-and-enqueue in one tx with status guard.
+- [ ] 9. Broadcast chunking (~5k users/tx by telegram_id range or fan-out job; rate check first chunk).
+- [ ] 10. Pool: env DB_POOL_MAX ~5, connect_timeout 10, idle 30, statement 30s, lock 5s,
+      idle-in-tx 30s, SIGTERM graceful `sql.end()`.
+- [ ] 11. Indexes (verify EXPLAIN first): withdrawal_requests(user_id,created_at desc,id),
+      kyc_submissions(user_id,created_at desc), watchlist_items(item_id,user_id),
+      items(ends_at) where open + sold_out/drawing partials, outbox payload/item_id,
+      notifications(status,created_at) where pending, ledger covering include(amount_usd,type),
+      feed expression-order fix, trigram for %q% ILIKE, admin history queues.
+      Boot migrations need CONCURRENTLY path for big tables.
+- [ ] 12. Admin stats: 30-60s cache now; single-pass group-by + (type,created_at) indexes;
+      leaderboard/rank not full-aggregate per request; stream CSV exports.
+- [ ] 13. Balance reads: covering index + lateral aggregates; maintained snapshot in same tx +
+      reconciliation long-term. Never cache authoritative balance.
+- [ ] 14. Caching: in-process TTL 30-60s rate/payment-config/categories/tags/admin stats,
+      15-30s winners/leaderboard, invalidate on admin PUT. HTTP Cache-Control/ETag:
+      payment-config public max-age=30 swr=60; winners/categories/rate private max-age=15;
+      authenticated default no-store. Request-context user row; Promise.all independent reads;
+      fix upsert cache key (name/language) + wholesale clear.
+- [ ] 15. Observability: shared structured logger + requestId everywhere (incl. errors),
+      no PII in paths, error tracking, alerts (5xx, outbox age, readiness), cache/auth-gate
+      readyz detail.
+- [ ] 16. Schema validation per route: reject coercion (`"10"`, `true`->1, `"0x10"`), unknown
+      fields, fallbacks->400; malformed JSON in reviewBody must 400, not approve with defaults.
+- [ ] 17. CI Postgres + migrations so money-path integration tests run; route-level test
+      harness; coverage floor; eslint/format; Dependabot.
+- [ ] 18. Frontend data layer: React Query or keyed cache + AbortController timeout in both
+      api wrappers; dedupe beyond session/payment-config; no out-of-order overwrite.
+
+### Nice-to-have (still do, after fix-now)
+- [ ] 19. Code-splitting: lazy non-feed screens, lazy images + srcSet/resize-proxy, private sourcemaps.
+- [ ] 20. Error envelope: always message+requestId, extras under details, catalogue of codes.
+- [ ] 21. Env validation at boot: formats/lengths (JWT secret >=32), require origins in prod,
+      PORT validated, readiness fails without webhook secret, FE API base no silent "" fallback.
+- [ ] 22. Explicit column lists, kill 55 star-projection sites (shared item column list).
+- [ ] 23. Pagination leftovers: watchlist GET capped + per-user cap, admin queues/items cursor
+      + id tiebreaker, categories bounded.
+- [ ] 24. Delivery staleness TTL per notification type; confirm paused-item deadline semantics.
+- [ ] 25. View counter insert-first on conflict (no for-update serialization); rial settings
+      row `for share` not `for update`.
+- [ ] 26. Dep majors (React/Vite/Vitest), compile backend JS (no tsx in prod), align
+      @types/node with CI Node, consider workspace dedupe of FE deps.
+- [ ] 27. Dedupe helpers (RouteError x2, createDbClient x73, outbox-catch x13), shared types
+      package from schemas, remove 63 dead Hyperdrive cache-bust comments, alias-mount review.
+- [ ] 28. Frontend: React.memo rows, shared ticker (not per-card timers), provider value memo,
+      admin light polling/focus-refetch, kill FE `any`.
+- [ ] 29. Drop redundant prefix indexes after pg_stat check; batched retention (sent outbox,
+      read notifications, audit, item_views); outbox ordering tiebreak.
+- [ ] 30. Daily-limits query batching; sequential independent queries -> Promise.all (items, wallet).
+
+### Already good — do not regress
+Transactional outbox, draw idempotency + stranded reconciler, set-based broadcast/refund
+ledger, bulk ticket insert, lock order, keyset pagination (0 OFFSET), partial indexes,
+parameterized SQL only, bounded Stars polling, prefs at enqueue AND delivery, broadcast
+persisted rate limit, watchlist dedupe PK, body-size limits, fail-closed webhook/env,
+strict TS 0 any backend, lean deps, SHA-pinned CI, visibility-aware FE polling,
+session-exchange dedupe + single 401 retry preserving idempotency key.
+
+### Sequence
+Week 1 queue correctness: 1 -> 2 -> 3 -> 7 (+8). Week 2 DB load: 4,5,10,14,11.
+Week 3 hardening: 6,15,17,16,21. Then nice-to-have; frontend 18/19/28 with next screen work.
+Scale note: single free Render instance sleeps — deadline draws late while asleep;
+external ping / always-on is cheapest deadline-reliability fix (Joe decision, not code).
