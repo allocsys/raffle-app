@@ -32,6 +32,7 @@ interface OverviewProps {
   onOpenListings: () => void;
   onEditListing: (id: string) => void;
   onTogglePause: (id: string) => void;
+  onEndListing: (id: string) => void;
   onDeleteListing: (id: string) => void;
   onCloneListing: (id: string) => void;
   onToggleFeatured: (id: string, isFeatured: boolean) => void;
@@ -200,12 +201,17 @@ export function Overview(props: OverviewProps) {
                   <g key={bar.label}>
                     <text x="0" y={y + 11} fontSize="10.5" fill="var(--text-secondary)">{bar.label}</text>
                     <rect x="108" y={y} width="138" height="14" rx="7" fill="var(--surface-1)" />
-                    <rect x="108" y={y} width={Math.max(bar.fraction > 0 ? 6 : 0, bar.fraction * 138)} height="14" rx="7" fill={colors[i]} />
+                    <rect x="108" y={y} width={Math.max(3, bar.fraction * 138)} height="14" rx="7" fill={colors[i]} />
                     <text x="254" y={y + 11} fontSize="10.5" fontWeight="700" fill="var(--text-primary)">{bar.display}</text>
                   </g>
                 );
               })}
             </svg>
+            {moneyFlowBars(stats).every((b) => b.value === 0) && (
+              <p style={{ fontSize: 12.5, color: "var(--text-secondary)", margin: "6px 0 0" }}>
+                No money movement yet — bars fill in as top-ups and sales land.
+              </p>
+            )}
             <p style={{ fontSize: 12.5, color: "var(--text-muted)", margin: "6px 0 0" }}>
               Sell-through: {formatCount(sellThrough.sold)} / {formatCount(sellThrough.total)} tickets ({sellThrough.pct}%)
             </p>
@@ -231,8 +237,14 @@ export function Overview(props: OverviewProps) {
                         transform="rotate(-90 55 55)" />
                     ))}
                     <text x="55" y="54" textAnchor="middle" fontSize="21" fontWeight="800" fill="var(--text-primary)">{pending}</text>
-                    <text x="55" y="70" textAnchor="middle" fontSize="9" fill="var(--text-muted)">pending</text>
+                    <text x="55" y="70" textAnchor="middle" fontSize="9" fill="var(--text-muted)">{pending === 0 ? "all clear" : "pending"}</text>
                   </svg>
+                  <div>
+                  {pending === 0 && (
+                    <p style={{ margin: "0 0 9px", fontSize: 13.5, color: "var(--teal-text)", fontWeight: 700 }}>
+                      Nothing pending — queues are clear.
+                    </p>
+                  )}
                   <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 9, fontSize: 13.5 }}>
                     {slices.map((slice, i) => (
                       <li key={slice.label} style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -244,6 +256,7 @@ export function Overview(props: OverviewProps) {
                       </li>
                     ))}
                   </ul>
+                  </div>
                 </div>
               );
             })()}
@@ -271,6 +284,7 @@ export function Overview(props: OverviewProps) {
                 listing={listing}
                 onEdit={props.onEditListing}
                 onTogglePause={props.onTogglePause}
+                onEndListing={props.onEndListing}
                 onDelete={props.onDeleteListing}
                 onClone={props.onCloneListing}
                 onToggleFeatured={props.onToggleFeatured}

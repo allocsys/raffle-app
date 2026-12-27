@@ -8,6 +8,8 @@ import { generateDrawSeed, sha256Hex } from "@/lib/draw/fairness";
 import { isHttpsUrl, isUuid, parseJsonBody } from "@/lib/http";
 import { writeAdminAudit } from "@/lib/audit";
 import { normalizeSlug, normalizeTags } from "@/lib/discovery";
+import { decideEnd, decidePause, decideResume } from "@/lib/adminControl";
+import { dispatchOutbox, enqueueOutbox } from "@/lib/outbox";
 
 export const adminItemsRoute = new Hono<{ Bindings: Env }>();
 
@@ -528,4 +530,113 @@ adminItemsRoute.post("/:id/clone", requireAdminAuth(), async (c) => {
   });
   if (!item) return c.json({ error: "item_not_created" }, 500);
   return c.json({ item: toItemResponse(item) }, 201);
+});
+
+/**
+ * POST /api/admin/items/:id/pause and /resume — explicit, idempotent versions
+ * of the legacy PATCH toggle: pausing a paused item (or resuming a live /
+ * terminal one) returns the current item unchanged. Pausing a non-open item
+ * is 409 cannot_pause_non_open_item; resuming a drawing/sold_out item is
+ * 409 cannot_resume_non_open_item. Audit-logged. -> { item }
+ */
+function pauseResumeHandler(action: "pause" | "resume") {
+  return async (c: {
+    req: { param: (k: string) => string };
+    env: Env;
+    var: { admin: { sub: string } };
+    json: (body: unknown, status?: number) => Response;
+  }) => {
+    const id = c.req.param("id");
+    if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
+    const sql = createDbClient(c.env);
+    const result = await sql.begin(async (tx) => {
+      const [existing] = await tx<ItemRow[]>`select * from items where id = ${id} for update`;
+      if (!existing) return { error: "not_found" as const, status: 404 as const };
+      const decision = action === "pause" ? decidePause(existing) : decideResume(existing);
+      if (decision.action === "conflict") {
+        return { error: decision.error, status: 409 as const };
+      }
+      let item = existing;
+      if (decision.action !== "noop") {
+        const [updated] = await tx<ItemRow[]>`
+          update items set is_paused = ${action === "pause"} where id = ${id} returning *
+        `;
+        if (!updated) return { error: "not_found" as const, status: 404 as const };
+        item = updated;
+      }
+      await writeAdminAudit(tx, {
+        adminId: c.var.admin.sub,
+        action: action === "pause" ? "item.pause" : "item.resume",
+        entityType: "item",
+        entityId: id,
+        metadata: { changed: decision.action !== "noop", status: existing.status },
+      });
+      return { item };
+    });
+    if ("error" in result) return c.json({ error: result.error }, result.status);
+    return c.json({ item: toItemResponse(result.item) });
+  };
+}
+adminItemsRoute.post("/:id/pause", requireAdminAuth(), pauseResumeHandler("pause"));
+adminItemsRoute.post("/:id/resume", requireAdminAuth(), pauseResumeHandler("resume"));
+
+/**
+ * POST /api/admin/items/:id/end — end an open item now through the existing
+ * deadline path: claim to 'drawing' (ends_at pulled to now, pause cleared)
+ * and enqueue execute_draw via the transactional outbox. The consumer draws
+ * when tickets_sold >= reroll_threshold, otherwise refunds every buyer in
+ * full — no direct ledger writes here. Idempotent: drawing/sold_out items
+ * return current state (draw already owned by outbox/reconciler) and
+ * terminal items return their final state. Audit-logged. -> { item }
+ * The returned item is re-read after a best-effort outbox dispatch, so it may
+ * already be completed/rerolled/refunded; if dispatch fails it stays
+ * 'drawing' and the reconciler finishes it.
+ */
+adminItemsRoute.post("/:id/end", requireAdminAuth(), async (c) => {
+  const id = c.req.param("id");
+  if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
+  const sql = createDbClient(c.env);
+  const result = await sql.begin(async (tx) => {
+    const [existing] = await tx<ItemRow[]>`select * from items where id = ${id} for update`;
+    if (!existing) return { error: "not_found" as const, status: 404 as const };
+    const decision = decideEnd(existing);
+    let item = existing;
+    if (decision.action === "end") {
+      const [updated] = await tx<ItemRow[]>`
+        update items
+        set status = 'drawing', is_paused = false, ends_at = least(ends_at, now())
+        where id = ${id} and status = 'open'
+        returning *
+      `;
+      if (!updated) return { error: "not_found" as const, status: 404 as const };
+      item = updated;
+      await enqueueOutbox(tx, { type: "execute_draw", itemId: id });
+    }
+    await writeAdminAudit(tx, {
+      adminId: c.var.admin.sub,
+      action: "item.end",
+      entityType: "item",
+      entityId: id,
+      metadata: {
+        decision: decision.action,
+        status: existing.status,
+        ticketsSold: existing.tickets_sold,
+        rerollThreshold: existing.reroll_threshold,
+        expectedOutcome:
+          decision.action === "end"
+            ? existing.tickets_sold >= existing.reroll_threshold && existing.tickets_sold > 0
+              ? "draw"
+              : "refund"
+            : null,
+      },
+    });
+    return { item, ended: decision.action === "end" };
+  });
+  if ("error" in result) return c.json({ error: result.error }, result.status);
+  if (result.ended) {
+    await dispatchOutbox(sql, c.env).catch((err) => console.error("outbox dispatch", err));
+    const [fresh] = await sql<ItemRow[]>`select * from items where id = ${id} -- cache-bust: now()`;
+    if (fresh) return c.json({ item: toItemResponse(fresh) });
+  }
+  return c.json({ item: toItemResponse(result.item) });
 });

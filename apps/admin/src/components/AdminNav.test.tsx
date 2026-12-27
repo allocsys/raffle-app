@@ -37,13 +37,13 @@ describe("AdminNav", () => {
   it("offers the Reviews tab for manual queues", () => {
     const onChange = vi.fn();
     render(<AdminNav active="overview" onChange={onChange} />);
-    screen.getByText("Reviews").click();
+    screen.getAllByText("Reviews")[0].click();
     expect(onChange).toHaveBeenCalledWith("reviews");
   });
 
   it("shows the pending badge on Reviews only when there is pending work", () => {
     const { rerender } = render(<AdminNav active="overview" onChange={() => {}} pendingCount={7} />);
-    expect(screen.getByText("7")).toBeInTheDocument();
+    expect(screen.getAllByText("7").length).toBeGreaterThan(0);
     rerender(<AdminNav active="overview" onChange={() => {}} pendingCount={0} />);
     expect(screen.queryByText("7")).not.toBeInTheDocument();
   });
@@ -52,7 +52,20 @@ describe("AdminNav", () => {
     mockAdmin = { id: "1", username: "alice", email: "alice@example.com" };
     const onChange = vi.fn();
     render(<AdminNav active="overview" onChange={onChange} />);
-    screen.getByText("Listings").click();
+    screen.getAllByText("Listings")[0].click();
     expect(onChange).toHaveBeenCalledWith("listings");
+  });
+});
+
+describe("AdminNav v2 tabs", () => {
+  it("offers Users and More tabs (bottom bar + desktop share the set)", () => {
+    const onChange = vi.fn();
+    render(<AdminNav active="overview" onChange={onChange} pendingCount={3} />);
+    screen.getAllByText("Users")[0].click();
+    expect(onChange).toHaveBeenCalledWith("users");
+    screen.getAllByText("More")[0].click();
+    expect(onChange).toHaveBeenCalledWith("more");
+    // Badge rendered for both nav variants so it is visible on phone too.
+    expect(screen.getAllByText("3")).toHaveLength(2);
   });
 });

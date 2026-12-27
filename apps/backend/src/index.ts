@@ -21,6 +21,7 @@ import { winnersRoute } from "@/api/routes/winners";
 import { watchlistRoute } from "@/api/routes/watchlist";
 import { activityRoute } from "@/api/routes/activity";
 import { adminUsersRoute } from "@/api/routes/adminUsers";
+import { adminControlRoute } from "@/api/routes/adminControl";
 import { healthRoute } from "@/api/routes/health";
 import { requestLogger } from "@/lib/logging";
 
@@ -72,6 +73,9 @@ app.route("/api/admin/withdrawals", withdrawalsQueueRoute);
 app.route("/api/admin/kyc", kycQueueRoute);
 app.route("/api/admin/stats", adminStatsRoute);
 app.route("/api/admin/users", adminUsersRoute);
+// Admin control: audit log, broadcast, CSV exports (same handlers both mounts).
+app.route("/admin", adminControlRoute);
+app.route("/api/admin", adminControlRoute);
 
 app.get("/healthz", (c) => c.text("ok"));
 app.route("/readyz", healthRoute);

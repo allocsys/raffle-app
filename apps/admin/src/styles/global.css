@@ -287,3 +287,50 @@ input:focus, select:focus, textarea:focus {
   background-size: 200% 100%; animation: skeleton-shimmer 1.4s infinite linear;
 }
 /* Animations always on (Joe, 27 Dec 2026): no prefers-reduced-motion kill switch. */
+
+/* ---------- admin v2 shell: phone bottom tab bar ---------- */
+.header-account { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; flex-shrink: 0; }
+.sign-out-btn { padding: 10px 12px; white-space: nowrap; }
+.tab-icon-wrap { position: relative; display: inline-flex; }
+.tab-badge {
+  position: absolute; top: -8px; inset-inline-end: -14px;
+  min-width: 19px; height: 19px; line-height: 19px; font-size: 11px; padding: 0 5px;
+}
+.bottom-nav { display: none; }
+@media (max-width: 760px) {
+  /* Header is just brand + account: nothing wraps, truncates or squeezes. */
+  .admin-nav { display: none; }
+  .admin-header-inner { flex-wrap: nowrap; gap: 10px; }
+  .user-name { display: none; } /* avatar identifies; full name in More/Settings */
+  .admin-content { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .bottom-nav {
+    position: fixed; inset-inline: 0; bottom: 0; z-index: 60;
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    background: color-mix(in srgb, var(--surface-2) 94%, transparent);
+    backdrop-filter: blur(14px);
+    border-top: 1px solid var(--border);
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+  }
+  .bottom-tab {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    min-height: 54px; border: none; background: none; border-radius: 14px;
+    color: var(--text-secondary); font-size: 11px; font-weight: 700;
+  }
+  .bottom-tab[aria-current="page"] { color: var(--gold-text); background: var(--bg-accent); }
+  .toast-stack { bottom: calc(84px + env(safe-area-inset-bottom)) !important; }
+}
+
+/* ---------- admin v2 management ---------- */
+.section-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.user-row {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  border: none; font: inherit; color: inherit; cursor: pointer; text-align: start;
+  min-height: 64px;
+}
+.user-row[aria-current="true"] { background: color-mix(in srgb, var(--bg-accent) 70%, var(--surface-2)); }
+.fact-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px; margin: 16px 0 0;
+}
+.fact-grid dt { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); }
+.fact-grid dd { margin: 3px 0 0; font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }

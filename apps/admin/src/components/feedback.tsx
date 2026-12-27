@@ -37,6 +37,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={push}>
       {children}
       <div
+        className="toast-stack"
         aria-live="polite"
         style={{
           position: "fixed",

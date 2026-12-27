@@ -16,6 +16,7 @@ interface ListingsProps {
   listings: Listing[];
   onEditListing: (id: string) => void;
   onTogglePause: (id: string) => void;
+  onEndListing: (id: string) => void;
   onDeleteListing: (id: string) => void;
   onCloneListing: (id: string) => void;
   onToggleFeatured: (id: string, isFeatured: boolean) => void;
@@ -134,6 +135,7 @@ export function Listings(props: ListingsProps) {
               listing={listing}
               onEdit={props.onEditListing}
               onTogglePause={props.onTogglePause}
+              onEndListing={props.onEndListing}
               onDelete={props.onDeleteListing}
               onClone={props.onCloneListing}
               onToggleFeatured={props.onToggleFeatured}

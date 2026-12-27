@@ -1,0 +1,312 @@
+// More hub (27 Dec 2026 admin v2): Settings, audit Activity, Broadcast and
+// CSV Export behind one bottom-tab destination on phones (and one desktop
+// nav tab), each a section of this screen so nothing needs a second nav row.
+import { useEffect, useState } from "react";
+import {
+  IconActivity,
+  IconDownload,
+  IconHistory,
+  IconSpeakerphone,
+  IconSettings,
+} from "@tabler/icons-react";
+import { useAuth } from "@/lib/auth";
+import {
+  downloadExport,
+  EXPORT_KINDS,
+  fetchAuditPage,
+  sendBroadcast,
+  validateBroadcast,
+  type AuditEntry,
+  type ExportKind,
+} from "@/lib/management";
+import { ConfirmDialog, useToast } from "@/components/feedback";
+import { Settings } from "@/screens/Settings";
+
+export type MoreSection = "settings" | "activity" | "broadcast" | "export";
+
+const SECTIONS: Array<{ key: MoreSection; label: string; icon: typeof IconSettings }> = [
+  { key: "settings", label: "Settings", icon: IconSettings },
+  { key: "activity", label: "Activity", icon: IconHistory },
+  { key: "broadcast", label: "Broadcast", icon: IconSpeakerphone },
+  { key: "export", label: "Export", icon: IconDownload },
+];
+
+export function More({
+  section,
+  onSectionChange,
+}: {
+  section: MoreSection;
+  onSectionChange: (section: MoreSection) => void;
+}) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">More</h1>
+          <p className="page-sub">Settings, audit activity, broadcasts and data export.</p>
+        </div>
+      </div>
+      <div className="section-tabs" role="group" aria-label="More sections">
+        {SECTIONS.map(({ key, label, icon: Icon }) => (
+          <button
+            key={key}
+            className="chip"
+            aria-pressed={section === key}
+            onClick={() => onSectionChange(key)}
+          >
+            <Icon size={16} stroke={2} aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </div>
+      {section === "settings" && <Settings />}
+      {section === "activity" && <Activity />}
+      {section === "broadcast" && <Broadcast />}
+      {section === "export" && <ExportData />}
+    </div>
+  );
+}
+
+function Activity() {
+  const { token } = useAuth();
+  const [entries, setEntries] = useState<AuditEntry[] | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [nonce, setNonce] = useState(0);
+
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    fetchAuditPage(token)
+      .then((page) => {
+        if (cancelled) return;
+        setEntries(page.entries);
+        setNextCursor(page.nextCursor);
+        setError(null);
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setError(err.message || "Couldn't load activity.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, nonce]);
+
+  async function loadMore() {
+    if (!token || !nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await fetchAuditPage(token, nextCursor);
+      setEntries((prev) => {
+        const seen = new Set((prev ?? []).map((e) => e.id));
+        return [...(prev ?? []), ...page.entries.filter((e) => !seen.has(e.id))];
+      });
+      setNextCursor(page.nextCursor);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't load more activity.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  if (error && entries === null) {
+    return (
+      <div className="alert-error" role="alert" style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+        <span>{error}</span>
+        <button className="btn" onClick={() => setNonce((n) => n + 1)}>Retry</button>
+      </div>
+    );
+  }
+  if (entries === null) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }} role="status" aria-label="Loading activity">
+        {[0, 1, 2].map((i) => <div key={i} className="skeleton" style={{ height: 64 }} />)}
+      </div>
+    );
+  }
+  if (entries.length === 0) {
+    return (
+      <div className="empty-state">
+        <IconActivity size={30} stroke={1.5} style={{ marginBottom: 8 }} />
+        <p style={{ margin: 0, fontSize: 14 }}>No admin activity recorded yet.</p>
+      </div>
+    );
+  }
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div className="row-list">
+        {entries.map((entry) => (
+          <div key={entry.id} className="row-item">
+            <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
+              <strong style={{ fontSize: 14 }}>{humanizeAction(entry.action)}</strong>
+              {entry.target && <span className="pill pill-violet">{entry.target}</span>}
+              <span style={{ marginInlineStart: "auto", fontSize: 12, color: "var(--text-muted)", whiteSpace: "nowrap" }}>
+                {entry.createdAt ? new Date(entry.createdAt).toLocaleString() : ""}
+              </span>
+            </div>
+            {(entry.actor || entry.detail) && (
+              <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
+                {entry.actor ? `by ${entry.actor}` : ""}
+                {entry.actor && entry.detail ? " · " : ""}
+                {entry.detail ?? ""}
+              </p>
+            )}
+          </div>
+        ))}
+      </div>
+      {error && <p className="alert-error" role="alert">{error}</p>}
+      {nextCursor && (
+        <button className="btn" onClick={() => void loadMore()} disabled={loadingMore} style={{ alignSelf: "center" }}>
+          {loadingMore ? "Loading…" : "Load more"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** "user.balance_adjusted" -> "User balance adjusted". */
+export function humanizeAction(action: string): string {
+  const words = action.replace(/[._-]+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "Activity";
+}
+
+function Broadcast() {
+  const { token } = useAuth();
+  const toast = useToast();
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function doSend() {
+    if (!token) return;
+    const parsed = validateBroadcast(title, body);
+    if (!parsed.ok) return;
+    setBusy(true);
+    try {
+      const recipients = await sendBroadcast(token, parsed.value.title, parsed.value.body);
+      toast(
+        "success",
+        recipients === null
+          ? "Broadcast sent."
+          : `Broadcast sent to ${recipients.toLocaleString()} recipient${recipients === 1 ? "" : "s"}.`,
+      );
+      setTitle("");
+      setBody("");
+      setConfirming(false);
+    } catch (err) {
+      toast("error", err instanceof Error ? err.message : "Couldn't send broadcast.");
+      setConfirming(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card" style={{ padding: 18 }} aria-label="Broadcast message">
+      <h2 className="section-title" style={{ marginBottom: 6 }}>Broadcast to all users</h2>
+      <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: "0 0 14px", lineHeight: 1.5 }}>
+        Sends a notification to every player. This can't be unsent — check the wording first.
+      </p>
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <span className="field-label">Title</span>
+          <input
+            className="input"
+            value={title}
+            maxLength={120}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="e.g. New raffle just dropped 🎟️"
+          />
+          <span className="field-hint">{title.trim().length}/120</span>
+        </label>
+        <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <span className="field-label">Message</span>
+          <textarea
+            className="input"
+            value={body}
+            maxLength={2000}
+            rows={4}
+            onChange={(e) => setBody(e.target.value)}
+            placeholder="What should players know?"
+            style={{ resize: "vertical" }}
+          />
+          <span className="field-hint">{body.trim().length}/2000</span>
+        </label>
+        {formError && <p className="alert-error" role="alert" style={{ margin: 0 }}>{formError}</p>}
+        <button
+          className="btn btn-gold"
+          disabled={busy}
+          style={{ alignSelf: "flex-start" }}
+          onClick={() => {
+            const parsed = validateBroadcast(title, body);
+            if (!parsed.ok) {
+              setFormError(parsed.error);
+              return;
+            }
+            setFormError(null);
+            setConfirming(true);
+          }}
+        >
+          <IconSpeakerphone size={16} stroke={2} /> Review &amp; send
+        </button>
+      </div>
+      {confirming && (
+        <ConfirmDialog
+          request={{
+            title: "Send this broadcast?",
+            body: `“${title.trim()}” — ${body.trim()}`,
+            confirmLabel: "Send to everyone",
+          }}
+          busy={busy}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => void doSend()}
+        />
+      )}
+    </section>
+  );
+}
+
+function ExportData() {
+  const { token } = useAuth();
+  const toast = useToast();
+  const [busyKind, setBusyKind] = useState<ExportKind | null>(null);
+
+  async function doExport(kind: ExportKind, label: string) {
+    if (!token || busyKind) return;
+    setBusyKind(kind);
+    try {
+      await downloadExport(token, kind);
+      toast("success", `${label} export downloaded.`);
+    } catch (err) {
+      toast("error", err instanceof Error ? err.message : `Couldn't export ${label.toLowerCase()}.`);
+    } finally {
+      setBusyKind(null);
+    }
+  }
+
+  return (
+    <section className="card" style={{ padding: 18 }} aria-label="Export data">
+      <h2 className="section-title" style={{ marginBottom: 6 }}>Export CSV</h2>
+      <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: "0 0 14px", lineHeight: 1.5 }}>
+        Downloads are generated by the server with your admin session — treat the files as
+        sensitive player/financial data.
+      </p>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
+        {EXPORT_KINDS.map(({ kind, label }) => (
+          <button
+            key={kind}
+            className="btn"
+            disabled={busyKind !== null}
+            onClick={() => void doExport(kind, label)}
+          >
+            <IconDownload size={16} stroke={2} />
+            {busyKind === kind ? "Preparing…" : label}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}

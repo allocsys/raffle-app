@@ -4,11 +4,12 @@ import { AdminNav, type AdminTab } from "@/components/AdminNav";
 import { Login } from "@/screens/Login";
 import { Overview } from "@/screens/Overview";
 import { Listings } from "@/screens/Listings";
-import { Settings } from "@/screens/Settings";
+import { Users } from "@/screens/Users";
+import { More, type MoreSection } from "@/screens/More";
 import { Reviews } from "@/screens/Reviews";
 import { ListingForm } from "@/screens/ListingForm";
 import type { Listing } from "@/lib/listings";
-import { fetchListings, togglePauseListing, deleteListing, cloneListing, setListingFeatured } from "@/lib/itemsApi";
+import { fetchListings, pauseListing, resumeListing, endListing, deleteListing, cloneListing, setListingFeatured } from "@/lib/itemsApi";
 import { fetchStats, type PlatformStats } from "@/lib/reviewsApi";
 import { pendingTotal } from "@/lib/charts";
 import { ConfirmDialog, ToastProvider, useToast } from "@/components/feedback";
@@ -43,6 +44,8 @@ function AppInner() {
   const [deleteTarget, setDeleteTarget] = useState<Listing | null>(null);
   const [pauseTarget, setPauseTarget] = useState<Listing | null>(null);
   const [cloneTarget, setCloneTarget] = useState<Listing | null>(null);
+  const [endTarget, setEndTarget] = useState<Listing | null>(null);
+  const [moreSection, setMoreSection] = useState<MoreSection>("settings");
   // Stats live here so the nav pending badge and Overview share one fetch;
   // refreshed on tab change (e.g. after clearing review queues).
   const [stats, setStats] = useState<PlatformStats | null>(null);
@@ -112,10 +115,14 @@ function AppInner() {
     if (!token) return;
     setActionError(null);
     try {
-      const updated = await togglePauseListing(token, id);
-      setListings((prev) => prev.map((l) => (l.id === id ? updated : l)));
+      const listing = listings.find((l) => l.id === id);
+      const updated = listing?.status === "paused"
+        ? await resumeListing(token, id)
+        : await pauseListing(token, id);
+      if (updated) setListings((prev) => prev.map((l) => (l.id === id ? updated : l)));
+      else loadListings(token);
       setPauseTarget(null);
-      toast("success", updated.status === "paused" ? "Listing paused." : "Listing resumed.");
+      toast("success", listing?.status === "paused" ? "Listing resumed." : "Listing paused.");
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Couldn't pause/resume listing.");
     }
@@ -167,6 +174,25 @@ function AppInner() {
     }
   }
 
+  function handleEndListing(id: string) {
+    setEndTarget(listings.find((l) => l.id === id) ?? null);
+  }
+
+  async function confirmEndListing() {
+    if (!token || !endTarget) return;
+    try {
+      const { listing: updated, outcome } = await endListing(token, endTarget.id);
+      if (updated) setListings((prev) => prev.map((l) => (l.id === endTarget.id ? updated : l)));
+      else loadListings(token);
+      toast("success", outcome ? `Listing ended: ${outcome}.` : "Listing ended.");
+      setEndTarget(null);
+      loadStats(token);
+    } catch (err) {
+      toast("error", err instanceof Error ? err.message : "Couldn't end listing.");
+      setEndTarget(null);
+    }
+  }
+
   async function handleToggleFeatured(id: string, isFeatured: boolean) {
     if (!token) return;
     try {
@@ -188,7 +214,8 @@ function AppInner() {
     // Reviews/Settings do not depend on listings; a listings failure must not
     // block manual top-up/withdrawal/KYC review.
     if (activeTab === "reviews") return <Reviews />;
-    if (activeTab === "settings") return <Settings />;
+    if (activeTab === "users") return <Users />;
+    if (activeTab === "more") return <More section={moreSection} onSectionChange={setMoreSection} />;
     if (isLoadingListings) {
       return (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }} role="status" aria-label="Loading listings">
@@ -221,6 +248,7 @@ function AppInner() {
             onOpenListings={() => setActiveTab("listings")}
             onEditListing={handleEditListing}
             onTogglePause={handleTogglePause}
+            onEndListing={handleEndListing}
             onDeleteListing={handleDeleteListing}
             onCloneListing={handleCloneListing}
             onToggleFeatured={handleToggleFeatured}
@@ -233,6 +261,7 @@ function AppInner() {
             listings={listings}
             onEditListing={handleEditListing}
             onTogglePause={handleTogglePause}
+            onEndListing={handleEndListing}
             onDeleteListing={handleDeleteListing}
             onCloneListing={handleCloneListing}
             onToggleFeatured={handleToggleFeatured}
@@ -296,6 +325,18 @@ function AppInner() {
           }}
           onCancel={() => setCloneTarget(null)}
           onConfirm={() => void confirmCloneListing()}
+        />
+      )}
+      {endTarget && (
+        <ConfirmDialog
+          request={{
+            title: "End this listing now?",
+            body: `"${endTarget.title}" ends immediately: if the reroll threshold is met the draw runs, otherwise ticket holders are refunded. This can't be undone.`,
+            confirmLabel: "End listing",
+            danger: true,
+          }}
+          onCancel={() => setEndTarget(null)}
+          onConfirm={() => void confirmEndListing()}
         />
       )}
     </div>

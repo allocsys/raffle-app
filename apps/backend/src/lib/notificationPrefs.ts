@@ -24,8 +24,10 @@ export function notificationCategory(type: string): NotificationCategory {
   ) {
     return "drawResults";
   }
-  if (type.startsWith("marketing") || type.startsWith("promo")) return "marketing";
-  // topup_*, withdrawal_*, kyc_*, referral_*, first_charge_* and anything unknown:
+  if (type === "announcement" || type.startsWith("marketing") || type.startsWith("promo"))
+    return "marketing";
+  // topup_*, withdrawal_*, kyc_*, referral_*, first_charge_*, admin_adjustment
+  // and anything unknown:
   // money/account activity, on by default.
   return "walletActivity";
 }

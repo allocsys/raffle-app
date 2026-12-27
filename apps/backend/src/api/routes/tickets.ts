@@ -46,7 +46,9 @@ ticketsRoute.post("/:itemId/tickets", requireAuth("write"), async (c) => {
   const sql = createDbClient(c.env);
   try {
     const result = await sql.begin(async (tx) => {
-      await tx`select telegram_id from users where telegram_id = ${telegramUser.id} for update`;
+      const [buyer] = await tx<{ banned_at: Date | null }[]>`
+        select banned_at from users where telegram_id = ${telegramUser.id} for update
+      `;
 
       const [prior] = await tx<{ reference_id: string | null; metadata: Record<string, unknown> }[]>`
         select reference_id, metadata from wallet_transactions
@@ -63,6 +65,9 @@ ticketsRoute.post("/:itemId/tickets", requireAuth("write"), async (c) => {
         };
       }
 
+      // Banned users cannot buy (403 account_suspended); an idempotent replay
+      // above still returns the original purchase. Reads are unaffected.
+      if (buyer?.banned_at) throw new RouteError(403, "account_suspended");
       const [item] = await tx<ItemRow[]>`select * from items where id = ${itemId} for update`;
       if (!item) throw new RouteError(404, "item_not_found");
       if (item.status !== "open") throw new RouteError(409, "item_not_open");

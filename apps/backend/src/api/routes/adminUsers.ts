@@ -4,6 +4,15 @@ import { createDbClient } from "@/lib/db/client";
 import { requireAdminAuth } from "@/api/middleware/adminAuth";
 import { escapeLike } from "@/lib/discovery";
 import { isIsoDateString, pageResult, parsePageParams } from "@/lib/pagination";
+import { isValidIdempotencyKey, parseJsonBody } from "@/lib/http";
+import {
+  adjustmentIdempotencyKey,
+  applyAdjustment,
+  parseAdjustBalance,
+  parseBan,
+} from "@/lib/adminControl";
+import { writeAdminAudit } from "@/lib/audit";
+import { dispatchOutbox, enqueueNotification } from "@/lib/outbox";
 
 export const adminUsersRoute = new Hono<{ Bindings: Env }>();
 
@@ -15,6 +24,8 @@ interface AdminUserRow {
   language_code: string | null;
   kyc_status: string;
   referral_code: string | null;
+  banned_at: Date | null;
+  ban_reason: string | null;
   created_at: Date;
   balance_usd: string;
   tickets_count: string;
@@ -24,7 +35,7 @@ interface AdminUserRow {
 type Sql = ReturnType<typeof createDbClient>;
 const userSelect = (sql: Sql) => sql`
   u.telegram_id, u.username, u.first_name, u.last_name, u.language_code,
-  u.kyc_status, u.referral_code, u.created_at,
+  u.kyc_status, u.referral_code, u.banned_at, u.ban_reason, u.created_at,
   coalesce((select sum(amount_usd) from wallet_transactions w
     where w.user_id = u.telegram_id), 0) as balance_usd,
   (select count(*) from tickets t where t.user_id = u.telegram_id) as tickets_count,
@@ -42,6 +53,10 @@ function toAdminUser(r: AdminUserRow) {
     languageCode: r.language_code,
     kycStatus: r.kyc_status,
     referralCode: r.referral_code,
+    // Admin-only ban state (migration 0014); never exposed on user-facing routes.
+    banned: r.banned_at !== null,
+    bannedAt: r.banned_at ? new Date(r.banned_at).getTime() : null,
+    banReason: r.ban_reason,
     balanceUsd: Number(r.balance_usd),
     ticketsCount: Number(r.tickets_count),
     referredCount: Number(r.referred_count),
@@ -137,5 +152,188 @@ adminUsersRoute.get("/:telegramId", requireAdminAuth(), async (c) => {
       referralEarnedUsd: num("referral_earned_usd"),
       ticketSpendUsd: num("ticket_spend_usd"),
     },
+  });
+});
+
+/**
+ * POST /api/admin/users/:id/adjust-balance { amountUsd, reason }
+ * Header: Idempotency-Key (required, 8-128 chars).
+ * :id is the Telegram ID, consistent with GET /api/admin/users/:telegramId.
+ * Signed cent amount; a debit never takes the balance below zero
+ * (400 insufficient_balance). Writes one 'admin_adjustment' ledger row under
+ * the user row lock; replaying the same key + payload returns the original
+ * result with no second ledger row, the same key with a different payload is
+ * 409 idempotency_key_reused_with_different_request. Audit-logged; the user
+ * is notified (walletActivity preference honoured).
+ * -> { userId, balanceUsd, adjustmentUsd }
+ */
+adminUsersRoute.post("/:id/adjust-balance", requireAdminAuth(), async (c) => {
+  const id = c.req.param("id");
+  if (!/^\d{1,19}$/.test(id)) return c.json({ error: "invalid_id" }, 400);
+  const body = await parseJsonBody<Record<string, unknown>>(c.req);
+  if (!body) return c.json({ error: "invalid_json" }, 400);
+  const parsed = parseAdjustBalance(body);
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  const clientKey = c.req.header("Idempotency-Key");
+  if (!isValidIdempotencyKey(clientKey)) {
+    return c.json(
+      { error: "idempotency_key_required", message: "Send an Idempotency-Key header (8-128 chars)." },
+      400,
+    );
+  }
+  const { amountUsd, reason } = parsed.value;
+  const ledgerKey = adjustmentIdempotencyKey(clientKey);
+  const sql = createDbClient(c.env);
+  const result = await sql.begin(async (tx) => {
+    const [user] = await tx<{ telegram_id: string }[]>`
+      select telegram_id from users where telegram_id = ${id}::bigint for update
+    `;
+    if (!user) return { error: "not_found" as const, status: 404 as const };
+
+    const [prior] = await tx<
+      { amount_usd: string; metadata: Record<string, unknown> }[]
+    >`
+      select amount_usd, metadata from wallet_transactions
+      where user_id = ${id}::bigint and idempotency_key = ${ledgerKey}
+    `;
+    if (prior) {
+      const samePayload =
+        Number(prior.amount_usd) === amountUsd && prior.metadata?.reason === reason;
+      if (!samePayload) {
+        return {
+          error: "idempotency_key_reused_with_different_request" as const,
+          status: 409 as const,
+        };
+      }
+      return {
+        userId: id,
+        balanceUsd: Number(prior.metadata?.balanceAfterUsd ?? 0),
+        adjustmentUsd: amountUsd,
+        replay: true,
+      };
+    }
+
+    const [wallet] = await tx<{ balance: string }[]>`
+      select coalesce(sum(amount_usd), 0) as balance
+      from wallet_transactions where user_id = ${id}::bigint
+    `;
+    const applied = applyAdjustment(Number(wallet?.balance ?? 0), amountUsd);
+    if (!applied.ok) {
+      return {
+        error: "insufficient_balance" as const,
+        status: 400 as const,
+        balanceUsd: Number(wallet?.balance ?? 0),
+      };
+    }
+    await tx`
+      insert into wallet_transactions (user_id, amount_usd, type, idempotency_key, metadata)
+      values (${id}::bigint, ${amountUsd}, 'admin_adjustment', ${ledgerKey},
+              ${tx.json({ reason, adminId: c.var.admin.sub, balanceAfterUsd: applied.balanceUsd })})
+    `;
+    await writeAdminAudit(tx, {
+      adminId: c.var.admin.sub,
+      action: "user.adjust_balance",
+      entityType: "user",
+      entityId: id,
+      metadata: { amountUsd, reason, balanceAfterUsd: applied.balanceUsd },
+    });
+    await enqueueNotification(tx, {
+      userId: id,
+      type: "admin_adjustment",
+      title: "Balance adjusted",
+      body: `An admin ${amountUsd >= 0 ? "credited" : "debited"} $${Math.abs(amountUsd).toFixed(2)} ${amountUsd >= 0 ? "to" : "from"} your wallet. Reason: ${reason}. New balance: $${applied.balanceUsd.toFixed(2)}.`,
+      metadata: { amountUsd, balanceAfterUsd: applied.balanceUsd },
+    });
+    return { userId: id, balanceUsd: applied.balanceUsd, adjustmentUsd: amountUsd, replay: false };
+  });
+  if ("error" in result) {
+    return c.json(
+      result.error === "insufficient_balance"
+        ? { error: result.error, balanceUsd: result.balanceUsd }
+        : { error: result.error },
+      result.status,
+    );
+  }
+  if (!result.replay) {
+    await dispatchOutbox(sql, c.env).catch((err) => console.error("outbox dispatch", err));
+  }
+  return c.json({
+    userId: result.userId,
+    balanceUsd: result.balanceUsd,
+    adjustmentUsd: result.adjustmentUsd,
+  });
+});
+
+/**
+ * POST /api/admin/users/:id/ban { banned: boolean, reason? }
+ * :id is the Telegram ID. Banned users are blocked from buying tickets,
+ * top-ups, and withdrawals (403 account_suspended); reads keep working.
+ * Pending top-ups/withdrawals are left untouched and remain admin-actionable
+ * (money already held/claimed is never auto-cancelled). Unban clears
+ * banned_at/ban_reason. Repeat ban/unban is safe. Audit-logged.
+ * -> { userId, banned, bannedAt, banReason } (bannedAt epoch ms, as in list/detail)
+ */
+adminUsersRoute.post("/:id/ban", requireAdminAuth(), async (c) => {
+  const id = c.req.param("id");
+  if (!/^\d{1,19}$/.test(id)) return c.json({ error: "invalid_id" }, 400);
+  const body = await parseJsonBody<Record<string, unknown>>(c.req);
+  if (!body) return c.json({ error: "invalid_json" }, 400);
+  const parsed = parseBan(body);
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  const { banned, reason } = parsed.value;
+  const sql = createDbClient(c.env);
+  const result = await sql.begin(async (tx) => {
+    const [user] = await tx<{ telegram_id: string; banned_at: Date | null }[]>`
+      select telegram_id, banned_at from users where telegram_id = ${id}::bigint for update
+    `;
+    if (!user) return { error: "not_found" as const, status: 404 as const };
+    const wasBanned = user.banned_at !== null;
+    const [updated] = banned
+      ? await tx<{ banned_at: Date | null; ban_reason: string | null }[]>`
+          update users
+          set banned_at = coalesce(banned_at, now()), ban_reason = ${reason}
+          where telegram_id = ${id}::bigint
+          returning banned_at, ban_reason
+        `
+      : await tx<{ banned_at: Date | null; ban_reason: string | null }[]>`
+          update users set banned_at = null, ban_reason = null
+          where telegram_id = ${id}::bigint
+          returning banned_at, ban_reason
+        `;
+    await writeAdminAudit(tx, {
+      adminId: c.var.admin.sub,
+      action: banned ? "user.ban" : "user.unban",
+      entityType: "user",
+      entityId: id,
+      metadata: { reason, wasBanned },
+    });
+    if (banned !== wasBanned) {
+      await enqueueNotification(tx, {
+        userId: id,
+        type: banned ? "account_suspended" : "account_restored",
+        title: banned ? "Account suspended" : "Account restored",
+        body: banned
+          ? `Your account has been suspended. Ticket purchases, top-ups, and withdrawals are disabled.${reason ? ` Reason: ${reason}.` : ""}`
+          : "Your account suspension has been lifted.",
+        metadata: {},
+      });
+    }
+    return {
+      userId: id,
+      banned,
+      bannedAt: updated?.banned_at ? new Date(updated.banned_at).getTime() : null,
+      banReason: updated?.ban_reason ?? null,
+      changed: banned !== wasBanned,
+    };
+  });
+  if ("error" in result) return c.json({ error: result.error }, result.status);
+  if (result.changed) {
+    await dispatchOutbox(sql, c.env).catch((err) => console.error("outbox dispatch", err));
+  }
+  return c.json({
+    userId: result.userId,
+    banned: result.banned,
+    bannedAt: result.bannedAt,
+    banReason: result.banReason,
   });
 });
