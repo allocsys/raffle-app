@@ -1,0 +1,15 @@
+# pong
+
+Pings the backend's `/healthz` every 10 minutes so Render's free web service
+doesn't sleep and deadline draws and refunds run on time.
+
+Deploy once (needs a Cloudflare account):
+
+    cd apps/pong
+    npx wrangler@4 deploy
+
+Check it under Workers > raffle-pong > Observability.
+
+Render gives each workspace 750 free instance hours a month, and one service
+kept awake uses up to 744. A second free web service in the same workspace
+would exhaust them. Delete this Worker after moving to a paid plan.
