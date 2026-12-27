@@ -273,6 +273,18 @@ function AppInner() {
       );
     if (activeTab === "users") return <Users />;
     if (activeTab === "system") return <System section={route.system} onSectionChange={(system) => navigate({ system })} />;
+    // Overview runs on stats, so a slow or failed listings load doesn't block it.
+    if (activeTab === "overview")
+      return (
+        <Overview
+          listings={isLoadingListings || loadError ? null : listings}
+          stats={stats}
+          statsError={statsError}
+          onRetryStats={() => token && loadStats(token)}
+          onOpenQueue={(review) => navigate({ tab: "reviews", review })}
+          onNewListing={handleNewListing}
+        />
+      );
     if (isLoadingListings) {
       return (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }} role="status" aria-label="Loading listings">
@@ -294,24 +306,6 @@ function AppInner() {
     }
 
     switch (activeTab) {
-      case "overview":
-        return (
-          <Overview
-            listings={listings}
-            stats={stats}
-            statsError={statsError}
-            onRetryStats={() => token && loadStats(token)}
-            onOpenQueue={(review) => navigate({ tab: "reviews", review })}
-            onOpenListings={() => navigate({ tab: "listings" })}
-            onEditListing={handleEditListing}
-            onTogglePause={handleTogglePause}
-            onEndListing={handleEndListing}
-            onDeleteListing={handleDeleteListing}
-            onCloneListing={handleCloneListing}
-            onToggleFeatured={handleToggleFeatured}
-            onNewListing={handleNewListing}
-          />
-        );
       case "listings":
         return (
           <Listings
