@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import type postgres from "postgres";
 import type { AppEnv } from "@/lib/appEnv";
 import { db, type DbClient } from "@/lib/db/client";
 import type { PlatformSettingsRow } from "@/lib/db/types";
@@ -7,6 +8,8 @@ import { requireAdminAuth } from "@/api/middleware/adminAuth";
 import { parseSchemaBody } from "@/lib/schema";
 import { writeAdminAudit } from "@/lib/audit";
 import { invalidateSettingsDisplayCache } from "@/lib/displayCache";
+import { sponsorEconomicsFromSettings } from "@/lib/campaigns";
+import type { SponsorEconomicsSettings } from "@/lib/sponsor";
 import {
   parsePaymentConfigUpdate,
   paymentConfigFromRow,
@@ -53,6 +56,7 @@ function toSettingsResponse(row: PlatformSettingsRow & { updated_by_username: st
     defaultMarginPct: Number(row.default_margin_pct) * FRACTION_TO_PERCENT,
     starsToUsdRate: Number(row.stars_to_usd_rate),
     referralBonusUsd: Number(row.referral_bonus_usd),
+    sponsorEconomics: sponsorEconomicsFromSettings(row),
     ...toPaymentConfigResponse(paymentConfigFromRow(row)),
     updatedBy: row.updated_by_username, // null until the first real admin saves a change
     updatedAt: row.updated_at.toISOString(),
@@ -80,6 +84,7 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
     supportUsername: { type: "string", nullable: true, error: "invalid_support_username" },
     supportTelegramUsername: { type: "string", nullable: true, error: "invalid_support_username" },
     termsUrl: { type: "string", nullable: true, error: "invalid_terms_url" },
+    sponsorEconomics: { type: "object", error: "invalid_sponsor_economics" },
   });
   if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
   const body = parsedBody.body;
@@ -159,6 +164,17 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
     paymentConfig = parsed.value;
     paymentConfigChanged = parsed.changedFields;
   }
+  let sponsorEconomics: SponsorEconomicsSettings | null = null;
+  if (body.sponsorEconomics !== undefined) {
+    const current = await loadSettingsWithUpdaterName(sql);
+    if (!current) return c.json({ error: "settings_not_seeded" }, 500);
+    const parsed = parseSponsorEconomicsUpdate(
+      body.sponsorEconomics as Record<string, unknown>,
+      sponsorEconomicsFromSettings(current),
+    );
+    if (!parsed.ok) return c.json({ error: "invalid_sponsor_economics" }, 400);
+    sponsorEconomics = parsed.value;
+  }
   await sql.begin(async (tx) => {
     await tx`
       update platform_settings
@@ -175,6 +191,7 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
           updated_at = now()
       where id = true
     `;
+    if (sponsorEconomics) await applySponsorEconomics(tx, sponsorEconomics, admin.sub);
     await writeAdminAudit(tx, {
       adminId: admin.sub,
       action: "settings.update",
@@ -247,4 +264,135 @@ adminSettingsRoute.put("/payment-config", requireAdminAuth(), async (c) => {
     });
   });
   return c.json(toPaymentConfigResponse(config));
+});
+
+// ---------- Raffle Hub sponsor economics (P1) ----------
+// GET/PUT /api/admin/settings/sponsor-economics (also /admin/settings/...)
+// Partial update; omitted fields keep stored values. Bounds keep the
+// economics sane and quote math exact (whole-percent margin, bps share).
+const SPONSOR_ECONOMICS_FIELDS = [
+  "marginPct",
+  "shareBps",
+  "minPrizeUsd",
+  "maxPrizeUsd",
+  "newSponsorMaxPrizeUsd",
+  "newSponsorWeeklyCap",
+  "weeklyCap",
+  "minDurationDays",
+  "maxDurationDays",
+  "escrowExpiryHours",
+  "listingFeeUsd",
+] as const;
+
+export function parseSponsorEconomicsUpdate(
+  body: Record<string, unknown>,
+  current: SponsorEconomicsSettings,
+): { ok: true; value: SponsorEconomicsSettings; changedFields: string[] } | { ok: false } {
+  const value = { ...current };
+  const changedFields: string[] = [];
+  for (const [key, raw] of Object.entries(body)) {
+    if (!(SPONSOR_ECONOMICS_FIELDS as readonly string[]).includes(key)) return { ok: false };
+    if (typeof raw !== "number" || !Number.isFinite(raw)) return { ok: false };
+    (value as Record<string, number>)[key] = raw;
+    changedFields.push(key);
+  }
+  const centsExact = (n: number) => Math.abs(n * 100 - Math.round(n * 100)) <= 1e-4;
+  const valid =
+    Number.isInteger(value.marginPct) &&
+    value.marginPct >= 0 &&
+    value.marginPct <= 200 &&
+    Number.isInteger(value.shareBps) &&
+    value.shareBps >= 0 &&
+    value.shareBps <= 10_000 &&
+    centsExact(value.minPrizeUsd) &&
+    value.minPrizeUsd > 0 &&
+    centsExact(value.maxPrizeUsd) &&
+    value.maxPrizeUsd >= value.minPrizeUsd &&
+    value.maxPrizeUsd <= 1_000_000 &&
+    centsExact(value.newSponsorMaxPrizeUsd) &&
+    value.newSponsorMaxPrizeUsd >= value.minPrizeUsd &&
+    value.newSponsorMaxPrizeUsd <= value.maxPrizeUsd &&
+    Number.isInteger(value.newSponsorWeeklyCap) &&
+    value.newSponsorWeeklyCap >= 0 &&
+    value.newSponsorWeeklyCap <= 100 &&
+    Number.isInteger(value.weeklyCap) &&
+    value.weeklyCap >= value.newSponsorWeeklyCap &&
+    value.weeklyCap <= 100 &&
+    Number.isInteger(value.minDurationDays) &&
+    value.minDurationDays >= 1 &&
+    Number.isInteger(value.maxDurationDays) &&
+    value.maxDurationDays >= value.minDurationDays &&
+    value.maxDurationDays <= 365 &&
+    Number.isInteger(value.escrowExpiryHours) &&
+    value.escrowExpiryHours >= 1 &&
+    value.escrowExpiryHours <= 24 * 30 &&
+    centsExact(value.listingFeeUsd) &&
+    value.listingFeeUsd >= 0 &&
+    value.listingFeeUsd <= value.minPrizeUsd;
+  return valid ? { ok: true, value, changedFields } : { ok: false };
+}
+
+async function applySponsorEconomics(
+  tx: postgres.TransactionSql,
+  economics: SponsorEconomicsSettings,
+  adminId: string,
+): Promise<void> {
+  await tx`
+    update platform_settings set
+      sponsor_margin_pct = ${economics.marginPct / FRACTION_TO_PERCENT},
+      sponsor_share_bps = ${economics.shareBps},
+      sponsor_min_prize_usd = ${economics.minPrizeUsd},
+      sponsor_max_prize_usd = ${economics.maxPrizeUsd},
+      sponsor_new_max_prize_usd = ${economics.newSponsorMaxPrizeUsd},
+      sponsor_new_weekly_cap = ${economics.newSponsorWeeklyCap},
+      sponsor_weekly_cap = ${economics.weeklyCap},
+      sponsor_min_duration_days = ${economics.minDurationDays},
+      sponsor_max_duration_days = ${economics.maxDurationDays},
+      sponsor_escrow_expiry_hours = ${economics.escrowExpiryHours},
+      sponsor_listing_fee_usd = ${economics.listingFeeUsd},
+      updated_by = ${adminId}, updated_at = now()
+    where id = true
+  `;
+}
+
+adminSettingsRoute.get("/sponsor-economics", requireAdminAuth(), async (c) => {
+  const sql = db(c);
+  const row = await loadSettingsWithUpdaterName(sql);
+  if (!row) return c.json({ error: "settings_not_seeded" }, 500);
+  return c.json({ sponsorEconomics: sponsorEconomicsFromSettings(row) });
+});
+
+adminSettingsRoute.put("/sponsor-economics", requireAdminAuth(), async (c) => {
+  const parsedBody = await parseSchemaBody(c.req, {
+    marginPct: { type: "number", error: "invalid_sponsor_economics" },
+    shareBps: { type: "integer", error: "invalid_sponsor_economics" },
+    minPrizeUsd: { type: "number", error: "invalid_sponsor_economics" },
+    maxPrizeUsd: { type: "number", error: "invalid_sponsor_economics" },
+    newSponsorMaxPrizeUsd: { type: "number", error: "invalid_sponsor_economics" },
+    newSponsorWeeklyCap: { type: "integer", error: "invalid_sponsor_economics" },
+    weeklyCap: { type: "integer", error: "invalid_sponsor_economics" },
+    minDurationDays: { type: "integer", error: "invalid_sponsor_economics" },
+    maxDurationDays: { type: "integer", error: "invalid_sponsor_economics" },
+    escrowExpiryHours: { type: "integer", error: "invalid_sponsor_economics" },
+    listingFeeUsd: { type: "number", error: "invalid_sponsor_economics" },
+  });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const sql = db(c);
+  const current = await loadSettingsWithUpdaterName(sql);
+  if (!current) return c.json({ error: "settings_not_seeded" }, 500);
+  const parsed = parseSponsorEconomicsUpdate(
+    parsedBody.body,
+    sponsorEconomicsFromSettings(current),
+  );
+  if (!parsed.ok) return c.json({ error: "invalid_sponsor_economics" }, 400);
+  await sql.begin(async (tx) => {
+    await applySponsorEconomics(tx, parsed.value, c.var.admin.sub);
+    await writeAdminAudit(tx, {
+      adminId: c.var.admin.sub,
+      action: "settings.sponsor_economics_update",
+      entityType: "platform_settings",
+      metadata: { changedFields: parsed.changedFields, sponsorEconomics: parsed.value },
+    });
+  });
+  return c.json({ sponsorEconomics: parsed.value });
 });

@@ -133,12 +133,12 @@ admins trust us (we handle money/draw/support, they earn a revenue share).
 ## Phases / checklist
 - [x] P0 Design freeze (economics decided 27 Dec 2026): economics defaults (share %, fees, caps), items-vs-campaigns
       table decision, verification method, auto-approve policy. (Joe decisions below)
-- [ ] P1 Backend: sponsors + verification, campaign request/review, escrow ledger,
+- [x] P1 Backend: sponsors + verification, campaign request/review, escrow ledger,
       sponsor share at draw, self-buy block, admin queues/settings, migration, tests.
-- [ ] P2 Mini App: sponsor hub, apply, request form + quote, dashboard, feed/detail
+- [x] P2 Mini App: sponsor hub, apply, request form + quote, dashboard, feed/detail
       sponsored UI, share kit.
-- [ ] P3 Admin UI: sponsor/campaign queues, escrow review, economics settings.
-- [ ] P4 Bot: verification checks, channel post helper, notifications.
+- [x] P3 Admin UI: sponsor/campaign queues, escrow review, economics settings.
+- [x] P4 Bot: verification checks, channel post helper, notifications.
 - [ ] P5 Hardening: rate limits/caps, abuse cases, integration tests (CI Postgres),
       staging smoke: apply -> approve -> escrow -> live -> draw -> winner+share paid;
       refund path escrow returned.

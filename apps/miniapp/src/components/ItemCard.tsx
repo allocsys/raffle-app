@@ -1,5 +1,6 @@
 import { memo, useState } from "react";
-import { IconHeart, IconHeartFilled, IconPhoto } from "@tabler/icons-react";
+import { IconHeart, IconHeartFilled, IconPhoto, IconShieldCheck } from "@tabler/icons-react";
+import type { ItemSponsor } from "@/lib/sponsor";
 import { useLanguage, Num, OddsText, Countdown } from "@/lib/i18n";
 import { isAlmostFull, progressPct, ticketsLeft } from "@/lib/feed";
 import { ProgressBar } from "@/components/ui";
@@ -30,6 +31,10 @@ export interface Item {
   /** Published hash of the draw seed, committed before the draw (fairness). */
   drawSeedHash?: string;
   category?: string;
+  /** Sponsored campaign channel (Raffle Hub); null/absent = platform item. */
+  sponsor?: ItemSponsor | null;
+  /** Prize value held in escrow by the platform. */
+  escrowed?: boolean;
 }
 
 interface ItemCardProps {
@@ -194,6 +199,8 @@ export const ItemCard = memo(function ItemCard({ item, onSelect, onToggleWatchli
           )}
         </div>
 
+        {item.sponsor && <SponsoredRow item={item} />}
+
         <ProgressBar pct={pct} hot={hot} />
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--text-2)", gap: 8 }}>
@@ -211,3 +218,91 @@ export const ItemCard = memo(function ItemCard({ item, onSelect, onToggleWatchli
     </div>
   );
 });
+
+/** Feed sponsored treatment: channel avatar/name, Sponsored label, escrow badge. */
+export function SponsorAvatar({ sponsor, size = 22 }: { sponsor: ItemSponsor; size?: number }) {
+  const [failed, setFailed] = useState(false);
+  const initial = (sponsor.channelTitle ?? sponsor.username ?? "?").charAt(0).toUpperCase();
+  if (sponsor.avatarUrl && !failed) {
+    return (
+      <img
+        src={sponsor.avatarUrl}
+        alt=""
+        width={size}
+        height={size}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        style={{ width: size, height: size, borderRadius: "50%", objectFit: "cover", flexShrink: 0 }}
+      />
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      style={{
+        width: size,
+        height: size,
+        borderRadius: "50%",
+        background: "var(--gradient-gold)",
+        color: "#3D2C05",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize: size * 0.45,
+        fontWeight: 800,
+        flexShrink: 0,
+      }}
+    >
+      {initial}
+    </span>
+  );
+}
+
+function SponsoredRow({ item }: { item: Item }) {
+  const { strings } = useLanguage();
+  const sponsor = item.sponsor!;
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11 }}>
+      <SponsorAvatar sponsor={sponsor} />
+      <span
+        style={{
+          color: "var(--text-1)",
+          fontWeight: 600,
+          maxWidth: 130,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {sponsor.channelTitle ?? (sponsor.username ? `@${sponsor.username}` : "")}
+      </span>
+      <span
+        style={{
+          background: "rgba(124,92,255,0.16)",
+          color: "var(--violet)",
+          fontWeight: 700,
+          padding: "2px 8px",
+          borderRadius: 100,
+        }}
+      >
+        {strings.itemCard.sponsored}
+      </span>
+      {item.escrowed && (
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 3,
+            background: "var(--bg-success)",
+            color: "var(--teal-text)",
+            fontWeight: 700,
+            padding: "2px 8px",
+            borderRadius: 100,
+          }}
+        >
+          <IconShieldCheck size={12} stroke={2} /> {strings.itemCard.escrowed}
+        </span>
+      )}
+    </div>
+  );
+}

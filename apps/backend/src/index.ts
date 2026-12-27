@@ -27,6 +27,8 @@ import { watchlistRoute } from "@/api/routes/watchlist";
 import { activityRoute } from "@/api/routes/activity";
 import { adminUsersRoute } from "@/api/routes/adminUsers";
 import { adminControlRoute } from "@/api/routes/adminControl";
+import { sponsorRoute } from "@/api/routes/sponsor";
+import { adminSponsorsRoute, adminCampaignsRoute } from "@/api/routes/adminSponsors";
 import { healthRoute } from "@/api/routes/health";
 import { requestLogger } from "@/lib/logging";
 import { errorEnvelope } from "@/lib/errors";
@@ -110,6 +112,11 @@ app.route("/api/admin/users", adminUsersRoute);
 // Admin control: audit log, broadcast, CSV exports (same handlers both mounts).
 app.route("/admin", adminControlRoute);
 app.route("/api/admin", adminControlRoute);
+// Raffle Hub admin queues (same handlers both mounts).
+app.route("/admin/sponsors", adminSponsorsRoute);
+app.route("/api/admin/sponsors", adminSponsorsRoute);
+app.route("/admin/campaigns", adminCampaignsRoute);
+app.route("/api/admin/campaigns", adminCampaignsRoute);
 
 app.get("/healthz", (c) => c.text("ok"));
 app.route("/readyz", healthRoute);
@@ -128,6 +135,7 @@ app.route("/api/settings", paymentConfigRoute); // GET /api/settings/payment-con
 app.route("/api/winners", winnersRoute);
 app.route("/api/watchlist", watchlistRoute);
 app.route("/api/me", activityRoute); // tickets, activity, notification-preferences
+app.route("/api/sponsor", sponsorRoute); // Raffle Hub sponsor hub
 
 // Telegram server-to-server webhook (secret_token validated; fails closed if unset).
 app.post("/telegram/webhook", async (c) => createBotWebhookHandler(c.env)(c.req.raw));

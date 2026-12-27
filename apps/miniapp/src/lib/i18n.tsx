@@ -59,6 +59,8 @@ export interface Strings {
     removeFromWatchlist: string;
     ticketsLeftWord: string;
     almostFull: string;
+    sponsored: string;
+    escrowed: string;
   };
   watchlist: {
     title: string;
@@ -390,6 +392,138 @@ export interface Strings {
     statusRefunded: string;
     statusPending: string;
   };
+  sponsor: {
+    forChannels: string;
+    title: string;
+    back: string;
+    loading: string;
+    loadError: string;
+    unavailable: string;
+    refresh: string;
+    introTitle: string;
+    introBody: string;
+    introEscrow: string;
+    introShare: string;
+    introRefund: string;
+    channelLabel: string;
+    channelPlaceholder: string;
+    channelInvalid: string;
+    applyCta: string;
+    applying: string;
+    applyFailed: string;
+    applySubmitted: string;
+    verifyTitle: string;
+    verifyAdmin: string;
+    verifyCode: string;
+    verifyCodeLabel: string;
+    copyCode: string;
+    copied: string;
+    statusPending: string;
+    statusApproved: string;
+    statusRejected: string;
+    statusBanned: string;
+    statusUnknown: string;
+    pendingBody: string;
+    rejectedBody: string;
+    bannedBody: string;
+    noteLabel: string;
+    reapplyCta: string;
+    subscribersWord: string;
+    campaignsRunWord: string;
+    prizesPaidWord: string;
+    viewChannel: string;
+    newCampaign: string;
+    myCampaigns: string;
+    noCampaigns: string;
+    noCampaignsBody: string;
+    formTitle: string;
+    formDescription: string;
+    formImageUrl: string;
+    formImageHint: string;
+    formPrize: string;
+    formDuration: string;
+    daysWord: string;
+    formCategory: string;
+    formCategoryPlaceholder: string;
+    formTags: string;
+    formTagsPlaceholder: string;
+    optionalWord: string;
+    capNote: string;
+    quoteTitle: string;
+    quoteTickets: string;
+    quoteThreshold: string;
+    quoteEscrowDue: string;
+    quoteTicketPrice: string;
+    outcomeSellout: string;
+    outcomeThreshold: string;
+    outcomeRefund: string;
+    outcomeSelloutBody: string;
+    outcomeThresholdBody: string;
+    outcomeRefundBody: string;
+    youReceiveWord: string;
+    platformWord: string;
+    netWord: string;
+    buyersRefundedWord: string;
+    submitCampaign: string;
+    submittingCampaign: string;
+    campaignSubmitted: string;
+    campaignFailed: string;
+    errTitle: string;
+    errDescription: string;
+    errImageUrl: string;
+    errPrizeRange: string;
+    errPrizeCap: string;
+    errDuration: string;
+    errCategory: string;
+    errTags: string;
+    campaignStatusPendingReview: string;
+    campaignStatusAwaitingEscrow: string;
+    campaignStatusLive: string;
+    campaignStatusPaused: string;
+    campaignStatusCancelled: string;
+    campaignStatusCompleted: string;
+    campaignStatusRefunded: string;
+    campaignStatusRejected: string;
+    campaignStatusExpired: string;
+    campaignStatusUnknown: string;
+    prizeWord: string;
+    soldWord: string;
+    entriesWord: string;
+    revenueWord: string;
+    earningsWord: string;
+    timeLeftWord: string;
+    escrowDueWord: string;
+    escrowExpiresIn: string;
+    escrowWindowNote: string;
+    heldShareNote: string;
+    heldShareAmount: string;
+    escrowTitle: string;
+    escrowWallet: string;
+    escrowManual: string;
+    escrowBalance: string;
+    escrowInsufficient: string;
+    escrowReceipt: string;
+    escrowReceiptHint: string;
+    escrowNote: string;
+    escrowPayWallet: string;
+    escrowSubmitManual: string;
+    escrowSubmitting: string;
+    escrowSuccessWallet: string;
+    escrowSuccessManual: string;
+    escrowFailed: string;
+    errReceipt: string;
+    errNote: string;
+    shareTitle: string;
+    shareLinkLabel: string;
+    copyLink: string;
+    copyPostEn: string;
+    copyPostFa: string;
+    shareCta: string;
+    detailSponsorTitle: string;
+    detailSubscribers: string;
+    detailCampaignsRun: string;
+    detailPrizesPaid: string;
+  };
 }
 
 const en: Strings = {
@@ -437,6 +571,8 @@ const en: Strings = {
     removeFromWatchlist: "Remove from watchlist",
     ticketsLeftWord: "left",
     almostFull: "Almost full",
+    sponsored: "Sponsored",
+    escrowed: "Prize escrowed",
   },
   watchlist: {
     title: "Watchlist",
@@ -768,6 +904,138 @@ const en: Strings = {
     statusRefunded: "Refunded",
     statusPending: "Pending",
   },
+  sponsor: {
+    forChannels: "For channels",
+    title: "For channels",
+    back: "Back",
+    loading: "Loading sponsor hub...",
+    loadError: "Couldn't load the sponsor hub. Try again shortly.",
+    unavailable: "Sponsor campaigns aren't available yet. Check back soon.",
+    refresh: "Refresh",
+    introTitle: "Run a raffle for your channel",
+    introBody: "We run the tickets, wallet, verifiable draw and payout. You bring your subscribers and earn a share of ticket sales.",
+    introEscrow: "You deposit the prize value into escrow before the campaign goes live, so the winner is always paid.",
+    introShare: "Ticket revenue first reimburses your escrow. Anything above the prize value is split 50/50 with the platform.",
+    introRefund: "If the sales threshold isn't met, buyers are refunded and your escrow comes back in full.",
+    channelLabel: "Your channel username or link",
+    channelPlaceholder: "@yourchannel or t.me/yourchannel",
+    channelInvalid: "Enter a valid channel username (letters, digits, underscores).",
+    applyCta: "Apply as a sponsor",
+    applying: "Submitting...",
+    applyFailed: "Couldn't submit your application. Try again shortly.",
+    applySubmitted: "Application submitted.",
+    verifyTitle: "Verify you run the channel",
+    verifyAdmin: "Add @MadRafflebot as an admin of your channel so we can confirm you're an admin.",
+    verifyCode: "Or post this verification code in your channel:",
+    verifyCodeLabel: "Verification code",
+    copyCode: "Copy code",
+    copied: "Copied",
+    statusPending: "Under review",
+    statusApproved: "Approved sponsor",
+    statusRejected: "Not approved",
+    statusBanned: "Suspended",
+    statusUnknown: "Status unknown",
+    pendingBody: "Your application is being reviewed. Complete the verification step below to speed it up.",
+    rejectedBody: "Your application wasn't approved. You can fix the issue and apply again.",
+    bannedBody: "Your sponsor account is suspended, so new campaigns are blocked. Live campaign escrow stays protected.",
+    noteLabel: "Reviewer note",
+    reapplyCta: "Apply again",
+    subscribersWord: "subscribers",
+    campaignsRunWord: "campaigns run",
+    prizesPaidWord: "prizes paid",
+    viewChannel: "View channel",
+    newCampaign: "New campaign",
+    myCampaigns: "My campaigns",
+    noCampaigns: "No campaigns yet",
+    noCampaignsBody: "Request your first sponsored raffle above.",
+    formTitle: "Prize title",
+    formDescription: "Description",
+    formImageUrl: "Prize image URL",
+    formImageHint: "Must be an https link.",
+    formPrize: "Prize value (USD)",
+    formDuration: "Duration",
+    daysWord: "days",
+    formCategory: "Category",
+    formCategoryPlaceholder: "e.g. Tech",
+    formTags: "Tags",
+    formTagsPlaceholder: "comma, separated, tags",
+    optionalWord: "optional",
+    capNote: "New sponsors can offer prizes up to $200 until their first successful draw.",
+    quoteTitle: "Live quote",
+    quoteTickets: "Tickets",
+    quoteThreshold: "Draw threshold",
+    quoteEscrowDue: "Escrow due",
+    quoteTicketPrice: "Ticket price",
+    outcomeSellout: "If it sells out",
+    outcomeThreshold: "If it just reaches the threshold",
+    outcomeRefund: "If it misses the threshold",
+    outcomeSelloutBody: "Your escrow comes back plus half of the surplus above the prize.",
+    outcomeThresholdBody: "Ticket revenue covers the prize, so your escrow is fully reimbursed.",
+    outcomeRefundBody: "Every buyer is refunded and your escrow returns in full.",
+    youReceiveWord: "You receive",
+    platformWord: "Platform",
+    netWord: "net",
+    buyersRefundedWord: "Buyers refunded in full",
+    submitCampaign: "Request campaign",
+    submittingCampaign: "Submitting...",
+    campaignSubmitted: "Campaign requested. We'll review it and let you know.",
+    campaignFailed: "Couldn't submit the campaign. Check the form and try again.",
+    errTitle: "Title must be 3-100 characters.",
+    errDescription: "Description is too long (max 1000 characters).",
+    errImageUrl: "Image URL must be a valid https link.",
+    errPrizeRange: "Prize must be between $10 and $1,000.",
+    errPrizeCap: "That prize is above your current sponsor cap.",
+    errDuration: "Duration must be 1-14 days.",
+    errCategory: "Category is too long (max 40 characters).",
+    errTags: "Use at most 8 short tags.",
+    campaignStatusPendingReview: "Pending review",
+    campaignStatusAwaitingEscrow: "Awaiting escrow",
+    campaignStatusLive: "Live",
+    campaignStatusPaused: "Paused",
+    campaignStatusCancelled: "Cancelled",
+    campaignStatusCompleted: "Completed",
+    campaignStatusRefunded: "Refunded",
+    campaignStatusRejected: "Rejected",
+    campaignStatusExpired: "Expired",
+    campaignStatusUnknown: "Unknown",
+    prizeWord: "Prize",
+    soldWord: "sold",
+    entriesWord: "entries",
+    revenueWord: "Revenue",
+    earningsWord: "Your share",
+    timeLeftWord: "Time left",
+    escrowDueWord: "Escrow due",
+    escrowExpiresIn: "Escrow window ends in",
+    escrowWindowNote: "Deposit the escrow within 72 hours of approval or the campaign expires.",
+    heldShareNote: "Your revenue share for this campaign is currently held. Contact support for details.",
+    heldShareAmount: "Held share",
+    escrowTitle: "Deposit escrow",
+    escrowWallet: "Wallet balance",
+    escrowManual: "Manual payment",
+    escrowBalance: "Your balance",
+    escrowInsufficient: "Your wallet balance doesn't cover the escrow. Top up first or pay manually.",
+    escrowReceipt: "Receipt reference",
+    escrowReceiptHint: "Transaction ID or receipt number for your manual payment.",
+    escrowNote: "Note",
+    escrowPayWallet: "Pay escrow from wallet",
+    escrowSubmitManual: "Submit receipt",
+    escrowSubmitting: "Submitting...",
+    escrowSuccessWallet: "Escrow deposited. Your campaign will go live once confirmed.",
+    escrowSuccessManual: "Receipt submitted. We'll confirm it and lock your escrow.",
+    escrowFailed: "Couldn't submit the escrow payment. Try again shortly.",
+    errReceipt: "Enter the receipt reference (max 120 characters).",
+    errNote: "Note is too long (max 500 characters).",
+    shareTitle: "Share with your channel",
+    shareLinkLabel: "Campaign link",
+    copyLink: "Copy link",
+    copyPostEn: "Copy English post",
+    copyPostFa: "Copy Persian post",
+    shareCta: "Share",
+    detailSponsorTitle: "Sponsored by",
+    detailSubscribers: "Subscribers",
+    detailCampaignsRun: "Campaigns run",
+    detailPrizesPaid: "Prizes paid",
+  },
 };
 
 // NOTE: an AI-performed linguistic QA pass (not a substitute for native-speaker sign-off, still
@@ -820,6 +1088,8 @@ const fa: Strings = {
     removeFromWatchlist: "حذف از علاقه‌مندی‌ها",
     ticketsLeftWord: "باقی مانده",
     almostFull: "نزدیک به تکمیل",
+    sponsored: "اسپانسری",
+    escrowed: "جایزه سپرده‌شده",
   },
   watchlist: {
     title: "علاقه‌مندی‌ها",
@@ -1150,6 +1420,138 @@ const fa: Strings = {
     statusLost: "برنده نشد",
     statusRefunded: "بازپرداخت شد",
     statusPending: "در انتظار",
+  },
+  sponsor: {
+    forChannels: "برای کانال‌ها",
+    title: "برای کانال‌ها",
+    back: "بازگشت",
+    loading: "در حال بارگذاری بخش اسپانسر...",
+    loadError: "بارگذاری بخش اسپانسر انجام نشد. کمی بعد دوباره امتحان کنید.",
+    unavailable: "کمپین‌های اسپانسری هنوز در دسترس نیستند. به‌زودی سر بزنید.",
+    refresh: "به‌روزرسانی",
+    introTitle: "برای کانال خود قرعه‌کشی برگزار کنید",
+    introBody: "بلیت، کیف پول، قرعه‌کشی شفاف و پرداخت جایزه با ماست. شما مشترکانتان را می‌آورید و از فروش بلیت سهم می‌برید.",
+    introEscrow: "مبلغ جایزه را پیش از شروع کمپین نزد ما سپرده می‌گذارید تا پرداخت به برنده همیشه تضمین‌شده باشد.",
+    introShare: "درآمد بلیت‌ها اول سپرده شما را برمی‌گرداند و هر مبلغ بالاتر از ارزش جایزه، نصف‌نصف با پلتفرم تقسیم می‌شود.",
+    introRefund: "اگر حد نصاب فروش نرسد، مبلغ خریداران برگردانده می‌شود و سپرده شما کامل برمی‌گردد.",
+    channelLabel: "نام کاربری یا لینک کانال شما",
+    channelPlaceholder: "@yourchannel یا t.me/yourchannel",
+    channelInvalid: "یک نام کاربری معتبر کانال وارد کنید (حروف، عدد و زیرخط).",
+    applyCta: "درخواست اسپانسری",
+    applying: "در حال ارسال...",
+    applyFailed: "ارسال درخواست انجام نشد. کمی بعد دوباره امتحان کنید.",
+    applySubmitted: "درخواست ارسال شد.",
+    verifyTitle: "تأیید کنید که مدیر کانال هستید",
+    verifyAdmin: "ربات @MadRafflebot را به‌عنوان مدیر به کانال خود اضافه کنید تا مدیر بودن شما تأیید شود.",
+    verifyCode: "یا این کد تأیید را در کانال خود منتشر کنید:",
+    verifyCodeLabel: "کد تأیید",
+    copyCode: "کپی کد",
+    copied: "کپی شد",
+    statusPending: "در حال بررسی",
+    statusApproved: "اسپانسر تأییدشده",
+    statusRejected: "تأیید نشد",
+    statusBanned: "تعلیق‌شده",
+    statusUnknown: "وضعیت نامشخص",
+    pendingBody: "درخواست شما در حال بررسی است. مرحله تأیید زیر را کامل کنید تا سریع‌تر شود.",
+    rejectedBody: "درخواست شما تأیید نشد. می‌توانید مشکل را برطرف و دوباره درخواست دهید.",
+    bannedBody: "حساب اسپانسری شما تعلیق شده و کمپین جدید ممکن نیست. سپرده کمپین‌های فعال همچنان محافظت می‌شود.",
+    noteLabel: "یادداشت بررسی‌کننده",
+    reapplyCta: "درخواست دوباره",
+    subscribersWord: "مشترک",
+    campaignsRunWord: "کمپین برگزار‌شده",
+    prizesPaidWord: "جایزه پرداخت‌شده",
+    viewChannel: "مشاهده کانال",
+    newCampaign: "کمپین جدید",
+    myCampaigns: "کمپین‌های من",
+    noCampaigns: "هنوز کمپینی ندارید",
+    noCampaignsBody: "اولین قرعه‌کشی اسپانسری خود را از بالا درخواست دهید.",
+    formTitle: "عنوان جایزه",
+    formDescription: "توضیحات",
+    formImageUrl: "لینک تصویر جایزه",
+    formImageHint: "باید لینک https باشد.",
+    formPrize: "ارزش جایزه (دلار)",
+    formDuration: "مدت",
+    daysWord: "روز",
+    formCategory: "دسته‌بندی",
+    formCategoryPlaceholder: "مثلاً فناوری",
+    formTags: "برچسب‌ها",
+    formTagsPlaceholder: "برچسب‌ها با ویرگول جدا شوند",
+    optionalWord: "اختیاری",
+    capNote: "اسپانسرهای جدید تا اولین قرعه‌کشی موفق می‌توانند جایزه تا ۲۰۰ دلار پیشنهاد دهند.",
+    quoteTitle: "برآورد زنده",
+    quoteTickets: "بلیت‌ها",
+    quoteThreshold: "حد نصاب قرعه‌کشی",
+    quoteEscrowDue: "سپرده قابل پرداخت",
+    quoteTicketPrice: "قیمت بلیت",
+    outcomeSellout: "اگر همه بلیت‌ها فروخته شود",
+    outcomeThreshold: "اگر دقیقاً به حد نصاب برسد",
+    outcomeRefund: "اگر به حد نصاب نرسد",
+    outcomeSelloutBody: "سپرده شما برمی‌گردد و نصف مبلغ بالاتر از ارزش جایزه هم سهم شماست.",
+    outcomeThresholdBody: "درآمد بلیت‌ها ارزش جایزه را پوشش می‌دهد و سپرده شما کامل برمی‌گردد.",
+    outcomeRefundBody: "مبلغ همه خریداران برگردانده می‌شود و سپرده شما کامل برمی‌گردد.",
+    youReceiveWord: "دریافتی شما",
+    platformWord: "پلتفرم",
+    netWord: "خالص",
+    buyersRefundedWord: "بازپرداخت کامل به خریداران",
+    submitCampaign: "درخواست کمپین",
+    submittingCampaign: "در حال ارسال...",
+    campaignSubmitted: "کمپین درخواست شد. آن را بررسی و نتیجه را اعلام می‌کنیم.",
+    campaignFailed: "ارسال کمپین انجام نشد. فرم را بررسی و دوباره امتحان کنید.",
+    errTitle: "عنوان باید بین ۳ تا ۱۰۰ نویسه باشد.",
+    errDescription: "توضیحات خیلی طولانی است (حداکثر ۱۰۰۰ نویسه).",
+    errImageUrl: "لینک تصویر باید یک لینک https معتبر باشد.",
+    errPrizeRange: "جایزه باید بین ۱۰ تا ۱۰۰۰ دلار باشد.",
+    errPrizeCap: "این جایزه از سقف فعلی اسپانسری شما بالاتر است.",
+    errDuration: "مدت باید بین ۱ تا ۱۴ روز باشد.",
+    errCategory: "دسته‌بندی خیلی طولانی است (حداکثر ۴۰ نویسه).",
+    errTags: "حداکثر ۸ برچسب کوتاه استفاده کنید.",
+    campaignStatusPendingReview: "در انتظار بررسی",
+    campaignStatusAwaitingEscrow: "در انتظار سپرده",
+    campaignStatusLive: "فعال",
+    campaignStatusPaused: "متوقف‌شده",
+    campaignStatusCancelled: "لغوشده",
+    campaignStatusCompleted: "پایان‌یافته",
+    campaignStatusRefunded: "بازپرداخت‌شده",
+    campaignStatusRejected: "ردشده",
+    campaignStatusExpired: "منقضی‌شده",
+    campaignStatusUnknown: "نامشخص",
+    prizeWord: "جایزه",
+    soldWord: "فروخته‌شده",
+    entriesWord: "شرکت‌کننده",
+    revenueWord: "درآمد",
+    earningsWord: "سهم شما",
+    timeLeftWord: "زمان باقی‌مانده",
+    escrowDueWord: "سپرده قابل پرداخت",
+    escrowExpiresIn: "مهلت سپرده تا",
+    escrowWindowNote: "سپرده را ظرف ۷۲ ساعت از تأیید واریز کنید وگرنه کمپین منقضی می‌شود.",
+    heldShareNote: "سهم درآمد شما از این کمپین فعلاً نگه داشته شده است. برای جزئیات با پشتیبانی تماس بگیرید.",
+    heldShareAmount: "سهم نگه‌داشته‌شده",
+    escrowTitle: "واریز سپرده",
+    escrowWallet: "موجودی کیف پول",
+    escrowManual: "پرداخت دستی",
+    escrowBalance: "موجودی شما",
+    escrowInsufficient: "موجودی کیف پول شما برای سپرده کافی نیست. اول شارژ کنید یا دستی پرداخت کنید.",
+    escrowReceipt: "شماره رسید",
+    escrowReceiptHint: "شناسه تراکنش یا شماره رسید پرداخت دستی شما.",
+    escrowNote: "یادداشت",
+    escrowPayWallet: "پرداخت سپرده از کیف پول",
+    escrowSubmitManual: "ارسال رسید",
+    escrowSubmitting: "در حال ارسال...",
+    escrowSuccessWallet: "سپرده واریز شد. کمپین شما پس از تأیید فعال می‌شود.",
+    escrowSuccessManual: "رسید ارسال شد. آن را تأیید و سپرده شما را قفل می‌کنیم.",
+    escrowFailed: "ارسال پرداخت سپرده انجام نشد. کمی بعد دوباره امتحان کنید.",
+    errReceipt: "شماره رسید را وارد کنید (حداکثر ۱۲۰ نویسه).",
+    errNote: "یادداشت خیلی طولانی است (حداکثر ۵۰۰ نویسه).",
+    shareTitle: "با کانال خود به اشتراک بگذارید",
+    shareLinkLabel: "لینک کمپین",
+    copyLink: "کپی لینک",
+    copyPostEn: "کپی متن انگلیسی",
+    copyPostFa: "کپی متن فارسی",
+    shareCta: "اشتراک‌گذاری",
+    detailSponsorTitle: "اسپانسر",
+    detailSubscribers: "مشترکان",
+    detailCampaignsRun: "کمپین‌های برگزار‌شده",
+    detailPrizesPaid: "جوایز پرداخت‌شده",
   },
 };
 

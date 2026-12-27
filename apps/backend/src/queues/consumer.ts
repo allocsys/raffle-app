@@ -26,6 +26,7 @@ import {
 } from "@/lib/telegramDelivery";
 import { invalidateWinnersCache } from "@/lib/displayCache";
 import { RETENTION_INTERVAL_MS, runRetention } from "@/lib/retention";
+import { expireStaleEscrowCampaigns, settleCampaignForItem } from "@/lib/campaigns";
 import {
   fanOutDrawResultNotifications,
   fanOutRefundNotifications,
@@ -313,6 +314,8 @@ export async function checkDeadlines(env: Env): Promise<void> {
   // Claim past-deadline items and record draw jobs in the outbox atomically.
   await sql.begin(async (tx) => {
     await claimPastDeadlineItems(tx);
+    // Raffle Hub scenario 3: unfunded approved campaigns expire (72h).
+    await expireStaleEscrowCampaigns(tx);
 
     // Reconciler: sold_out/drawing items with no draw row and no live outbox
     // job (pending OR processing; dedupe key makes a duplicate enqueue a
@@ -486,11 +489,14 @@ async function drawWinner(
   if (winningTicket) {
     await tx`
       insert into wallet_transactions (user_id, amount_usd, type, reference_id, metadata)
-      values (${winningTicket.user_id}, ${Number(item.value_usd)}, 'payout', ${item.id},
-              ${tx.json({ winningTicketNumber })})
+      values (${winningTicket.user_id}, ${Number(item.value_usd)},
+              ${item.campaign_id ? "escrow_payout" : "payout"},
+              ${item.campaign_id ?? item.id},
+              ${tx.json({ winningTicketNumber, itemId: item.id, campaignId: item.campaign_id })})
       on conflict (user_id, type, reference_id) where reference_id is not null
         and type in ('topup_crypto','topup_stars','topup_irr','topup_manual','refund','payout',
-                     'referral_bonus','first_charge_bonus','withdrawal_hold','withdrawal_refund')
+                     'referral_bonus','first_charge_bonus','withdrawal_hold','withdrawal_refund',
+                     'escrow_hold','escrow_release','escrow_payout','sponsor_share','listing_fee')
       do nothing
     `;
     await enqueueNotification(tx, {
@@ -512,6 +518,9 @@ async function drawWinner(
     body: `The draw for "${item.title}" is complete. Winning ticket: #${winningTicketNumber}.`,
     metadata: { itemId: item.id, winningTicketNumber },
   });
+  // Raffle Hub settlement in the same transaction (exactly-once guard in
+  // settleCampaignForItem); no-op for platform items.
+  await settleCampaignForItem(tx, item, "draw", winningTicket?.user_id ?? null);
 }
 
 async function refundItem(tx: postgres.TransactionSql, item: ItemRow): Promise<void> {
@@ -524,7 +533,8 @@ async function refundItem(tx: postgres.TransactionSql, item: ItemRow): Promise<v
     group by user_id
     on conflict (user_id, type, reference_id) where reference_id is not null
       and type in ('topup_crypto','topup_stars','topup_irr','topup_manual','refund','payout',
-                   'referral_bonus','first_charge_bonus','withdrawal_hold','withdrawal_refund')
+                   'referral_bonus','first_charge_bonus','withdrawal_hold','withdrawal_refund',
+                     'escrow_hold','escrow_release','escrow_payout','sponsor_share','listing_fee')
     do nothing
   `;
   // Set-based, chunked refund fan-out (item 4), same transaction as the
@@ -536,6 +546,7 @@ async function refundItem(tx: postgres.TransactionSql, item: ItemRow): Promise<v
     bodySuffix: " ticket(s) were refunded in full.",
     metadata: { itemId: item.id },
   });
+  await settleCampaignForItem(tx, item, "refund", null);
 }
 
 export type { DbClient };

@@ -1,0 +1,1410 @@
+// Raffle Hub P2 -- "For channels" sponsor hub (lazy-loaded from App).
+// Apply + channel verification, campaign request form with live quote,
+// my-campaigns dashboard, escrow deposit (wallet/manual), and share kit.
+// Backend contracts land in parallel (P1): every payload goes through the
+// defensive normalizers in lib/sponsor.ts and 404/absent endpoints degrade
+// to honest empty/unavailable states instead of blanking the screen.
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  IconAlertTriangle,
+  IconCheck,
+  IconCopy,
+  IconExternalLink,
+  IconLock,
+  IconRefresh,
+  IconShare,
+  IconShieldCheck,
+  IconSpeakerphone,
+} from "@tabler/icons-react";
+import { AmountSlider } from "@/components/AmountSlider";
+import { EmptyState, ErrorState, ProgressBar, SectionHeader } from "@/components/ui";
+import { apiFetch, newIdempotencyKey } from "@/lib/api";
+import { useLanguage, Countdown, Ltr, Num, type Strings } from "@/lib/i18n";
+import {
+  canPayEscrowFromWallet,
+  campaignDeepLink,
+  channelPostText,
+  channelUrl,
+  isHttpsUrl,
+  mergeCampaignStats,
+  normalizeCampaign,
+  normalizeCampaigns,
+  normalizeSponsor,
+  parseChannelUsername,
+  projectedShareUsd,
+  quoteCampaign,
+  sponsorPrizeCapUsd,
+  validateCampaignForm,
+  validateManualEscrow,
+  DURATION_MAX_DAYS,
+  DURATION_MIN_DAYS,
+  PRIZE_MAX_USD,
+  PRIZE_MIN_USD,
+  type CampaignFormError,
+  type CampaignStatus,
+  type Sponsor,
+  type SponsorCampaign,
+  type SponsorQuote,
+} from "@/lib/sponsor";
+import { haptic } from "@/lib/telegram";
+import { useNow } from "@/lib/ticker";
+
+type SponsorStrings = Strings["sponsor"];
+
+// Module cache (Wallet pattern): revisiting the hub renders instantly from
+// the last load instead of flashing skeletons / shifting layout.
+let hubCache: { sponsor: Sponsor | null; campaigns: SponsorCampaign[] } | null = null;
+
+export function SponsorHub({ onBack }: { onBack?: () => void }) {
+  const { strings, dir } = useLanguage();
+  const t = strings.sponsor;
+  const [sponsor, setSponsor] = useState<Sponsor | null>(hubCache?.sponsor ?? null);
+  const [campaigns, setCampaigns] = useState<SponsorCampaign[]>(hubCache?.campaigns ?? []);
+  const [loading, setLoading] = useState(!hubCache);
+  const [loadError, setLoadError] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
+  const [balanceUsd, setBalanceUsd] = useState<number | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const load = useCallback(async () => {
+    if (!hubCache) setLoading(true);
+    setLoadError(false);
+    try {
+      const res = await apiFetch("/api/sponsor/me");
+      // 404/501: either no sponsor record yet or the sponsor API is not
+      // deployed -- either way the apply flow is the right surface; a 404
+      // on apply itself flips the unavailable banner on.
+      if (res.status === 404 || res.status === 501) {
+        if (mountedRef.current) {
+          setSponsor(null);
+          setCampaigns([]);
+          hubCache = { sponsor: null, campaigns: [] };
+        }
+        return;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const me = normalizeSponsor(await res.json().catch(() => null));
+      let list: SponsorCampaign[] = [];
+      if (me) {
+        const campaignsRes = await apiFetch("/api/sponsor/campaigns");
+        if (campaignsRes.ok) {
+          list = normalizeCampaigns(await campaignsRes.json().catch(() => null));
+          list = await mergeStats(list);
+        } else if (campaignsRes.status !== 404 && campaignsRes.status !== 501) {
+          throw new Error(`HTTP ${campaignsRes.status}`);
+        }
+      }
+      if (mountedRef.current) {
+        setSponsor(me);
+        setCampaigns(list);
+        hubCache = { sponsor: me, campaigns: list };
+      }
+    } catch {
+      if (mountedRef.current && !hubCache) setLoadError(true);
+    } finally {
+      if (mountedRef.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load, reloadKey]);
+
+  const needsBalance = campaigns.some((c) => c.status === "awaiting_escrow");
+  useEffect(() => {
+    if (!needsBalance) return;
+    let cancelled = false;
+    apiFetch("/api/wallet")
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json().catch(() => null)) as { balanceUsd?: unknown } | null;
+        if (!cancelled && typeof data?.balanceUsd === "number") setBalanceUsd(data.balanceUsd);
+      })
+      .catch(() => {
+        // Balance unknown: wallet escrow stays disabled, manual still works.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsBalance, reloadKey]);
+
+  const capUsd = useMemo(() => sponsorPrizeCapUsd(sponsor, campaigns), [sponsor, campaigns]);
+
+  function handleApplied(next: Sponsor | null) {
+    if (next) {
+      // Trust the apply response: an immediate refetch could race backend
+      // consistency and bounce the user back to the apply form.
+      setSponsor(next);
+      hubCache = { sponsor: next, campaigns: hubCache?.campaigns ?? [] };
+    } else {
+      setReloadKey((k) => k + 1);
+    }
+  }
+
+  function handleCampaignCreated(created: SponsorCampaign | null) {
+    if (created?.id) {
+      setCampaigns((prev) => {
+        const next = [created, ...prev.filter((c) => c.id !== created.id)];
+        if (hubCache) hubCache.campaigns = next;
+        return next;
+      });
+    } else {
+      setReloadKey((k) => k + 1);
+    }
+  }
+
+  return (
+    <div className="screen-enter" style={{ display: "flex", flexDirection: "column", gap: 18, paddingTop: 16, paddingBottom: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+        <button
+          onClick={() => {
+            haptic("tap");
+            onBack?.();
+          }}
+          style={{ background: "none", border: "none", color: "var(--text-2)", fontSize: 13, cursor: "pointer", padding: 0, minHeight: 44, textAlign: "start" }}
+        >
+          {dir === "rtl" ? "→" : "←"} {t.back}
+        </button>
+        <button
+          className="btn-ghost"
+          onClick={() => {
+            haptic("tap");
+            setReloadKey((k) => k + 1);
+          }}
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}
+        >
+          <IconRefresh size={15} /> {t.refresh}
+        </button>
+      </div>
+
+      <h2 style={{ fontFamily: "var(--font-heading)", fontSize: 22, fontWeight: 800, color: "var(--text-1)", margin: 0 }}>
+        {t.title}
+      </h2>
+
+      {unavailable && (
+        <p role="status" style={{ ...cardStyle, margin: 0, fontSize: 13, color: "var(--text-2)", lineHeight: 1.5 }}>
+          {t.unavailable}
+        </p>
+      )}
+
+      {loading ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }} role="status" aria-label={t.loading}>
+          <div className="skeleton" style={{ height: 170, borderRadius: "var(--radius-card)" }} />
+          <div className="skeleton" style={{ height: 120, borderRadius: "var(--radius-card)" }} />
+          <div className="skeleton" style={{ height: 72, borderRadius: "var(--radius-card)" }} />
+        </div>
+      ) : loadError ? (
+        <ErrorState message={t.loadError} onRetry={() => setReloadKey((k) => k + 1)} />
+      ) : !sponsor ? (
+        <>
+          <IntroCard t={t} />
+          <ApplyForm t={t} onApplied={handleApplied} onUnavailable={() => setUnavailable(true)} />
+          <VerificationBox t={t} />
+        </>
+      ) : (
+        <>
+          <SponsorHeader t={t} sponsor={sponsor} />
+          {sponsor.status === "pending" || sponsor.status === "unknown" ? (
+            <>
+              <p style={mutedStyle}>{t.pendingBody}</p>
+              <VerificationBox t={t} code={sponsor.verificationCode} />
+            </>
+          ) : null}
+          {sponsor.status === "rejected" && (
+            <>
+              <p style={mutedStyle}>{t.rejectedBody}</p>
+              <ApplyForm
+                t={t}
+                initialUsername={sponsor.channelUsername ?? ""}
+                cta={t.reapplyCta}
+                onApplied={handleApplied}
+                onUnavailable={() => setUnavailable(true)}
+              />
+            </>
+          )}
+          {sponsor.status === "banned" && <p style={mutedStyle}>{t.bannedBody}</p>}
+          {sponsor.status === "approved" && (
+            <CampaignForm
+              t={t}
+              capUsd={capUsd}
+              onCreated={handleCampaignCreated}
+              onUnavailable={() => setUnavailable(true)}
+            />
+          )}
+          {(sponsor.status === "approved" || sponsor.status === "banned" || campaigns.length > 0) && (
+            <section style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <SectionHeader>{t.myCampaigns}</SectionHeader>
+              {campaigns.length === 0 ? (
+                <EmptyState headline={t.noCampaigns} body={t.noCampaignsBody} />
+              ) : (
+                campaigns.map((campaign) => (
+                  <CampaignCard
+                    key={campaign.id || campaign.title}
+                    t={t}
+                    campaign={campaign}
+                    balanceUsd={balanceUsd}
+                    onEscrowDone={() => setReloadKey((k) => k + 1)}
+                    onUnavailable={() => setUnavailable(true)}
+                  />
+                ))
+              )}
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Merge per-campaign stats (sales/entries/earnings) where exposed. */
+async function mergeStats(list: SponsorCampaign[]): Promise<SponsorCampaign[]> {
+  const targets = list
+    .filter((c) => c.id && ["live", "paused", "awaiting_escrow", "completed"].includes(c.status))
+    .slice(0, 20);
+  if (targets.length === 0) return list;
+  const results = await Promise.allSettled(
+    targets.map(async (c) => {
+      const res = await apiFetch(`/api/sponsor/campaigns/${encodeURIComponent(c.id)}/stats`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return mergeCampaignStats(c, await res.json().catch(() => null));
+    }),
+  );
+  const byId = new Map<string, SponsorCampaign>();
+  results.forEach((r, i) => {
+    if (r.status === "fulfilled") byId.set(targets[i].id, r.value);
+  });
+  return list.map((c) => byId.get(c.id) ?? c);
+}
+
+// ---- Pieces -----------------------------------------------------------------
+
+const cardStyle: CSSProperties = {
+  background: "var(--card)",
+  border: "1px solid var(--hairline)",
+  borderRadius: "var(--radius-card)",
+  padding: 16,
+  boxShadow: "var(--shadow-card)",
+};
+const inputStyle: CSSProperties = {
+  background: "var(--surface-1)",
+  border: "1px solid var(--border)",
+  borderRadius: "var(--radius-sm)",
+  padding: "11px 13px",
+  minHeight: 48,
+  fontSize: 15,
+  color: "var(--text-1)",
+  width: "100%",
+};
+const labelStyle: CSSProperties = { fontSize: 12, color: "var(--text-secondary)", fontWeight: 600 };
+const mutedStyle: CSSProperties = { fontSize: 13, color: "var(--text-2)", margin: 0, lineHeight: 1.55 };
+const errorStyle: CSSProperties = { fontSize: 12, color: "var(--coral-text)", margin: 0, lineHeight: 1.45 };
+
+function Field({
+  id,
+  label,
+  error,
+  children,
+}: {
+  id: string;
+  label: string;
+  error?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <label htmlFor={id} style={labelStyle}>
+        {label}
+      </label>
+      {children}
+      {error && (
+        <p role="alert" style={errorStyle}>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function CopyButton({ text, label, copiedLabel }: { text: string; label: string; copiedLabel: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className="btn-ghost"
+      style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          haptic("success");
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1600);
+        } catch {
+          // Clipboard blocked: the text stays visible/selectable by hand.
+        }
+      }}
+    >
+      {copied ? <IconCheck size={15} /> : <IconCopy size={15} />} {copied ? copiedLabel : label}
+    </button>
+  );
+}
+
+function IntroCard({ t }: { t: SponsorStrings }) {
+  return (
+    <div style={{ ...cardStyle, background: "var(--gradient-hero)", display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <span
+          aria-hidden="true"
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: "50%",
+            background: "var(--gradient-gold)",
+            color: "#3D2C05",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+          }}
+        >
+          <IconSpeakerphone size={20} stroke={1.75} />
+        </span>
+        <h3 style={{ fontFamily: "var(--font-heading)", fontSize: 17, fontWeight: 700, color: "var(--text-1)", margin: 0 }}>
+          {t.introTitle}
+        </h3>
+      </div>
+      <p style={mutedStyle}>{t.introBody}</p>
+      {[t.introEscrow, t.introShare, t.introRefund].map((line) => (
+        <p key={line} style={{ ...mutedStyle, display: "flex", gap: 8 }}>
+          <IconShieldCheck size={16} stroke={1.75} color="var(--teal-text)" style={{ flexShrink: 0, marginTop: 2 }} />
+          <span>{line}</span>
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function VerificationBox({ t, code }: { t: SponsorStrings; code?: string }) {
+  return (
+    <div style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: 10 }}>
+      <SectionHeader>{t.verifyTitle}</SectionHeader>
+      <p style={mutedStyle}>{t.verifyAdmin}</p>
+      {code && (
+        <>
+          <p style={mutedStyle}>{t.verifyCode}</p>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              flexWrap: "wrap",
+              background: "var(--surface-1)",
+              border: "1px dashed var(--hairline)",
+              borderRadius: "var(--radius-sm)",
+              padding: "10px 12px",
+            }}
+          >
+            <span style={{ fontFamily: "var(--font-mono, monospace)", fontSize: 15, fontWeight: 700, color: "var(--gold-text)" }}>
+              <Ltr>{code}</Ltr>
+            </span>
+            <CopyButton text={code} label={t.copyCode} copiedLabel={t.copied} />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ApplyForm({
+  t,
+  initialUsername = "",
+  cta,
+  onApplied,
+  onUnavailable,
+}: {
+  t: SponsorStrings;
+  initialUsername?: string;
+  cta?: string;
+  onApplied: (sponsor: Sponsor | null) => void;
+  onUnavailable: () => void;
+}) {
+  const [username, setUsername] = useState(initialUsername);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+
+  async function submit() {
+    const parsed = parseChannelUsername(username);
+    if (!parsed) {
+      setError(t.channelInvalid);
+      haptic("warning");
+      return;
+    }
+    setError(null);
+    setSubmitting(true);
+    try {
+      const res = await apiFetch("/api/sponsor/apply", {
+        method: "POST",
+        body: { channel: parsed },
+      });
+      if (res.status === 404 || res.status === 501) {
+        onUnavailable();
+        return;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      haptic("success");
+      setSubmitted(true);
+      onApplied(normalizeSponsor(await res.json().catch(() => null)));
+    } catch {
+      setError(t.applyFailed);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <form
+      style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: 12 }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <Field id="sponsor-channel" label={t.channelLabel} error={error ?? undefined}>
+        <input
+          id="sponsor-channel"
+          dir="ltr"
+          autoCapitalize="none"
+          autoCorrect="off"
+          value={username}
+          placeholder={t.channelPlaceholder}
+          onChange={(e) => setUsername(e.target.value)}
+          style={inputStyle}
+        />
+      </Field>
+      {submitted && (
+        <p role="status" style={{ fontSize: 13, color: "var(--teal-text)", margin: 0, fontWeight: 600 }}>
+          {t.applySubmitted}
+        </p>
+      )}
+      <button type="submit" className="btn-gold" disabled={submitting} style={{ width: "100%", fontSize: 15 }}>
+        {submitting ? t.applying : (cta ?? t.applyCta)}
+      </button>
+    </form>
+  );
+}
+
+function sponsorStatusLabel(t: SponsorStrings, status: Sponsor["status"]): string {
+  switch (status) {
+    case "approved":
+      return t.statusApproved;
+    case "rejected":
+      return t.statusRejected;
+    case "banned":
+      return t.statusBanned;
+    case "pending":
+      return t.statusPending;
+    default:
+      return t.statusUnknown;
+  }
+}
+
+function Pill({ label, tone }: { label: string; tone: "gold" | "teal" | "coral" | "muted" | "violet" }) {
+  const colors: Record<typeof tone, { bg: string; fg: string }> = {
+    gold: { bg: "var(--bg-accent)", fg: "var(--gold-text)" },
+    teal: { bg: "var(--bg-success)", fg: "var(--teal-text)" },
+    coral: { bg: "rgba(255,107,74,0.14)", fg: "var(--coral-text)" },
+    muted: { bg: "var(--surface-1)", fg: "var(--text-2)" },
+    violet: { bg: "rgba(124,92,255,0.16)", fg: "var(--violet)" },
+  };
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 4,
+        background: colors[tone].bg,
+        color: colors[tone].fg,
+        fontSize: 11,
+        fontWeight: 700,
+        padding: "4px 10px",
+        borderRadius: 100,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {label}
+    </span>
+  );
+}
+
+function ChannelAvatar({ sponsor, size = 48 }: { sponsor: Pick<Sponsor, "avatarUrl" | "channelTitle" | "channelUsername">; size?: number }) {
+  const [failed, setFailed] = useState(false);
+  const initial = (sponsor.channelTitle ?? sponsor.channelUsername ?? "?").charAt(0).toUpperCase();
+  if (sponsor.avatarUrl && !failed) {
+    return (
+      <img
+        src={sponsor.avatarUrl}
+        alt=""
+        width={size}
+        height={size}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        style={{ width: size, height: size, borderRadius: "50%", objectFit: "cover", flexShrink: 0 }}
+      />
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      style={{
+        width: size,
+        height: size,
+        borderRadius: "50%",
+        background: "var(--gradient-gold)",
+        color: "#3D2C05",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontFamily: "var(--font-heading)",
+        fontWeight: 800,
+        fontSize: size * 0.42,
+        flexShrink: 0,
+      }}
+    >
+      {initial}
+    </span>
+  );
+}
+
+function SponsorHeader({ t, sponsor }: { t: SponsorStrings; sponsor: Sponsor }) {
+  const url = channelUrl(sponsor.channelUsername);
+  const tone = sponsor.status === "approved" ? "teal" : sponsor.status === "pending" ? "gold" : "coral";
+  return (
+    <div style={{ ...cardStyle, background: "var(--gradient-hero)", display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <ChannelAvatar sponsor={sponsor} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontFamily: "var(--font-heading)", fontSize: 16, fontWeight: 700, color: "var(--text-1)" }}>
+            {sponsor.channelTitle ?? sponsor.channelUsername ?? t.title}
+          </div>
+          {sponsor.channelUsername && (
+            <div style={{ fontSize: 13, color: "var(--text-2)" }}>
+              <Ltr>@{sponsor.channelUsername}</Ltr>
+            </div>
+          )}
+        </div>
+        <Pill label={sponsorStatusLabel(t, sponsor.status)} tone={tone} />
+      </div>
+      {(sponsor.subscriberCount != null || sponsor.campaignsRun != null || sponsor.prizesPaidUsd != null) && (
+        <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 12, color: "var(--text-2)" }}>
+          {sponsor.subscriberCount != null && (
+            <span>
+              <Num>{sponsor.subscriberCount.toLocaleString()}</Num> {t.subscribersWord}
+            </span>
+          )}
+          {sponsor.campaignsRun != null && (
+            <span>
+              <Num>{sponsor.campaignsRun}</Num> {t.campaignsRunWord}
+            </span>
+          )}
+          {sponsor.prizesPaidUsd != null && (
+            <span>
+              <Num>${sponsor.prizesPaidUsd.toFixed(2)}</Num> {t.prizesPaidWord}
+            </span>
+          )}
+        </div>
+      )}
+      {sponsor.note && (
+        <p style={mutedStyle}>
+          <strong style={{ color: "var(--text-1)" }}>{t.noteLabel}:</strong> {sponsor.note}
+        </p>
+      )}
+      {url && (
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 600, minHeight: 44 }}
+        >
+          {t.viewChannel} <IconExternalLink size={15} />
+        </a>
+      )}
+    </div>
+  );
+}
+
+// ---- Campaign request form + live quote -------------------------------------
+
+function CampaignForm({
+  t,
+  capUsd,
+  onCreated,
+  onUnavailable,
+}: {
+  t: SponsorStrings;
+  capUsd: number;
+  onCreated: (campaign: SponsorCampaign | null) => void;
+  onUnavailable: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
+  const [prizeInput, setPrizeInput] = useState("100");
+  const [durationDays, setDurationDays] = useState(7);
+  const [category, setCategory] = useState("");
+  const [tagsRaw, setTagsRaw] = useState("");
+  const [errors, setErrors] = useState<Set<CampaignFormError>>(new Set());
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+
+  const prizeUsd = Number(prizeInput);
+  const quote = useMemo(
+    () => quoteCampaign(Number.isFinite(prizeUsd) ? prizeUsd : 0),
+    [prizeUsd],
+  );
+  const showPreview = isHttpsUrl(imageUrl);
+
+  const errorText: Record<CampaignFormError, string> = {
+    title: t.errTitle,
+    description: t.errDescription,
+    imageUrl: t.errImageUrl,
+    prizeRange: t.errPrizeRange,
+    prizeCap: t.errPrizeCap,
+    duration: t.errDuration,
+    category: t.errCategory,
+    tags: t.errTags,
+  };
+  const fieldError = (...keys: CampaignFormError[]) => {
+    const hit = keys.find((k) => errors.has(k));
+    return hit ? errorText[hit] : undefined;
+  };
+
+  async function submit() {
+    const result = validateCampaignForm(
+      { title, description, imageUrl, prizeUsd, durationDays, category, tagsRaw },
+      capUsd,
+    );
+    if (!result.ok) {
+      setErrors(new Set(result.errors));
+      haptic("warning");
+      return;
+    }
+    setErrors(new Set());
+    setSubmitError(null);
+    setSubmitted(false);
+    setSubmitting(true);
+    try {
+      const res = await apiFetch("/api/sponsor/campaigns", {
+        method: "POST",
+        body: {
+          title: title.trim(),
+          description: description.trim() || undefined,
+          imageUrl: imageUrl.trim() || undefined,
+          prizeValueUsd: prizeUsd,
+          durationDays,
+          category: category.trim() || undefined,
+          tags: result.tags.length > 0 ? result.tags : undefined,
+        },
+      });
+      if (res.status === 404 || res.status === 501) {
+        onUnavailable();
+        return;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      haptic("success");
+      setSubmitted(true);
+      onCreated(normalizeCampaign(await res.json().catch(() => null)));
+      setTitle("");
+      setDescription("");
+      setImageUrl("");
+      setCategory("");
+      setTagsRaw("");
+    } catch {
+      setSubmitError(t.campaignFailed);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="btn-gold"
+        style={{ width: "100%", fontSize: 15 }}
+        onClick={() => {
+          haptic("tap");
+          setOpen(true);
+        }}
+      >
+        {t.newCampaign}
+      </button>
+    );
+  }
+
+  return (
+    <form
+      style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: 14 }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <SectionHeader>{t.newCampaign}</SectionHeader>
+      <Field id="campaign-title" label={t.formTitle} error={fieldError("title")}>
+        <input id="campaign-title" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} style={inputStyle} />
+      </Field>
+      <Field id="campaign-description" label={`${t.formDescription} (${t.optionalWord})`} error={fieldError("description")}>
+        <textarea
+          id="campaign-description"
+          value={description}
+          rows={3}
+          onChange={(e) => setDescription(e.target.value)}
+          style={{ ...inputStyle, resize: "vertical" }}
+        />
+      </Field>
+      <Field id="campaign-image" label={`${t.formImageUrl} (${t.optionalWord})`} error={fieldError("imageUrl")}>
+        <input
+          id="campaign-image"
+          dir="ltr"
+          inputMode="url"
+          autoCapitalize="none"
+          autoCorrect="off"
+          value={imageUrl}
+          placeholder="https://…"
+          onChange={(e) => setImageUrl(e.target.value)}
+          style={inputStyle}
+        />
+        <span style={{ fontSize: 11, color: "var(--text-3)" }}>{t.formImageHint}</span>
+        {showPreview && (
+          <img
+            key={imageUrl}
+            src={imageUrl.trim()}
+            alt=""
+            style={{ width: "100%", aspectRatio: "16 / 10", objectFit: "cover", borderRadius: "var(--radius-sm)", border: "1px solid var(--hairline)" }}
+            onError={(e) => {
+              e.currentTarget.style.display = "none";
+            }}
+          />
+        )}
+      </Field>
+
+      <Field id="campaign-prize" label={t.formPrize} error={fieldError("prizeRange", "prizeCap")}>
+        <input
+          id="campaign-prize"
+          type="number"
+          inputMode="decimal"
+          min={PRIZE_MIN_USD}
+          max={PRIZE_MAX_USD}
+          step="1"
+          value={prizeInput}
+          onChange={(e) => setPrizeInput(e.target.value)}
+          style={inputStyle}
+        />
+        <AmountSlider
+          value={prizeUsd}
+          min={PRIZE_MIN_USD}
+          max={PRIZE_MAX_USD}
+          step={5}
+          log
+          format={(n) => `$${n}`}
+          ariaLabel={t.formPrize}
+          onChange={(n) => setPrizeInput(String(n))}
+        />
+        {capUsd < PRIZE_MAX_USD && <span style={{ fontSize: 11, color: "var(--text-3)", lineHeight: 1.45 }}>{t.capNote}</span>}
+      </Field>
+
+      <Field id="campaign-duration" label={`${t.formDuration}: ${durationDays} ${t.daysWord}`} error={fieldError("duration")}>
+        <AmountSlider
+          value={durationDays}
+          min={DURATION_MIN_DAYS}
+          max={DURATION_MAX_DAYS}
+          step={1}
+          format={(n) => `${n}`}
+          ariaLabel={t.formDuration}
+          onChange={setDurationDays}
+        />
+      </Field>
+
+      <div style={{ display: "flex", gap: 10 }}>
+        <div style={{ flex: 1 }}>
+          <Field id="campaign-category" label={`${t.formCategory} (${t.optionalWord})`} error={fieldError("category")}>
+            <input
+              id="campaign-category"
+              value={category}
+              placeholder={t.formCategoryPlaceholder}
+              onChange={(e) => setCategory(e.target.value)}
+              style={inputStyle}
+            />
+          </Field>
+        </div>
+        <div style={{ flex: 1 }}>
+          <Field id="campaign-tags" label={`${t.formTags} (${t.optionalWord})`} error={fieldError("tags")}>
+            <input
+              id="campaign-tags"
+              value={tagsRaw}
+              placeholder={t.formTagsPlaceholder}
+              onChange={(e) => setTagsRaw(e.target.value)}
+              style={inputStyle}
+            />
+          </Field>
+        </div>
+      </div>
+
+      <QuotePanel t={t} quote={quote} />
+
+      {submitError && (
+        <p role="alert" style={errorStyle}>
+          {submitError}
+        </p>
+      )}
+      {submitted && (
+        <p role="status" style={{ fontSize: 13, color: "var(--teal-text)", margin: 0, fontWeight: 600 }}>
+          {t.campaignSubmitted}
+        </p>
+      )}
+      <button type="submit" className="btn-gold" disabled={submitting} style={{ width: "100%", fontSize: 15 }}>
+        {submitting ? t.submittingCampaign : t.submitCampaign}
+      </button>
+    </form>
+  );
+}
+
+function QuoteRow({ label, children, strong }: { label: string; children: ReactNode; strong?: boolean }) {
+  return (
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, fontSize: 13 }}>
+      <span style={{ color: "var(--text-2)" }}>{label}</span>
+      <span style={{ color: "var(--text-1)", fontWeight: strong ? 700 : 500, textAlign: "end" }}>{children}</span>
+    </div>
+  );
+}
+
+function OutcomeBlock({
+  title,
+  body,
+  children,
+}: {
+  title: string;
+  body: string;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      style={{
+        background: "var(--surface-1)",
+        border: "1px solid var(--hairline)",
+        borderRadius: "var(--radius-sm)",
+        padding: "10px 12px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 6,
+      }}
+    >
+      <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-1)" }}>{title}</div>
+      <p style={{ ...mutedStyle, fontSize: 12 }}>{body}</p>
+      {children}
+    </div>
+  );
+}
+
+function QuotePanel({ t, quote }: { t: SponsorStrings; quote: SponsorQuote }) {
+  const usd = (n: number) => <Num>${n.toFixed(2)}</Num>;
+  return (
+    <div
+      aria-live="polite"
+      style={{
+        background: "var(--gradient-hero)",
+        border: "1px solid var(--hairline)",
+        borderRadius: "var(--radius-card)",
+        padding: 14,
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+      }}
+    >
+      <SectionHeader>{t.quoteTitle}</SectionHeader>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <QuoteRow label={t.quoteTicketPrice}>{usd(quote.ticketPriceUsd)}</QuoteRow>
+        <QuoteRow label={t.quoteTickets}>
+          <Num>{quote.ticketCount}</Num>
+        </QuoteRow>
+        <QuoteRow label={t.quoteThreshold}>
+          <Num>{quote.threshold}</Num>
+        </QuoteRow>
+        <QuoteRow label={t.quoteEscrowDue} strong>
+          {usd(quote.escrowDueUsd)}
+        </QuoteRow>
+      </div>
+
+      <OutcomeBlock title={t.outcomeSellout} body={t.outcomeSelloutBody}>
+        <QuoteRow label={t.youReceiveWord} strong>
+          {usd(quote.selloutSponsorTotalUsd)} ({t.netWord} {usd(quote.selloutSponsorNetUsd)})
+        </QuoteRow>
+        <QuoteRow label={t.platformWord}>{usd(quote.selloutPlatformShareUsd)}</QuoteRow>
+      </OutcomeBlock>
+
+      <OutcomeBlock title={t.outcomeThreshold} body={t.outcomeThresholdBody}>
+        <QuoteRow label={t.youReceiveWord} strong>
+          {usd(quote.thresholdSponsorTotalUsd)} ({t.netWord} {usd(quote.thresholdSponsorNetUsd)})
+        </QuoteRow>
+        <QuoteRow label={t.platformWord}>{usd(quote.thresholdPlatformShareUsd)}</QuoteRow>
+      </OutcomeBlock>
+
+      <OutcomeBlock title={t.outcomeRefund} body={t.outcomeRefundBody}>
+        <QuoteRow label={t.youReceiveWord} strong>
+          {usd(quote.refundEscrowBackUsd)} ({t.netWord} {usd(quote.refundSponsorNetUsd)})
+        </QuoteRow>
+        <QuoteRow label={t.buyersRefundedWord}><Num>{`< $${quote.thresholdRevenueUsd.toFixed(2)}`}</Num></QuoteRow>
+      </OutcomeBlock>
+    </div>
+  );
+}
+
+// ---- Dashboard ---------------------------------------------------------------
+
+function campaignStatusLabel(t: SponsorStrings, status: CampaignStatus): string {
+  switch (status) {
+    case "pending_review":
+      return t.campaignStatusPendingReview;
+    case "awaiting_escrow":
+      return t.campaignStatusAwaitingEscrow;
+    case "live":
+      return t.campaignStatusLive;
+    case "paused":
+      return t.campaignStatusPaused;
+    case "cancelled":
+      return t.campaignStatusCancelled;
+    case "completed":
+      return t.campaignStatusCompleted;
+    case "refunded":
+      return t.campaignStatusRefunded;
+    case "rejected":
+      return t.campaignStatusRejected;
+    case "expired":
+      return t.campaignStatusExpired;
+    default:
+      return t.campaignStatusUnknown;
+  }
+}
+
+function campaignTone(status: CampaignStatus): "gold" | "teal" | "coral" | "muted" | "violet" {
+  switch (status) {
+    case "live":
+      return "teal";
+    case "awaiting_escrow":
+    case "pending_review":
+      return "gold";
+    case "rejected":
+    case "expired":
+      return "coral";
+    case "completed":
+      return "violet";
+    default:
+      return "muted";
+  }
+}
+
+function CampaignCard({
+  t,
+  campaign,
+  balanceUsd,
+  onEscrowDone,
+  onUnavailable,
+}: {
+  t: SponsorStrings;
+  campaign: SponsorCampaign;
+  balanceUsd: number | null;
+  onEscrowDone: () => void;
+  onUnavailable: () => void;
+}) {
+  const { strings } = useLanguage();
+  const now = useNow(30_000);
+  const sold = campaign.stats?.ticketsSold;
+  const total = campaign.stats?.ticketsTotal ?? campaign.quote?.ticketCount;
+  const threshold = campaign.stats?.threshold ?? campaign.quote?.threshold;
+  const share = projectedShareUsd(campaign);
+  const pct = sold != null && total ? Math.min(100, Math.round((sold / total) * 100)) : null;
+  const showShareKit =
+    campaign.status === "live" ||
+    campaign.status === "paused" ||
+    (campaign.status === "awaiting_escrow" && Boolean(campaign.shareLink));
+
+  return (
+    <article style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+        {campaign.imageUrl && isHttpsUrl(campaign.imageUrl) && (
+          <img
+            src={campaign.imageUrl}
+            alt=""
+            loading="lazy"
+            style={{ width: 56, height: 56, borderRadius: "var(--radius-sm)", objectFit: "cover", flexShrink: 0 }}
+            onError={(e) => {
+              e.currentTarget.style.display = "none";
+            }}
+          />
+        )}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontFamily: "var(--font-heading)", fontSize: 15, fontWeight: 700, color: "var(--text-1)", lineHeight: 1.3 }}>
+            {campaign.title}
+          </div>
+          {campaign.prizeValueUsd != null && (
+            <div style={{ fontSize: 13, color: "var(--gold-text)", fontWeight: 700, marginTop: 2 }}>
+              {t.prizeWord}: <Num>${campaign.prizeValueUsd.toFixed(2)}</Num>
+            </div>
+          )}
+        </div>
+        <Pill label={campaignStatusLabel(t, campaign.status)} tone={campaignTone(campaign.status)} />
+      </div>
+
+      {campaign.note && (
+        <p style={mutedStyle}>
+          <strong style={{ color: "var(--text-1)" }}>{t.noteLabel}:</strong> {campaign.note}
+        </p>
+      )}
+
+      {pct != null && sold != null && total != null && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <ProgressBar pct={pct} />
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "var(--text-2)", flexWrap: "wrap", gap: 8 }}>
+            <span>
+              <Num>{`${sold}/${total}`}</Num> {t.soldWord}
+              {threshold != null && (
+                <>
+                  {" · "}
+                  {t.quoteThreshold} <Num>{threshold}</Num>
+                </>
+              )}
+            </span>
+            <span>
+              <Num>{pct}%</Num>
+            </span>
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 12, color: "var(--text-2)" }}>
+        {campaign.stats?.entries != null && (
+          <span>
+            <Num>{campaign.stats.entries}</Num> {t.entriesWord}
+          </span>
+        )}
+        {campaign.stats?.revenueUsd != null && (
+          <span>
+            {t.revenueWord}: <Num>${campaign.stats.revenueUsd.toFixed(2)}</Num>
+          </span>
+        )}
+        {share != null && (campaign.status === "live" || campaign.status === "completed" || campaign.status === "paused") && (
+          <span>
+            {t.earningsWord}: <Num>${share.toFixed(2)}</Num>
+          </span>
+        )}
+        {campaign.endsAt != null && campaign.endsAt > now && campaign.status === "live" && (
+          <span>
+            {t.timeLeftWord}: <Countdown msRemaining={campaign.endsAt - now} common={strings.common} style="words" />
+          </span>
+        )}
+      </div>
+
+      {campaign.shareHeld && (
+        <p
+          role="status"
+          style={{
+            margin: 0,
+            fontSize: 12,
+            lineHeight: 1.5,
+            color: "var(--coral-text)",
+            background: "rgba(255,107,74,0.1)",
+            border: "1px solid var(--hairline)",
+            borderRadius: "var(--radius-sm)",
+            padding: "10px 12px",
+            display: "flex",
+            gap: 8,
+          }}
+        >
+          <IconLock size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+          <span>
+            {t.heldShareNote}
+            {campaign.heldShareUsd != null && (
+              <>
+                {" "}
+                {t.heldShareAmount}: <Num>${campaign.heldShareUsd.toFixed(2)}</Num>
+              </>
+            )}
+          </span>
+        </p>
+      )}
+
+      {campaign.status === "awaiting_escrow" && (
+        <>
+          {campaign.escrowExpiresAt != null ? (
+            <p style={{ ...mutedStyle, fontSize: 12 }}>
+              {t.escrowExpiresIn}{" "}
+              <Countdown
+                msRemaining={Math.max(0, campaign.escrowExpiresAt - now)}
+                common={strings.common}
+                style="words"
+              />
+            </p>
+          ) : (
+            <p style={{ ...mutedStyle, fontSize: 12 }}>{t.escrowWindowNote}</p>
+          )}
+          <EscrowPanel
+            t={t}
+            campaign={campaign}
+            balanceUsd={balanceUsd}
+            onDone={onEscrowDone}
+            onUnavailable={onUnavailable}
+          />
+        </>
+      )}
+
+      {showShareKit && <ShareKit t={t} campaign={campaign} />}
+    </article>
+  );
+}
+
+function EscrowPanel({
+  t,
+  campaign,
+  balanceUsd,
+  onDone,
+  onUnavailable,
+}: {
+  t: SponsorStrings;
+  campaign: SponsorCampaign;
+  balanceUsd: number | null;
+  onDone: () => void;
+  onUnavailable: () => void;
+}) {
+  const [method, setMethod] = useState<"wallet" | "manual">("wallet");
+  const [receipt, setReceipt] = useState("");
+  const [note, setNote] = useState("");
+  const [errors, setErrors] = useState<Set<string>>(new Set());
+  const [submitting, setSubmitting] = useState(false);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  // One idempotency key per campaign+method attempt, reused on retry so a
+  // flaky network cannot double-deposit escrow.
+  const keysRef = useRef<Map<string, string>>(new Map());
+  const due = campaign.escrowDueUsd ?? campaign.prizeValueUsd ?? 0;
+  const walletOk = canPayEscrowFromWallet(balanceUsd, due);
+
+  async function submit() {
+    if (method === "manual") {
+      const errs = validateManualEscrow(receipt, note);
+      if (errs.length > 0) {
+        setErrors(new Set(errs));
+        haptic("warning");
+        return;
+      }
+    }
+    if (method === "wallet" && !walletOk) return;
+    setErrors(new Set());
+    setFailure(null);
+    setSubmitting(true);
+    const keyName = `${campaign.id}:${method}`;
+    if (!keysRef.current.has(keyName)) keysRef.current.set(keyName, newIdempotencyKey());
+    const key = keysRef.current.get(keyName)!;
+    try {
+      const res = await apiFetch(`/api/sponsor/campaigns/${encodeURIComponent(campaign.id)}/escrow`, {
+        method: "POST",
+        headers: { "Idempotency-Key": key },
+        body:
+          method === "wallet"
+            ? { method: "wallet" }
+            : { method: "manual", receiptReference: receipt.trim(), note: note.trim() || undefined },
+      });
+      if (res.status === 404 || res.status === 501) {
+        onUnavailable();
+        return;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      keysRef.current.delete(keyName);
+      haptic("success");
+      setSuccess(method === "wallet" ? t.escrowSuccessWallet : t.escrowSuccessManual);
+      onDone();
+    } catch {
+      setFailure(t.escrowFailed);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (success) {
+    return (
+      <p role="status" style={{ margin: 0, fontSize: 13, color: "var(--teal-text)", fontWeight: 600, display: "flex", gap: 8, lineHeight: 1.5 }}>
+        <IconCheck size={16} style={{ flexShrink: 0, marginTop: 1 }} /> {success}
+      </p>
+    );
+  }
+
+  return (
+    <div
+      style={{
+        background: "var(--surface-1)",
+        border: "1px solid var(--hairline)",
+        borderRadius: "var(--radius-sm)",
+        padding: 12,
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
+        <span style={{ fontSize: 13, fontWeight: 700, color: "var(--text-1)" }}>{t.escrowTitle}</span>
+        <span style={{ fontSize: 14, fontWeight: 800, color: "var(--gold-text)" }}>
+          {t.escrowDueWord}: <Num>${due.toFixed(2)}</Num>
+        </span>
+      </div>
+
+      <div role="group" aria-label={t.escrowTitle} style={{ display: "flex", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", overflow: "hidden" }}>
+        {(["wallet", "manual"] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            aria-pressed={method === m}
+            onClick={() => {
+              haptic("select");
+              setMethod(m);
+            }}
+            style={{
+              flex: 1,
+              minHeight: 44,
+              padding: "10px 0",
+              fontSize: 13,
+              fontWeight: 600,
+              border: "none",
+              cursor: "pointer",
+              background: method === m ? "var(--accent)" : "var(--card)",
+              color: method === m ? "#3D2C05" : "var(--text-secondary)",
+            }}
+          >
+            {m === "wallet" ? t.escrowWallet : t.escrowManual}
+          </button>
+        ))}
+      </div>
+
+      {method === "wallet" ? (
+        <>
+          <p style={mutedStyle}>
+            {t.escrowBalance}:{" "}
+            {balanceUsd != null ? <Num>${balanceUsd.toFixed(2)}</Num> : "—"}
+          </p>
+          {!walletOk && balanceUsd != null && (
+            <p role="alert" style={{ ...errorStyle, display: "flex", gap: 6 }}>
+              <IconAlertTriangle size={15} style={{ flexShrink: 0, marginTop: 1 }} /> {t.escrowInsufficient}
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          <Field
+            id={`escrow-receipt-${campaign.id}`}
+            label={t.escrowReceipt}
+            error={errors.has("receipt") ? t.errReceipt : undefined}
+          >
+            <input
+              id={`escrow-receipt-${campaign.id}`}
+              value={receipt}
+              onChange={(e) => setReceipt(e.target.value)}
+              style={inputStyle}
+            />
+            <span style={{ fontSize: 11, color: "var(--text-3)" }}>{t.escrowReceiptHint}</span>
+          </Field>
+          <Field
+            id={`escrow-note-${campaign.id}`}
+            label={`${t.escrowNote} (${t.optionalWord})`}
+            error={errors.has("note") ? t.errNote : undefined}
+          >
+            <input
+              id={`escrow-note-${campaign.id}`}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              style={inputStyle}
+            />
+          </Field>
+        </>
+      )}
+
+      {failure && (
+        <p role="alert" style={errorStyle}>
+          {failure}
+        </p>
+      )}
+      <button
+        type="button"
+        className="btn-gold"
+        disabled={submitting || (method === "wallet" && !walletOk)}
+        onClick={() => void submit()}
+        style={{ width: "100%", fontSize: 14 }}
+      >
+        {submitting ? t.escrowSubmitting : method === "wallet" ? t.escrowPayWallet : t.escrowSubmitManual}
+      </button>
+    </div>
+  );
+}
+
+function ShareKit({ t, campaign }: { t: SponsorStrings; campaign: SponsorCampaign }) {
+  const link = campaignDeepLink(campaign);
+  const postEn = channelPostText("en", campaign, link);
+  const postFa = channelPostText("fa", campaign, link);
+
+  async function share() {
+    haptic("tap");
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: campaign.title, text: postEn, url: link });
+        return;
+      }
+    } catch {
+      return; // share sheet dismissed
+    }
+    window.open(
+      `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(postEn)}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <SectionHeader>{t.shareTitle}</SectionHeader>
+      <div
+        style={{
+          background: "var(--surface-1)",
+          border: "1px dashed var(--hairline)",
+          borderRadius: "var(--radius-sm)",
+          padding: "10px 12px",
+          fontSize: 13,
+          color: "var(--gold-text)",
+          wordBreak: "break-all",
+        }}
+      >
+        <span style={{ display: "block", fontSize: 11, color: "var(--text-3)", marginBottom: 4 }}>{t.shareLinkLabel}</span>
+        <Ltr>{link}</Ltr>
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <CopyButton text={link} label={t.copyLink} copiedLabel={t.copied} />
+        <CopyButton text={postEn} label={t.copyPostEn} copiedLabel={t.copied} />
+        <CopyButton text={postFa} label={t.copyPostFa} copiedLabel={t.copied} />
+        <button
+          type="button"
+          className="btn-ghost"
+          onClick={() => void share()}
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}
+        >
+          <IconShare size={15} /> {t.shareCta}
+        </button>
+      </div>
+    </div>
+  );
+}

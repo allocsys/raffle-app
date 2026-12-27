@@ -4,8 +4,10 @@
 // timeLeftLabel client-side, defaults watchlisted to false with a TODO, handles loading & error states,
 // and renders a neutral surface-1 paused state per design instructions when isPaused or status is paused.
 import { useState, useEffect, useRef, useCallback, type CSSProperties } from "react";
-import { ItemImage, type Item } from "@/components/ItemCard";
-import { useLanguage, Num, OddsText, Countdown, type Strings } from "@/lib/i18n";
+import { ItemImage, SponsorAvatar, type Item } from "@/components/ItemCard";
+import { channelUrl, normalizeEscrowed, normalizeItemSponsor } from "@/lib/sponsor";
+import { IconExternalLink, IconShieldCheck } from "@tabler/icons-react";
+import { useLanguage, Ltr, Num, OddsText, Countdown, type Strings } from "@/lib/i18n";
 import { apiFetch, newIdempotencyKey } from "@/lib/api";
 import { parseLimitExceeded } from "@/lib/contracts";
 import { limitExceededMessage } from "@/lib/limitMessage";
@@ -138,6 +140,9 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
           valueUsd: raw.valueUsd != null ? Number(raw.valueUsd) : undefined,
           rerollThreshold: raw.rerollThreshold != null ? Number(raw.rerollThreshold) : undefined,
           drawSeedHash: typeof raw.drawSeedHash === "string" ? raw.drawSeedHash : undefined,
+          category: typeof raw.category === "string" && raw.category ? raw.category : undefined,
+          sponsor: normalizeItemSponsor(raw.sponsor),
+          escrowed: normalizeEscrowed(raw),
         };
 
       setItem(mappedItem);
@@ -278,6 +283,8 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
           )}
         </div>
       )}
+
+      {item.sponsor && <SponsorCard item={item} />}
 
       {item.description && (
         <p style={{ fontSize: 14, color: "var(--text-2)", margin: 0, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
@@ -495,3 +502,113 @@ const stepperBtn: CSSProperties = {
   alignItems: "center",
   justifyContent: "center",
 };
+
+/** Sponsored campaign detail: channel identity, stats, escrow badge, channel link. */
+function SponsorCard({ item }: { item: Item }) {
+  const { strings } = useLanguage();
+  const sponsor = item.sponsor!;
+  const url = channelUrl(sponsor.username);
+  const stats: Array<{ label: string; value: React.ReactNode }> = [];
+  if (sponsor.subscriberCount != null) {
+    stats.push({ label: strings.sponsor.detailSubscribers, value: <Num>{sponsor.subscriberCount.toLocaleString()}</Num> });
+  }
+  if (sponsor.campaignsRun != null) {
+    stats.push({ label: strings.sponsor.detailCampaignsRun, value: <Num>{sponsor.campaignsRun}</Num> });
+  }
+  if (sponsor.prizesPaidUsd != null) {
+    stats.push({ label: strings.sponsor.detailPrizesPaid, value: <Num>${sponsor.prizesPaidUsd.toFixed(2)}</Num> });
+  }
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+        background: "var(--gradient-hero)",
+        border: "1px solid var(--hairline)",
+        borderRadius: "var(--radius-card)",
+        padding: 16,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <SponsorAvatar sponsor={sponsor} size={44} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 11, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.06em", fontWeight: 700 }}>
+            {strings.sponsor.detailSponsorTitle}
+          </div>
+          <div style={{ fontFamily: "var(--font-heading)", fontSize: 16, fontWeight: 700, color: "var(--text-1)" }}>
+            {sponsor.channelTitle ?? (sponsor.username ? `@${sponsor.username}` : "")}
+          </div>
+          {sponsor.username && sponsor.channelTitle && (
+            <div style={{ fontSize: 13, color: "var(--text-2)" }}>
+              <Ltr>@{sponsor.username}</Ltr>
+            </div>
+          )}
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}>
+          <span
+            style={{
+              background: "rgba(124,92,255,0.16)",
+              color: "var(--violet)",
+              fontSize: 11,
+              fontWeight: 700,
+              padding: "3px 9px",
+              borderRadius: 100,
+            }}
+          >
+            {strings.itemCard.sponsored}
+          </span>
+          {item.escrowed && (
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 3,
+                background: "var(--bg-success)",
+                color: "var(--teal-text)",
+                fontSize: 11,
+                fontWeight: 700,
+                padding: "3px 9px",
+                borderRadius: 100,
+              }}
+            >
+              <IconShieldCheck size={12} stroke={2} /> {strings.itemCard.escrowed}
+            </span>
+          )}
+        </div>
+      </div>
+      {stats.length > 0 && (
+        <div style={{ display: "flex", gap: 12 }}>
+          {stats.map((stat) => (
+            <div
+              key={stat.label}
+              style={{
+                flex: 1,
+                background: "var(--card)",
+                border: "1px solid var(--hairline)",
+                borderRadius: "var(--radius-sm)",
+                padding: "10px 12px",
+                textAlign: "center",
+              }}
+            >
+              <div style={{ fontFamily: "var(--font-heading)", fontSize: 15, fontWeight: 800, color: "var(--text-1)" }}>
+                {stat.value}
+              </div>
+              <div style={{ fontSize: 11, color: "var(--text-2)", marginTop: 2 }}>{stat.label}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {url && (
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 600, minHeight: 44 }}
+        >
+          {strings.sponsor.viewChannel} <IconExternalLink size={15} />
+        </a>
+      )}
+    </div>
+  );
+}

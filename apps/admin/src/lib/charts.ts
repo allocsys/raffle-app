@@ -76,6 +76,13 @@ export function pendingTotal(stats: PlatformStats | null | undefined): number {
   return stats.pendingTopups + stats.pendingWithdrawals + stats.pendingKyc;
 }
 
+/** Pending hub work (sponsor applications + campaign reviews + escrow
+ *  confirmations) — drives the More tab badge; 0 until stats expose it. */
+export function hubPendingTotal(stats: PlatformStats | null | undefined): number {
+  if (!stats) return 0;
+  return stats.pendingSponsors + stats.pendingCampaigns + stats.pendingEscrow;
+}
+
 export function formatUsd(value: number): string {
   return `$${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 }

@@ -47,6 +47,9 @@ export interface Env {
   // Item 15: optional shared token for GET /readyz?detail=1 via the
   // X-Internal-Token header (admin JWT also works). Unset = admin-only.
   INTERNAL_HEALTH_TOKEN?: string;
+  // Raffle Hub P4: set "off" to disable the live Bot API channel-admin
+  // check on sponsor apply (tests do; production leaves unset = on).
+  SPONSOR_VERIFICATION_API?: string;
 }
 
 export type DrawQueueMessage =
@@ -182,6 +185,7 @@ export function validateEnv(source: EnvSource): EnvValidation {
       TRUST_CLOUDFLARE_IP: source.TRUST_CLOUDFLARE_IP,
       ERROR_WEBHOOK_URL: source.ERROR_WEBHOOK_URL,
       INTERNAL_HEALTH_TOKEN: source.INTERNAL_HEALTH_TOKEN,
+      SPONSOR_VERIFICATION_API: source.SPONSOR_VERIFICATION_API,
     },
   };
 }

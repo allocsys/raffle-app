@@ -89,7 +89,8 @@ export async function applyTopupConfirmation(
               })})
       on conflict (user_id, type, reference_id) where reference_id is not null
         and type in ('topup_crypto','topup_stars','topup_irr','topup_manual','refund','payout',
-                     'referral_bonus','first_charge_bonus','withdrawal_hold','withdrawal_refund')
+                     'referral_bonus','first_charge_bonus','withdrawal_hold','withdrawal_refund',
+                       'escrow_hold','escrow_release','escrow_payout','sponsor_share','listing_fee')
       do nothing
     `;
 
@@ -102,7 +103,8 @@ export async function applyTopupConfirmation(
                   ${tx.json({ baseTopupId: req.id })})
           on conflict (user_id, type, reference_id) where reference_id is not null
             and type in ('topup_crypto','topup_stars','topup_irr','topup_manual','refund','payout',
-                         'referral_bonus','first_charge_bonus','withdrawal_hold','withdrawal_refund')
+                         'referral_bonus','first_charge_bonus','withdrawal_hold','withdrawal_refund',
+                       'escrow_hold','escrow_release','escrow_payout','sponsor_share','listing_fee')
           do nothing
         `;
       }
@@ -174,7 +176,8 @@ async function awardReferralBonusIfAny(
             ${tx.json({ referredUserId })})
     on conflict (user_id, type, reference_id) where reference_id is not null
       and type in ('topup_crypto','topup_stars','topup_irr','topup_manual','refund','payout',
-                   'referral_bonus','first_charge_bonus','withdrawal_hold','withdrawal_refund')
+                   'referral_bonus','first_charge_bonus','withdrawal_hold','withdrawal_refund',
+                       'escrow_hold','escrow_release','escrow_payout','sponsor_share','listing_fee')
     do nothing
   `;
   await enqueueNotification(tx, {

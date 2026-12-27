@@ -2,7 +2,7 @@
 // Every query names the columns it reads, so adding a column to a table
 // can never silently widen a response, leak a new field, or break a
 // join with duplicate column names. Lists mirror lib/db/types.ts row
-// shapes (migrations 0001-0016); response shapes are unchanged.
+// shapes (migrations 0001-0018); response shapes are unchanged.
 //
 // The shared item list deliberately EXCLUDES draw_seed_secret: only the
 // draw executor (queues/consumer.ts, ITEM_COLUMNS_WITH_SECRET) may read
@@ -44,6 +44,8 @@ export const ITEM_COLUMNS = [
   "draw_seed_hash",
   "ends_at",
   "created_at",
+  "sponsor_id",
+  "campaign_id",
 ] as const;
 
 export const ITEM_COLUMNS_WITH_SECRET = [...ITEM_COLUMNS, "draw_seed_secret"] as const;
@@ -156,6 +158,17 @@ export const PLATFORM_SETTINGS_COLUMNS = [
   "support_url",
   "support_username",
   "terms_url",
+  "sponsor_margin_pct",
+  "sponsor_share_bps",
+  "sponsor_min_prize_usd",
+  "sponsor_max_prize_usd",
+  "sponsor_new_max_prize_usd",
+  "sponsor_new_weekly_cap",
+  "sponsor_weekly_cap",
+  "sponsor_min_duration_days",
+  "sponsor_max_duration_days",
+  "sponsor_escrow_expiry_hours",
+  "sponsor_listing_fee_usd",
   "updated_at",
   "updated_by",
 ] as const;
@@ -189,4 +202,87 @@ export const WALLET_TRANSACTION_COLUMNS = [
 
 export function walletTransactionColumns(sql: Sql, alias?: string) {
   return columnList(sql, WALLET_TRANSACTION_COLUMNS, alias);
+}
+
+export const SPONSOR_COLUMNS = [
+  "id",
+  "user_id",
+  "channel_id",
+  "channel_username",
+  "channel_title",
+  "avatar_url",
+  "subscriber_count",
+  "status",
+  "verify_method",
+  "verification_code",
+  "verification_code_expires_at",
+  "bot_verified_at",
+  "verified_at",
+  "reverify_required",
+  "first_successful_draw_at",
+  "reviewed_by",
+  "reviewed_at",
+  "review_note",
+  "banned_at",
+  "ban_reason",
+  "created_at",
+  "updated_at",
+] as const;
+
+export function sponsorColumns(sql: Sql, alias?: string) {
+  return columnList(sql, SPONSOR_COLUMNS, alias);
+}
+
+export const CAMPAIGN_COLUMNS = [
+  "id",
+  "sponsor_id",
+  "item_id",
+  "title",
+  "description",
+  "image_url",
+  "prize_value_usd",
+  "duration_days",
+  "requested_starts_at",
+  "category",
+  "tags",
+  "status",
+  "margin_pct",
+  "share_bps",
+  "ticket_price_usd",
+  "ticket_count",
+  "reroll_threshold",
+  "listing_fee_usd",
+  "escrow_status",
+  "escrow_amount_usd",
+  "escrow_method",
+  "escrow_receipt_reference",
+  "escrow_receipt_url",
+  "escrow_submitted_at",
+  "escrow_reviewed_by",
+  "escrow_reviewed_at",
+  "escrow_review_note",
+  "escrow_locked_at",
+  "escrow_expires_at",
+  "reviewed_by",
+  "reviewed_at",
+  "review_note",
+  "approved_at",
+  "end_requested_at",
+  "cancelled_at",
+  "settlement_status",
+  "revenue_usd",
+  "reimbursement_usd",
+  "sponsor_share_usd",
+  "platform_share_usd",
+  "winner_user_id",
+  "settled_at",
+  "share_held_reason",
+  "share_released_at",
+  "share_released_by",
+  "created_at",
+  "updated_at",
+] as const;
+
+export function campaignColumns(sql: Sql, alias?: string) {
+  return columnList(sql, CAMPAIGN_COLUMNS, alias);
 }

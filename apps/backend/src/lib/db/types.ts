@@ -1,4 +1,4 @@
-// Mirrors migrations 0001-0014. Hand-kept in sync (no codegen wired up yet).
+// Mirrors migrations 0001-0018. Hand-kept in sync (no codegen wired up yet).
 
 export interface UserRow {
   telegram_id: string; // bigint comes back as string from postgres.js by default
@@ -44,6 +44,9 @@ export interface ItemRow {
   draw_seed_secret?: string | null;
   ends_at: Date;
   created_at: Date;
+  /** Migration 0018 Raffle Hub link; both null for platform items. */
+  sponsor_id: string | null;
+  campaign_id: string | null;
 }
 
 export interface TicketRow {
@@ -72,7 +75,13 @@ export type WalletTransactionType =
   | "first_charge_bonus"
   | "withdrawal_hold"
   | "withdrawal_refund"
-  | "admin_adjustment";
+  | "admin_adjustment"
+  /** Migration 0018 Raffle Hub escrow/settlement movements (reference_id = campaign id). */
+  | "escrow_hold"
+  | "escrow_release"
+  | "escrow_payout"
+  | "sponsor_share"
+  | "listing_fee";
 
 export interface WalletTransactionRow {
   id: string;
@@ -188,6 +197,18 @@ export interface PlatformSettingsRow {
   support_url: string | null;
   support_username: string | null;
   terms_url: string | null;
+  /** Migration 0018 Raffle Hub sponsor economics + limits. */
+  sponsor_margin_pct: string;
+  sponsor_share_bps: number;
+  sponsor_min_prize_usd: string;
+  sponsor_max_prize_usd: string;
+  sponsor_new_max_prize_usd: string;
+  sponsor_new_weekly_cap: number;
+  sponsor_weekly_cap: number;
+  sponsor_min_duration_days: number;
+  sponsor_max_duration_days: number;
+  sponsor_escrow_expiry_hours: number;
+  sponsor_listing_fee_usd: string;
   updated_at: Date;
   updated_by: string | null;
 }
@@ -216,4 +237,99 @@ export interface NotificationRow {
   /** Migration 0016 delivery staleness deadline (item 24); null only on
    *  pre-0016 rows (delivery falls back to created_at + per-type TTL). */
   expires_at: Date | null;
+}
+
+/** Migration 0018 Raffle Hub: a user who applied with a Telegram channel. */
+export interface SponsorRow {
+  id: string;
+  user_id: string;
+  channel_id: string | null; // bigint comes back as string
+  channel_username: string;
+  channel_title: string | null;
+  avatar_url: string | null;
+  subscriber_count: string | null; // bigint comes back as string
+  status: "pending" | "verified" | "rejected" | "banned";
+  verify_method: "manual" | "bot_admin" | "code" | null;
+  verification_code: string | null;
+  verification_code_expires_at: Date | null;
+  bot_verified_at: Date | null;
+  verified_at: Date | null;
+  reverify_required: boolean;
+  first_successful_draw_at: Date | null;
+  reviewed_by: string | null;
+  reviewed_at: Date | null;
+  review_note: string | null;
+  banned_at: Date | null;
+  ban_reason: string | null;
+  created_at: Date;
+  updated_at: Date;
+}
+
+/** Migration 0018 Raffle Hub: a sponsor's proposed raffle, escrow to settlement. */
+export interface CampaignRow {
+  id: string;
+  sponsor_id: string;
+  item_id: string | null;
+  title: string;
+  description: string;
+  image_url: string | null;
+  prize_value_usd: string;
+  duration_days: number;
+  requested_starts_at: Date | null;
+  category: string | null;
+  tags: string[];
+  status:
+    | "pending_review"
+    | "awaiting_escrow"
+    | "rejected"
+    | "cancelled"
+    | "expired"
+    | "live"
+    | "settled"
+    | "refunded"
+    | "voided";
+  /** Economics snapshot taken at approval; null until then. */
+  margin_pct: string | null;
+  share_bps: number | null;
+  ticket_price_usd: string | null;
+  ticket_count: number | null;
+  reroll_threshold: number | null;
+  listing_fee_usd: string;
+  escrow_status:
+    | "none"
+    | "awaiting"
+    | "pending_review"
+    | "locked"
+    | "released"
+    | "paid_out"
+    | "held"
+    | "expired";
+  escrow_amount_usd: string | null;
+  escrow_method: "wallet" | "manual" | null;
+  escrow_receipt_reference: string | null;
+  escrow_receipt_url: string | null;
+  escrow_submitted_at: Date | null;
+  escrow_reviewed_by: string | null;
+  escrow_reviewed_at: Date | null;
+  escrow_review_note: string | null;
+  escrow_locked_at: Date | null;
+  escrow_expires_at: Date | null;
+  reviewed_by: string | null;
+  reviewed_at: Date | null;
+  review_note: string | null;
+  approved_at: Date | null;
+  end_requested_at: Date | null;
+  cancelled_at: Date | null;
+  settlement_status: "none" | "settled" | "held" | "released";
+  revenue_usd: string | null;
+  reimbursement_usd: string | null;
+  sponsor_share_usd: string | null;
+  platform_share_usd: string | null;
+  winner_user_id: string | null;
+  settled_at: Date | null;
+  share_held_reason: string | null;
+  share_released_at: Date | null;
+  share_released_by: string | null;
+  created_at: Date;
+  updated_at: Date;
 }
