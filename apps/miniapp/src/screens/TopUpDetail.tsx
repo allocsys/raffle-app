@@ -29,7 +29,7 @@ import { IconCircleCheck, IconAlertTriangle } from "@tabler/icons-react";
 import { useLanguage, Num } from "@/lib/i18n";
 import { limitExceededMessage } from "@/lib/limitMessage";
 import { apiFetch } from "@/lib/api";
-import { haptic } from "@/lib/telegram";
+import { haptic, openExternalLink } from "@/lib/telegram";
 import { usePlatformRate } from "@/lib/platformRate";
 import {
   instructionForMethod,
@@ -508,6 +508,133 @@ export function RialTopUpForm({
         style={{ width: "100%", fontSize: 15 }}
       >
         {state === "submitting" ? strings.topup.submitting : strings.topup.submitManual}
+      </button>
+    </div>
+  );
+}
+
+interface TonInvoice {
+  address: string;
+  comment: string;
+  amountTon: number;
+  amountUsd: number;
+  paymentUrl: string;
+}
+
+/** TON top-up: the backend returns an address + comment and credits on-chain. */
+export function TonTopUpForm({ onSubmitted }: { onSubmitted?: () => void }) {
+  const { strings, language } = useLanguage();
+  const [amount, setAmount] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [invoice, setInvoice] = useState<TonInvoice | null>(null);
+
+  async function handleSubmit() {
+    const amountUsd = Number(amount);
+    if (!Number.isFinite(amountUsd) || amountUsd < MIN_DEPOSIT_USD) {
+      setError(strings.topup.invalidAmount);
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await apiFetch("/api/wallet/topup", {
+        method: "POST",
+        body: { method: "ton", amountUsd },
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        const limit = parseLimitExceeded(res.status, data);
+        setError(
+          limit ? limitExceededMessage(limit, strings, language) : strings.wallet.tonUnavailable,
+        );
+        return;
+      }
+      haptic("success");
+      setInvoice(data as TonInvoice);
+      onSubmitted?.();
+    } catch {
+      setError(strings.topup.submitFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (invoice) {
+    const rows = [
+      { label: strings.wallet.tonAmountToSend, value: String(invoice.amountTon), unit: "TON" },
+      { label: strings.wallet.tonAddress, value: invoice.address },
+      { label: strings.wallet.tonComment, value: invoice.comment },
+    ];
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        {rows.map((row) => (
+          <div key={row.label} style={fieldWrap}>
+            <span style={fieldLabel}>{row.label}</span>
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <span style={{ ...inputStyle, flex: 1, wordBreak: "break-all" }}>
+                <Num>
+                  {row.value} {row.unit}
+                </Num>
+              </span>
+              <button
+                type="button"
+                className="chip"
+                style={{ minHeight: 44 }}
+                aria-label={`${strings.wallet.tonCopy} ${row.label}`}
+                onClick={() => {
+                  haptic("select");
+                  void navigator.clipboard?.writeText(row.value);
+                }}
+              >
+                {strings.wallet.tonCopy}
+              </button>
+            </div>
+          </div>
+        ))}
+        <p role="alert" style={{ fontSize: 13, color: "var(--coral-text)", margin: 0 }}>
+          {strings.wallet.tonCommentWarning}
+        </p>
+        <button
+          className="btn-gold"
+          style={{ width: "100%", fontSize: 15 }}
+          onClick={() => openExternalLink(invoice.paymentUrl)}
+        >
+          {strings.wallet.tonOpenWallet}
+        </button>
+        <p style={{ fontSize: 13, color: "var(--text-2)", margin: 0, lineHeight: 1.5 }}>
+          {strings.wallet.tonAutoCredit}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <label style={fieldWrap}>
+        <span style={fieldLabel}>{strings.topup.amountUsdLabel}</span>
+        <input
+          type="number"
+          min="1"
+          step="0.01"
+          inputMode="decimal"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          style={inputStyle}
+        />
+      </label>
+      {error && (
+        <div role="alert" style={{ color: "var(--coral-text)", fontSize: 13 }}>
+          {error}
+        </div>
+      )}
+      <button
+        onClick={handleSubmit}
+        disabled={busy}
+        className="btn-gold"
+        style={{ width: "100%", fontSize: 15 }}
+      >
+        {busy ? strings.topup.submitting : strings.wallet.continueWord}
       </button>
     </div>
   );

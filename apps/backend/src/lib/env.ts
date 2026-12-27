@@ -52,6 +52,10 @@ export interface Env {
   // Raffle Hub P4: set "off" to disable the live Bot API channel-admin
   // check on sponsor apply (tests do; production leaves unset = on).
   SPONSOR_VERIFICATION_API?: string;
+  // TON top-ups are off unless the receiving address is set.
+  TON_DEPOSIT_ADDRESS?: string;
+  // Optional toncenter.com key for a higher rate limit.
+  TONCENTER_API_KEY?: string;
 }
 
 export type DrawQueueMessage =
@@ -189,6 +193,8 @@ export function validateEnv(source: EnvSource): EnvValidation {
       ERROR_WEBHOOK_URL: source.ERROR_WEBHOOK_URL,
       INTERNAL_HEALTH_TOKEN: source.INTERNAL_HEALTH_TOKEN,
       SPONSOR_VERIFICATION_API: source.SPONSOR_VERIFICATION_API,
+      TON_DEPOSIT_ADDRESS: source.TON_DEPOSIT_ADDRESS?.trim() || undefined,
+      TONCENTER_API_KEY: source.TONCENTER_API_KEY?.trim() || undefined,
     },
   };
 }

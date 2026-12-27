@@ -97,7 +97,7 @@ export interface WalletTransactionRow {
 export interface WalletTopupRequestRow {
   id: string;
   user_id: string;
-  method: "usdt" | "bnb" | "stars" | "irr" | "manual";
+  method: "usdt" | "bnb" | "stars" | "irr" | "manual" | "ton";
   status: "pending" | "confirmed" | "failed" | "expired" | "rejected";
   amount_usd: string | null;
   requested_amount: string | null;

@@ -119,6 +119,8 @@ topupsQueueRoute.get("/", requireAdminAuth(), async (c) => {
            to_char(t.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
     from wallet_topup_requests t join users u on u.telegram_id = t.user_id
     where t.status = ${q.status}
+      -- Unpaid TON quotes need no review.
+      and not (t.method = 'ton' and t.status = 'pending')
       ${q.cursor ? sql`and (t.created_at, t.id) > (${q.cursor[0] as string}::timestamptz, ${q.cursor[1] as string}::uuid)` : sql``}
     order by t.created_at asc, t.id asc limit ${q.limit + 1}
   `;
@@ -182,6 +184,9 @@ topupsQueueRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
   }
   if (req.method === "stars") {
     return c.json({ error: "stars_topups_confirm_via_telegram" }, 409);
+  }
+  if (req.method === "ton") {
+    return c.json({ error: "ton_topups_confirm_on_chain" }, 409);
   }
   const hasRialCorrection =
     (body.amountRial !== undefined && body.amountRial !== null) ||
@@ -589,7 +594,8 @@ adminStatsRoute.get("/", requireAdminAuth(), async (c) => {
         (select count(*) from campaigns
           where status = 'awaiting_escrow' and escrow_status = 'pending_review')
           as escrow_receipts,
-        (select count(*) from wallet_topup_requests where status = 'pending') as topups,
+        (select count(*) from wallet_topup_requests
+          where status = 'pending' and method <> 'ton') as topups,
         (select count(*) from withdrawal_requests where status = 'pending') as withdrawals,
         (select count(*) from kyc_submissions where status = 'pending') as kyc
     `,

@@ -1,3 +1,4 @@
+import { fetchTonUsdRate, tonDeeplink, TON_QUOTE_TTL_MS } from "@/lib/payments/ton";
 import { loadWithdrawableBalance } from "@/lib/withdrawable";
 import { Hono } from "hono";
 import { reportError } from "@/lib/logger";
@@ -165,16 +166,21 @@ walletRoute.post("/topup/stars/quote", requireAuth("write"), walletWriteLimit, a
 // request stops counting against the daily deposit limit. "expired" makes
 // pre-checkout refuse the invoice, while an already-charged payment is still
 // credited by successful_payment.
-walletRoute.post("/topup/stars/:id/cancel", requireAuth("write"), walletWriteLimit, async (c) => {
-  const sql = db(c);
-  const rows = await sql`
+walletRoute.post(
+  "/topup/:rail{stars|ton}/:id/cancel",
+  requireAuth("write"),
+  walletWriteLimit,
+  async (c) => {
+    const sql = db(c);
+    const rows = await sql`
     update wallet_topup_requests set status = 'expired'
     where id::text = ${c.req.param("id")} and user_id = ${c.var.telegramUser.id}
-      and method = 'stars' and status = 'pending'
+      and method in ('stars', 'ton') and status = 'pending'
     returning id
   `;
-  return c.json({ cancelled: rows.length > 0 });
-});
+    return c.json({ cancelled: rows.length > 0 });
+  },
+);
 
 walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => {
   const telegramUser = c.var.telegramUser;
@@ -259,6 +265,63 @@ walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => 
       quotedAmountUsd,
       expiresAt: expiresAt.getTime(),
     });
+  }
+
+  // TON: { method: "ton", amountUsd } -> pay `amountNano` to `address` with
+  // `comment`; syncTonDeposits credits what actually arrives.
+  if (method === "ton") {
+    const address = c.env.TON_DEPOSIT_ADDRESS;
+    if (!address) return c.json({ error: "method_unavailable" }, 400);
+    const amountUsd = typeof body.amountUsd === "number" ? roundUsd(body.amountUsd) : NaN;
+    if (!(amountUsd >= 1 && amountUsd <= 10_000)) {
+      return c.json({ error: "invalid_amount" }, 400);
+    }
+    const rate = await fetchTonUsdRate();
+    if (rate === null) return c.json({ error: "rate_unavailable" }, 503);
+    // Rounded up to 4 decimals so paying the quote never credits less.
+    const amountNano = Math.ceil((amountUsd / rate) * 1e4) * 100_000;
+    const comment = `r-${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+    const expiresAt = new Date(Date.now() + TON_QUOTE_TTL_MS);
+    let row: WalletTopupRequestRow | undefined;
+    try {
+      row = await sql.begin(async (tx) => {
+        const [actor] = await tx<{ banned_at: Date | null }[]>`
+          select banned_at from users where telegram_id = ${telegramUser.id} for update
+        `;
+        if (actor?.banned_at) throw new RouteError(403, "account_suspended");
+        const breach = await checkDepositLimit(tx, telegramUser.id, amountUsd);
+        if (breach) throw new RouteError(403, breach.error, breach);
+        const [inserted] = await tx<WalletTopupRequestRow[]>`
+          insert into wallet_topup_requests
+            (user_id, method, status, requested_amount, provider_ref, quoted_rate,
+             quoted_amount_usd, expires_at)
+          values (${telegramUser.id}, 'ton', 'pending', ${amountUsd}, ${comment},
+                  ${rate}, ${amountUsd}, ${expiresAt})
+          returning ${topupColumns(tx)}
+        `;
+        if (!inserted) throw new RouteError(500, "failed_to_create_topup");
+        return inserted;
+      });
+    } catch (err) {
+      if (err instanceof RouteError) return routeErrorResponse(c, err);
+      throw err;
+    }
+    return c.json(
+      {
+        requestId: row.id,
+        method: "ton",
+        status: row.status,
+        address,
+        comment,
+        amountNano,
+        amountTon: amountNano / 1e9,
+        amountUsd,
+        tonUsdRate: rate,
+        paymentUrl: tonDeeplink(address, amountNano, comment),
+        expiresAt: expiresAt.getTime(),
+      },
+      201,
+    );
   }
 
   // Rial top-up: { method: "irr", amountRial, receiptReference, note? } (amountToman

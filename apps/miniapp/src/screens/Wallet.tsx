@@ -31,6 +31,7 @@ import { useLanguage, Num, type Strings } from "@/lib/i18n";
 import {
   ManualTopUpForm,
   RialTopUpForm,
+  TonTopUpForm,
   type TopUpMethodId,
   type TopUpCompleteResult,
 } from "@/screens/TopUpDetail";
@@ -48,7 +49,7 @@ import {
   type StarsQuote,
   type TopUpPayload,
 } from "@/lib/contracts";
-import { usePlatformRate } from "@/lib/platformRate";
+import { usePlatformRate, useTonEnabled } from "@/lib/platformRate";
 import {
   formatGrouped,
   isRialEntry,
@@ -148,7 +149,7 @@ function formatDate(ms: number): string {
 }
 
 type SheetKind = "topup" | "withdraw" | null;
-type TopUpStep = "choose" | "manual" | "rial" | "stars-amount" | "stars-quote" | "stars-confirming" | "stars-failed";
+type TopUpStep = "choose" | "manual" | "rial" | "ton" | "stars-amount" | "stars-quote" | "stars-confirming" | "stars-failed";
 type WithdrawStep = "form" | "confirm" | "done";
 
 // Module-level cache (same fix as My Tickets): tab unmounts on switch, so
@@ -166,6 +167,7 @@ let walletCache: {
 export function Wallet({ onStarsComplete }: WalletProps) {
   const { strings, dir, language } = useLanguage();
   const usdToTomanRate = usePlatformRate();
+  const tonEnabled = useTonEnabled();
   const [balanceUsd, setBalanceUsd] = useState(walletCache?.balanceUsd ?? 0);
   const [withdrawableUsd, setWithdrawableUsd] = useState(walletCache?.withdrawableUsd ?? walletCache?.balanceUsd ?? 0);
   const [transactions, setTransactions] = useState<Transaction[]>(walletCache?.transactions ?? []);
@@ -586,6 +588,8 @@ export function Wallet({ onStarsComplete }: WalletProps) {
         return strings.wallet.methodBank;
       case "crypto":
         return strings.wallet.methodCrypto;
+      case "ton":
+        return strings.wallet.methodTon;
       case "stars":
         return strings.wallet.methodStars;
       case "irr":
@@ -1031,6 +1035,18 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                   setTopUpStep("stars-amount");
                 }}
               />
+              {tonEnabled && (
+                <MethodCard
+                  icon={<IconWallet size={22} />}
+                  title={strings.wallet.methodTon}
+                  description={strings.wallet.tonDesc}
+                  chevronStyle={chevron}
+                  onClick={() => {
+                    haptic("tap");
+                    setTopUpStep("ton");
+                  }}
+                />
+              )}
             </>
           )}
 
@@ -1053,6 +1069,13 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                 onDone={() => setSheet(null)}
                 doneLabel={strings.wallet.doneWord}
               />
+            </>
+          )}
+
+          {topUpStep === "ton" && (
+            <>
+              <BackButton label={strings.wallet.backWord} dir={dir} onClick={() => setTopUpStep("choose")} />
+              <TonTopUpForm onSubmitted={refreshAll} />
             </>
           )}
 

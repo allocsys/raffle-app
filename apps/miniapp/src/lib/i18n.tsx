@@ -183,6 +183,16 @@ export interface Strings {
     methodCrypto: string;
     methodOther: string;
     methodStars: string;
+    methodTon: string;
+    tonDesc: string;
+    tonAmountToSend: string;
+    tonAddress: string;
+    tonComment: string;
+    tonCommentWarning: string;
+    tonOpenWallet: string;
+    tonAutoCredit: string;
+    tonCopy: string;
+    tonUnavailable: string;
     notificationFallback: string;
     statusPending: string;
     statusApproved: string;
@@ -766,6 +776,16 @@ const en: Strings = {
     methodCrypto: "Crypto wallet",
     methodOther: "Other",
     methodStars: "Telegram Stars",
+    methodTon: "TON",
+    tonDesc: "Send TON from your wallet, credited automatically",
+    tonAmountToSend: "Amount to send",
+    tonAddress: "Address",
+    tonComment: "Comment",
+    tonCommentWarning: "The comment is required. Without it your payment can't be matched.",
+    tonOpenWallet: "Open in Tonkeeper",
+    tonAutoCredit: "Send within 15 minutes to get this rate. Your balance updates a minute or two after the transfer.",
+    tonCopy: "Copy",
+    tonUnavailable: "TON payments are unavailable right now. Try again shortly.",
     notificationFallback: "Notification",
     statusPending: "Pending review",
     statusApproved: "Approved",
@@ -1354,6 +1374,16 @@ const fa: Strings = {
     methodCrypto: "کیف پول ارز دیجیتال",
     methodOther: "سایر",
     methodStars: "استارز تلگرام",
+    methodTon: "تون (TON)",
+    tonDesc: "تون را از کیف پول خود بفرستید، خودکار شارژ می‌شود",
+    tonAmountToSend: "مبلغ ارسالی",
+    tonAddress: "آدرس",
+    tonComment: "کامنت (Memo)",
+    tonCommentWarning: "نوشتن کامنت الزامی است. بدون آن پرداخت شما شناسایی نمی‌شود.",
+    tonOpenWallet: "باز کردن در Tonkeeper",
+    tonAutoCredit: "برای دریافت همین نرخ تا ۱۵ دقیقه ارسال کنید. موجودی شما یک تا دو دقیقه پس از انتقال به‌روز می‌شود.",
+    tonCopy: "کپی",
+    tonUnavailable: "پرداخت با تون فعلاً در دسترس نیست. کمی بعد دوباره تلاش کنید.",
     notificationFallback: "اعلان",
     statusPending: "در انتظار بررسی",
     statusApproved: "تأیید شده",

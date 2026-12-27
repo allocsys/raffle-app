@@ -448,3 +448,13 @@ token management, admin auth. Agent actions audit-log with
   Concurrent rial submissions now share instead of serializing against
   each other on the singleton settings row. Integration-tested:
   second share reader proceeds, admin UPDATE waits.
+
+## TON top-ups
+
+Set `TON_DEPOSIT_ADDRESS` (a wallet you control) to enable them; optionally
+`TONCENTER_API_KEY`. `POST /api/wallet/topup {method:"ton", amountUsd}` returns
+an amount, address and comment. Every 30s the server reads the address's
+transactions and credits matches (`src/lib/payments/ton.ts`). The quoted rate
+holds for 15 minutes; later payments use the current rate. Payments with a
+missing or wrong comment, a second payment on the same comment, or ones more than
+24h after the request are not credited: handle them by hand.
