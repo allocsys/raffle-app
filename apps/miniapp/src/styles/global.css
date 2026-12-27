@@ -214,9 +214,7 @@ body {
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
-}
+/* Animations always on (Joe, 27 Dec 2026): no prefers-reduced-motion kill switch. */
 
 /* ---- Wallet redesign: bottom sheets ---- */
 @keyframes sheet-slide-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
