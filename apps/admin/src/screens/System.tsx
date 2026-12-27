@@ -39,6 +39,7 @@ export type SystemSection =
   | "activity"
   | "failed"
   | "data"
+  | "danger"
   | "agent-tokens";
 
 const SECTIONS: Array<{ key: SystemSection; label: string; icon: typeof IconSettings }> = [
@@ -47,6 +48,7 @@ const SECTIONS: Array<{ key: SystemSection; label: string; icon: typeof IconSett
   { key: "activity", label: "Activity", icon: IconHistory },
   { key: "failed", label: "Failed jobs", icon: IconAlertTriangle },
   { key: "data", label: "Data", icon: IconDownload },
+  { key: "danger", label: "Danger zone", icon: IconAlertTriangle },
   { key: "agent-tokens", label: "Agent tokens", icon: IconKey },
 ];
 
@@ -81,9 +83,9 @@ export function System({
         <>
           <ExportData />
           <Backup />
-          <Restore />
         </>
       )}
+      {section === "danger" && <Restore />}
       {section === "agent-tokens" && (
         <Suspense fallback={<div className="skeleton" style={{ height: 320 }} role="status" aria-label="Loading agent tokens" />}>
           <AgentTokens />
@@ -529,7 +531,8 @@ function Backup() {
         autoComplete="current-password"
         value={password}
         onChange={(e) => setPassword(e.target.value)}
-        style={{ width: "100%", marginBottom: 10, padding: "10px 12px" }}
+        className="input"
+        style={{ marginBottom: 10 }}
       />
       <button type="button" className="btn btn-gold" disabled={busy || !password} onClick={() => void doBackup()}>
         {busy ? "Preparing…" : "Download backup"}
@@ -560,7 +563,7 @@ function Restore() {
   }
 
   return (
-    <section className="card" style={{ padding: 18, marginTop: 14 }} aria-label="Restore backup">
+    <section className="card" style={{ padding: 18 }} aria-label="Restore backup">
       <h2 className="section-title" style={{ marginBottom: 6 }}>Restore backup</h2>
       <p style={{ marginTop: 0 }}>
         Only works on a new database. It replaces all accounts, including this one.
@@ -570,7 +573,8 @@ function Restore() {
         aria-label="Backup file"
         accept=".gz,.json"
         onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-        style={{ width: "100%", marginBottom: 10 }}
+        className="input"
+        style={{ marginBottom: 10 }}
       />
       <input
         type="password"
@@ -579,7 +583,8 @@ function Restore() {
         autoComplete="current-password"
         value={password}
         onChange={(e) => setPassword(e.target.value)}
-        style={{ width: "100%", marginBottom: 10, padding: "10px 12px" }}
+        className="input"
+        style={{ marginBottom: 10 }}
       />
       <label style={{ display: "flex", gap: 8, marginBottom: 10 }}>
         <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />

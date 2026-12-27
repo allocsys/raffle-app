@@ -15,7 +15,7 @@ export interface Route {
 
 const TABS: AdminTab[] = ["overview", "listings", "reviews", "users", "system"];
 const REVIEWS: ReviewSection[] = ["topups", "withdrawals", "kyc", "sponsors", "campaigns"];
-const SYSTEM: SystemSection[] = ["settings", "broadcast", "activity", "failed", "data", "agent-tokens"];
+const SYSTEM: SystemSection[] = ["settings", "broadcast", "activity", "failed", "data", "danger", "agent-tokens"];
 
 const pick = <T extends string>(value: string | undefined, allowed: T[], fallback: T): T =>
   allowed.includes(value as T) ? (value as T) : fallback;
