@@ -51,6 +51,10 @@ services:
         sync: false
       - key: TONCENTER_API_KEY
         sync: false
+      # Staging only: admins may delete ended listings, including sold and
+      # sponsored ones. Remove before real money.
+      - key: ADMIN_PURGE_LISTINGS
+        value: "on"
 
   - type: web
     name: raffle-app

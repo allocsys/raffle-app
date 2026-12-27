@@ -11,6 +11,7 @@ export interface Listing {
   imageUrl: string | null;
   /** Falls back to the sponsor channel picture. */
   displayImageUrl?: string | null;
+  deletable?: boolean;
   valueUsd: number;
   marginPct: number; // e.g. 15 for 15%
   ticketPriceUsd: number;

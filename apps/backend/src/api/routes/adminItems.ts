@@ -1,4 +1,5 @@
 import { notificationText } from "@/lib/i18n";
+import { deleteBlockReason } from "@/lib/itemDeletion";
 import { displayImageUrl } from "@/lib/channelMedia";
 import { Hono } from "hono";
 import type { Env } from "@/lib/env";
@@ -28,11 +29,16 @@ adminItemsRoute.use("*", async (c, next) => {
   if (c.req.method !== "GET" && c.res.status < 400) invalidateCategoriesCache();
 });
 
+function purgeEnabled(env: AppEnv["Bindings"]): boolean {
+  return env.ADMIN_PURGE_LISTINGS === "on";
+}
+
 const FRACTION_TO_PERCENT = 100; // margin stored as fraction, API uses whole percent
 
-function toItemResponse(row: ItemRow & { sponsor_channel?: string | null }) {
+function toItemResponse(row: ItemRow & { sponsor_channel?: string | null }, purge: boolean) {
   return {
     id: row.id,
+    deletable: deleteBlockReason(row, purge) === null,
     title: row.title,
     description: row.description,
     imageUrl: row.image_url,
@@ -298,7 +304,7 @@ adminItemsRoute.get("/", requireAdminAuth(), async (c) => {
     cursorTimestamp(r, r.created_at),
     r.id,
   ]);
-  return c.json({ items: pageRows.map(toItemResponse), nextCursor });
+  return c.json({ items: pageRows.map((r) => toItemResponse(r, purgeEnabled(c.env))), nextCursor });
 });
 
 adminItemsRoute.get("/:id", requireAdminAuth(), async (c) => {
@@ -311,7 +317,7 @@ adminItemsRoute.get("/:id", requireAdminAuth(), async (c) => {
     from items where id = ${id}
   `;
   if (!item) return c.json({ error: "not_found" }, 404);
-  return c.json({ item: toItemResponse(item) });
+  return c.json({ item: toItemResponse(item, purgeEnabled(c.env)) });
 });
 
 adminItemsRoute.post("/", requireAdminAuth(), async (c) => {
@@ -363,7 +369,7 @@ adminItemsRoute.post("/", requireAdminAuth(), async (c) => {
     return created ?? null;
   });
   if (!item) return c.json({ error: "item_not_created" }, 500);
-  return c.json({ item: toItemResponse(item) }, 201);
+  return c.json({ item: toItemResponse(item, purgeEnabled(c.env)) }, 201);
 });
 
 // PUT: economics (value/price/margin/ticket count) freeze after the first sale, and on
@@ -487,7 +493,7 @@ adminItemsRoute.put("/:id", requireAdminAuth(), async (c) => {
   if ("error" in result) {
     return c.json({ error: result.error, message: result.message }, result.status);
   }
-  return c.json({ item: toItemResponse(result.item) });
+  return c.json({ item: toItemResponse(result.item, purgeEnabled(c.env)) });
 });
 
 adminItemsRoute.patch("/:id/pause", requireAdminAuth(), async (c) => {
@@ -517,7 +523,7 @@ adminItemsRoute.patch("/:id/pause", requireAdminAuth(), async (c) => {
     return { item };
   });
   if ("error" in result) return c.json({ error: result.error }, result.status);
-  return c.json({ item: toItemResponse(result.item) });
+  return c.json({ item: toItemResponse(result.item, purgeEnabled(c.env)) });
 });
 
 adminItemsRoute.delete("/:id", requireAdminAuth(), async (c) => {
@@ -531,14 +537,26 @@ adminItemsRoute.delete("/:id", requireAdminAuth(), async (c) => {
       ItemRow[]
     >`select ${itemColumns(tx)} from items where id = ${id} for update`;
     if (!existing) return { error: "not_found" as const, status: 404 as const };
+    const blocked = deleteBlockReason(existing, purgeEnabled(c.env));
+    if (blocked) return { error: blocked, status: 409 as const };
     if (existing.campaign_id) {
-      return { error: "campaign_locked" as const, status: 409 as const };
+      const [campaign] = await tx<{ status: string; escrow_status: string }[]>`
+        select status, escrow_status from campaigns where id = ${existing.campaign_id} for update
+      `;
+      // Not settled yet, or money still held for the sponsor.
+      if (campaign?.status === "live" || campaign?.escrow_status === "held") {
+        return { error: "campaign_locked" as const, status: 409 as const };
+      }
+      await tx`update campaigns set item_id = null where id = ${existing.campaign_id}`;
     }
-    if (existing.tickets_sold > 0) {
-      return { error: "cannot_delete_item_with_sales" as const, status: 409 as const };
-    }
+    // Wallet ledger rows are kept, so user balances do not change.
+    await tx`delete from draws where item_id = ${id}`;
+    await tx`delete from tickets where item_id = ${id}`;
     await tx`delete from watchlist_items where item_id = ${id}`;
     await tx`delete from items where id = ${id}`;
+    if (existing.campaign_id) {
+      await tx`delete from campaigns where id = ${existing.campaign_id}`;
+    }
     await writeAdminAudit(tx, {
       ...auditActor(c.var.principal),
       action: "item.delete",
@@ -587,7 +605,7 @@ adminItemsRoute.patch("/:id/featured", requireAdminAuth(), async (c) => {
     return { item };
   });
   if ("error" in result) return c.json({ error: result.error }, result.status);
-  return c.json({ item: toItemResponse(result.item) });
+  return c.json({ item: toItemResponse(result.item, purgeEnabled(c.env)) });
 });
 
 /**
@@ -674,7 +692,7 @@ adminItemsRoute.post("/:id/clone", requireAdminAuth(), async (c) => {
     return created ?? null;
   });
   if (!item) return c.json({ error: "item_not_created" }, 500);
-  return c.json({ item: toItemResponse(item) }, 201);
+  return c.json({ item: toItemResponse(item, purgeEnabled(c.env)) }, 201);
 });
 
 /**
@@ -738,7 +756,7 @@ function pauseResumeHandler(action: "pause" | "resume") {
       return { item };
     });
     if ("error" in result) return c.json({ error: result.error }, result.status);
-    return c.json({ item: toItemResponse(result.item) });
+    return c.json({ item: toItemResponse(result.item, purgeEnabled(c.env)) });
   };
 }
 adminItemsRoute.post("/:id/pause", requireAdminAuth(), pauseResumeHandler("pause"));
@@ -804,7 +822,7 @@ adminItemsRoute.post("/:id/end", requireAdminAuth(), async (c) => {
   if (result.ended) {
     dispatchOutboxSoon(sql, c.env);
     const [fresh] = await sql<ItemRow[]>`select ${itemColumns(sql)} from items where id = ${id}`;
-    if (fresh) return c.json({ item: toItemResponse(fresh) });
+    if (fresh) return c.json({ item: toItemResponse(fresh, purgeEnabled(c.env)) });
   }
-  return c.json({ item: toItemResponse(result.item) });
+  return c.json({ item: toItemResponse(result.item, purgeEnabled(c.env)) });
 });

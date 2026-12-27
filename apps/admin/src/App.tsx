@@ -182,7 +182,6 @@ function AppInner() {
       setDeleteTarget(null);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Couldn't delete listing.";
-      setActionError(message);
       toast("error", message);
       setDeleteTarget(null);
     }
@@ -361,7 +360,7 @@ function AppInner() {
         <ConfirmDialog
           request={{
             title: "Delete this listing?",
-            body: `"${deleteTarget.title}" will be permanently deleted. This can't be undone.`,
+            body: `"${deleteTarget.title}" will be permanently deleted, with any tickets and campaign history. This can't be undone.`,
             confirmLabel: "Delete",
             danger: true,
           }}
