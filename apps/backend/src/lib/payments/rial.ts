@@ -135,15 +135,16 @@ export function parseTomanToRial(raw: unknown): bigint | null {
   return BigInt(match[1] ?? "0") * 10n + BigInt(match[2] ?? "0");
 }
 
-export type RialAmountParse =
-  | { ok: true; amountRial: bigint }
-  | { ok: false; error: string };
+export type RialAmountParse = { ok: true; amountRial: bigint } | { ok: false; error: string };
 
 /**
  * Resolve { amountRial?, amountToman? }: at least one required, both must agree
  * exactly when both present, integer rial within [10,000, 10^12].
  */
-export function parseRialAmount(body: Record<string, unknown>, minRial: bigint = MIN_AMOUNT_RIAL): RialAmountParse {
+export function parseRialAmount(
+  body: Record<string, unknown>,
+  minRial: bigint = MIN_AMOUNT_RIAL,
+): RialAmountParse {
   const hasRial = body.amountRial !== undefined && body.amountRial !== null;
   const hasToman = body.amountToman !== undefined && body.amountToman !== null;
   if (!hasRial && !hasToman) return { ok: false, error: "amount_rial_required" };

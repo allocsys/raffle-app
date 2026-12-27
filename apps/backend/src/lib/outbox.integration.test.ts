@@ -105,7 +105,9 @@ suite("outbox queue core (Postgres integration)", () => {
       }
     });
     await dispatchOutbox(sql, env);
-    const [rate] = await sql<{ status: string; attempts: number; due_in: string; last_error: string }[]>`
+    const [rate] = await sql<
+      { status: string; attempts: number; due_in: string; last_error: string }[]
+    >`
       select status, attempts, extract(epoch from available_at - now()) as due_in, last_error
       from outbox_events where id = ${rateId}`;
     expect(rate?.status).toBe("pending");

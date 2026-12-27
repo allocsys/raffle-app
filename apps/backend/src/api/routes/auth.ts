@@ -1,20 +1,16 @@
 import { Hono } from "hono";
-import type { Env } from "@/lib/env";
-import { createDbClient } from "@/lib/db/client";
+import type { AppEnv } from "@/lib/appEnv";
+import { db } from "@/lib/db/client";
 import { validateInitData } from "@/lib/telegram/initData";
 import { issueSessionToken } from "@/lib/auth/session";
 import { requireAuth } from "@/api/middleware/auth";
 import { upsertTelegramUser } from "@/lib/users/upsert";
 import { attributeReferral } from "@/lib/users/attribution";
-import { parseJsonBody } from "@/lib/http";
-import {
-  SESSION_IP_LIMIT,
-  authMeLimiter,
-  sessionUserLimiter,
-} from "@/lib/auth/rateLimit";
+import { parseSchemaBody } from "@/lib/schema";
+import { SESSION_IP_LIMIT, authMeLimiter, sessionUserLimiter } from "@/lib/auth/rateLimit";
 import { clientIp, rateLimit, rateLimitedResponse } from "@/api/middleware/rateLimit";
 
-export const authRoute = new Hono<{ Bindings: Env }>();
+export const authRoute = new Hono<AppEnv>();
 
 const SESSION_EXCHANGE_MAX_AGE_SECONDS = 5 * 60;
 
@@ -32,7 +28,16 @@ authRoute.post(
   "/session",
   rateLimit({ scope: "session-exchange", persisted: SESSION_IP_LIMIT, key: "ip" }),
   async (c) => {
-    const body = await parseJsonBody<{ initData?: unknown; startParam?: unknown }>(c.req);
+    const parsedBody = await parseSchemaBody(
+      c.req,
+      {
+        initData: { type: "string", nullable: true, error: "missing_init_data" },
+        startParam: { type: "string", nullable: true, error: "invalid_referral_code" },
+      },
+      { allowEmpty: true },
+    );
+    if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+    const body = parsedBody.body;
     const header = c.req.header("Authorization");
     const initData =
       typeof body?.initData === "string"
@@ -42,7 +47,11 @@ authRoute.post(
           : null;
     if (!initData) return c.json({ error: "missing_init_data" }, 400);
 
-    const result = await validateInitData(initData, c.env.BOT_TOKEN, SESSION_EXCHANGE_MAX_AGE_SECONDS);
+    const result = await validateInitData(
+      initData,
+      c.env.BOT_TOKEN,
+      SESSION_EXCHANGE_MAX_AGE_SECONDS,
+    );
     if (!result.ok) return c.json({ error: result.reason }, 401);
 
     const userDecision = sessionUserLimiter.check(
@@ -52,12 +61,12 @@ authRoute.post(
       return rateLimitedResponse(c, userDecision.retryAfterSeconds);
     }
 
-    const sql = createDbClient(c.env);
+    const sql = db(c);
     // force upsert returns kyc_status/referral_code (item 14): no re-select.
     const upserted = await upsertTelegramUser(sql, result.user, { force: true });
 
     let referral: { attributed: boolean; reason?: string } | undefined;
-    if (body?.startParam !== undefined) {
+    if (body.startParam !== undefined && body.startParam !== null) {
       referral = await attributeReferral(sql, result.user.id, body.startParam);
     }
 

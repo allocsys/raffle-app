@@ -29,7 +29,12 @@ export function decodeCursor(raw: string | undefined): unknown[] | null | undefi
       v?: unknown;
       k?: unknown;
     };
-    if (parsed.v !== 1 || !Array.isArray(parsed.k) || parsed.k.length === 0 || parsed.k.length > 8) {
+    if (
+      parsed.v !== 1 ||
+      !Array.isArray(parsed.k) ||
+      parsed.k.length === 0 ||
+      parsed.k.length > 8
+    ) {
       return null;
     }
     if (!parsed.k.every((v) => ["string", "number", "boolean"].includes(typeof v) || v === null)) {
@@ -71,4 +76,36 @@ export function isFiniteNumber(v: unknown): v is number {
 }
 export function isIsoDateString(v: unknown): v is string {
   return typeof v === "string" && !Number.isNaN(Date.parse(v));
+}
+
+// ------------------------------------------------- microsecond cursors (23)
+// Postgres timestamptz carries microseconds; JS Date / toISOString()
+// truncates to milliseconds. A cursor minted from a JS Date therefore
+// SKIPS rows whose timestamp shares the boundary millisecond but has a
+// larger microsecond part (they sort after the truncated cursor key yet
+// before the boundary row). Fix: paginated queries also select
+//   to_char(<ts> at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+//     as cursor_ts
+// and cursorTimestamp() prefers that exact text. Cursor shape is
+// unchanged ([isoTimestamp, id, ...]), so pre-fix millisecond cursors
+// still validate and work for one page transition.
+export const CURSOR_TS_FORMAT = 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"';
+
+const CURSOR_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
+
+export function isCursorTimestamp(v: unknown): v is string {
+  return typeof v === "string" && CURSOR_TS_RE.test(v) && !Number.isNaN(Date.parse(v));
+}
+
+/** Exact cursor timestamp text for a row: SQL cursor_ts when selected,
+ *  else the JS-Date millisecond rendering (legacy fallback). */
+export function cursorTimestamp(
+  row: { cursor_ts?: unknown },
+  fallback: Date | string | null | undefined,
+): string | null {
+  if (typeof row.cursor_ts === "string" && isCursorTimestamp(row.cursor_ts)) {
+    return row.cursor_ts;
+  }
+  if (fallback === null || fallback === undefined) return null;
+  return new Date(fallback).toISOString();
 }

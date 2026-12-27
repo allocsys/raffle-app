@@ -5,7 +5,11 @@
 // the ledger is credited only on admin approval (see routes/wallet.ts, adminQueues.ts).
 // This module therefore only knows how to create a Stars invoice.
 
-import { TelegramDeliveryError, classifyTelegramError, telegramFetch } from "@/lib/telegramDelivery";
+import {
+  TelegramDeliveryError,
+  classifyTelegramError,
+  telegramFetch,
+} from "@/lib/telegramDelivery";
 
 export const FIRST_CHARGE_BONUS_PCT = 0.1;
 
@@ -17,21 +21,28 @@ export async function createStarsInvoiceLink(input: {
   starsCount: number;
   payload: string; // round-tripped by Telegram; matches wallet_topup_requests.provider_ref
 }): Promise<string> {
-  const res = await telegramFetch(`https://api.telegram.org/bot${input.botToken}/createInvoiceLink`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      title: "Raffle Wallet Top-Up",
-      description: `Add ${input.starsCount} Telegram Stars to your Raffle wallet balance`,
-      payload: input.payload,
-      provider_token: "", // empty for XTR (Telegram Stars)
-      currency: "XTR",
-      prices: [{ label: "Wallet top-up", amount: input.starsCount }],
-    }),
-  });
-  const data = (await res.json().catch(() => null)) as
-    | { ok: boolean; result?: string; error_code?: number; description?: string; parameters?: { retry_after?: number } }
-    | null;
+  const res = await telegramFetch(
+    `https://api.telegram.org/bot${input.botToken}/createInvoiceLink`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "Raffle Wallet Top-Up",
+        description: `Add ${input.starsCount} Telegram Stars to your Raffle wallet balance`,
+        payload: input.payload,
+        provider_token: "", // empty for XTR (Telegram Stars)
+        currency: "XTR",
+        prices: [{ label: "Wallet top-up", amount: input.starsCount }],
+      }),
+    },
+  );
+  const data = (await res.json().catch(() => null)) as {
+    ok: boolean;
+    result?: string;
+    error_code?: number;
+    description?: string;
+    parameters?: { retry_after?: number };
+  } | null;
   if (!data?.ok || !data.result) {
     const classified = classifyTelegramError(
       data ?? { status: res.status, description: "Telegram createInvoiceLink failed" },

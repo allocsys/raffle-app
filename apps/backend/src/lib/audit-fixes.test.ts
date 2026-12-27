@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { generateDrawSeed, selectWinningTicket, sha256Hex, verifyDrawTranscript } from "./draw/fairness";
+import {
+  generateDrawSeed,
+  selectWinningTicket,
+  sha256Hex,
+  verifyDrawTranscript,
+} from "./draw/fairness";
 import { validateInitData } from "./telegram/initData";
 import { issueSessionToken, verifySessionToken } from "./auth/session";
 import { RateLimiter } from "./auth/rateLimit";
@@ -46,13 +51,32 @@ describe("commit-reveal draw fairness", () => {
   });
 });
 
-async function signedInitData(botToken: string, authDate: number, userJson: string): Promise<string> {
-  const params = new URLSearchParams({ auth_date: String(authDate), user: userJson, query_id: "q1" });
-  const check = [...params.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}=${v}`).join("\n");
+async function signedInitData(
+  botToken: string,
+  authDate: number,
+  userJson: string,
+): Promise<string> {
+  const params = new URLSearchParams({
+    auth_date: String(authDate),
+    user: userJson,
+    query_id: "q1",
+  });
+  const check = [...params.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([k, v]) => `${k}=${v}`)
+    .join("\n");
   const enc = new TextEncoder();
-  const secret = await crypto.subtle.importKey("raw", enc.encode("WebAppData"), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const secret = await crypto.subtle.importKey(
+    "raw",
+    enc.encode("WebAppData"),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
   const key = await crypto.subtle.sign("HMAC", secret, enc.encode(botToken));
-  const k2 = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const k2 = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, [
+    "sign",
+  ]);
   const sig = await crypto.subtle.sign("HMAC", k2, enc.encode(check));
   const hash = [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
   params.set("hash", hash);
@@ -68,7 +92,11 @@ describe("initData hardening", () => {
     expect(r.ok).toBe(true);
   });
   it("rejects future auth_date", async () => {
-    const data = await signedInitData(token, now + 3600, JSON.stringify({ id: 42, first_name: "Joe" }));
+    const data = await signedInitData(
+      token,
+      now + 3600,
+      JSON.stringify({ id: 42, first_name: "Joe" }),
+    );
     const r = await validateInitData(data, token, 86400);
     expect(r).toEqual({ ok: false, reason: "future_auth_date" });
   });
@@ -80,7 +108,11 @@ describe("initData hardening", () => {
   it("rejects bad signature and stale", async () => {
     const data = await signedInitData(token, now, JSON.stringify({ id: 42, first_name: "Joe" }));
     expect((await validateInitData(data, "wrong-token", 300)).ok).toBe(false);
-    const old = await signedInitData(token, now - 7200, JSON.stringify({ id: 42, first_name: "Joe" }));
+    const old = await signedInitData(
+      token,
+      now - 7200,
+      JSON.stringify({ id: 42, first_name: "Joe" }),
+    );
     expect(await validateInitData(old, token, 3600)).toEqual({ ok: false, reason: "stale" });
   });
 });
@@ -115,29 +147,55 @@ describe("manual top-up validation (no fake rails)", () => {
   it("legacy usdt method maps to manual, still needs amount+reference", () => {
     expect(validateManualTopup({ amountUsd: 50, reference: "x" }, "usdt").ok).toBe(true);
     expect(validateManualTopup({}, "usdt")).toEqual({ ok: false, error: "invalid_amount" });
-    expect(validateManualTopup({ amountUsd: 50 }, "irr")).toEqual({ ok: false, error: "reference_required" });
+    expect(validateManualTopup({ amountUsd: 50 }, "irr")).toEqual({
+      ok: false,
+      error: "reference_required",
+    });
   });
   it("bounds amounts and receipt URLs", () => {
     expect(validateManualTopup({ amountUsd: 0, reference: "x" }).ok).toBe(false);
     expect(validateManualTopup({ amountUsd: 1_000_000, reference: "x" }).ok).toBe(false);
-    expect(validateManualTopup({ amountUsd: 10, reference: "x", receiptUrl: "http://evil.example" }).ok).toBe(false);
-    expect(validateManualTopup({ amountUsd: 10, reference: "x", receiptUrl: "https://example.com/r.png" }).ok).toBe(true);
+    expect(
+      validateManualTopup({ amountUsd: 10, reference: "x", receiptUrl: "http://evil.example" }).ok,
+    ).toBe(false);
+    expect(
+      validateManualTopup({
+        amountUsd: 10,
+        reference: "x",
+        receiptUrl: "https://example.com/r.png",
+      }).ok,
+    ).toBe(true);
   });
 });
 
 describe("Stars binding + bounds", () => {
   const req = { userId: "42", requestedStars: 100, status: "pending" };
   it("accepts exact payer/currency/amount", () => {
-    expect(validateStarsBinding({ payerTelegramId: 42, currency: "XTR", totalAmount: 100 }, req).ok).toBe(true);
+    expect(
+      validateStarsBinding({ payerTelegramId: 42, currency: "XTR", totalAmount: 100 }, req).ok,
+    ).toBe(true);
   });
   it("rejects payer, currency, amount, and non-pending mismatches", () => {
-    expect(validateStarsBinding({ payerTelegramId: 43, currency: "XTR", totalAmount: 100 }, req).ok).toBe(false);
-    expect(validateStarsBinding({ payerTelegramId: 42, currency: "USD", totalAmount: 100 }, req).ok).toBe(false);
-    expect(validateStarsBinding({ payerTelegramId: 42, currency: "XTR", totalAmount: 99 }, req).ok).toBe(false);
-    expect(validateStarsBinding({ payerTelegramId: 42, currency: "XTR", totalAmount: 100 }, { ...req, status: "confirmed" }).ok).toBe(false);
+    expect(
+      validateStarsBinding({ payerTelegramId: 43, currency: "XTR", totalAmount: 100 }, req).ok,
+    ).toBe(false);
+    expect(
+      validateStarsBinding({ payerTelegramId: 42, currency: "USD", totalAmount: 100 }, req).ok,
+    ).toBe(false);
+    expect(
+      validateStarsBinding({ payerTelegramId: 42, currency: "XTR", totalAmount: 99 }, req).ok,
+    ).toBe(false);
+    expect(
+      validateStarsBinding(
+        { payerTelegramId: 42, currency: "XTR", totalAmount: 100 },
+        { ...req, status: "confirmed" },
+      ).ok,
+    ).toBe(false);
   });
   it("bounds star amounts", () => {
-    expect(validateStarsAmount(undefined)).toEqual({ ok: true, stars: 100 });
+    expect(validateStarsAmount(undefined).ok).toBe(false); // item 16: no 100-star fallback
+    expect(validateStarsAmount("100").ok).toBe(false);
+    expect(validateStarsAmount(true).ok).toBe(false);
     expect(validateStarsAmount(0).ok).toBe(false);
     expect(validateStarsAmount(100_001).ok).toBe(false);
     expect(validateStarsAmount(1.5).ok).toBe(false);
@@ -146,10 +204,14 @@ describe("Stars binding + bounds", () => {
 
 describe("withdrawal validation + state machines", () => {
   it("validates amount/method/destination", () => {
-    expect(validateWithdrawal({ amountUsd: 25, method: "bank", destination: "IBAN..." }).ok).toBe(true);
+    expect(validateWithdrawal({ amountUsd: 25, method: "bank", destination: "IBAN..." }).ok).toBe(
+      true,
+    );
     expect(validateWithdrawal({ amountUsd: 25 }).ok).toBe(false);
     expect(validateWithdrawal({ amountUsd: -5, destination: "x" }).ok).toBe(false);
-    expect(validateWithdrawal({ amountUsd: 25, method: "paypal", destination: "x" }).ok).toBe(false);
+    expect(validateWithdrawal({ amountUsd: 25, method: "paypal", destination: "x" }).ok).toBe(
+      false,
+    );
   });
   it("terminal states never transition (exactly-once refund/paid)", () => {
     expect(canTransitionWithdrawal("pending", "paid")).toBe(true);
@@ -165,18 +227,28 @@ describe("withdrawal validation + state machines", () => {
 describe("referral parsing + eligibility", () => {
   it("parses opaque codes and legacy ids", () => {
     expect(parseReferralParam("ref_abc123def456")).toEqual({ kind: "code", code: "abc123def456" });
-    expect(parseReferralParam("ref_123456789")).toEqual({ kind: "legacy_id", telegramId: 123456789 });
+    expect(parseReferralParam("ref_123456789")).toEqual({
+      kind: "legacy_id",
+      telegramId: 123456789,
+    });
     expect(parseReferralParam("")).toBeNull();
     expect(parseReferralParam("ref_!!")).toBeNull();
     expect(parseReferralParam(undefined)).toBeNull();
   });
   it("only new, unattributed, non-self users are eligible", () => {
-    const base = { accountAgeMs: 1000, alreadyReferred: false, hasActivity: false, isSelfReferral: false };
+    const base = {
+      accountAgeMs: 1000,
+      alreadyReferred: false,
+      hasActivity: false,
+      isSelfReferral: false,
+    };
     expect(isAttributionEligible(base).eligible).toBe(true);
     expect(isAttributionEligible({ ...base, isSelfReferral: true }).eligible).toBe(false);
     expect(isAttributionEligible({ ...base, alreadyReferred: true }).eligible).toBe(false);
     expect(isAttributionEligible({ ...base, hasActivity: true }).eligible).toBe(false);
-    expect(isAttributionEligible({ ...base, accountAgeMs: 8 * 24 * 3600 * 1000 }).eligible).toBe(false);
+    expect(isAttributionEligible({ ...base, accountAgeMs: 8 * 24 * 3600 * 1000 }).eligible).toBe(
+      false,
+    );
   });
 });
 
@@ -201,7 +273,10 @@ describe("Beta contract reconciliation", () => {
       [{ method: "other", amountUsd: 10, receiptReference: "r6", note: "cash" }, "other"],
     ];
     for (const [body, expected] of cases) {
-      const r = validateManualTopup(body, typeof body.method === "string" ? body.method : undefined);
+      const r = validateManualTopup(
+        body,
+        typeof body.method === "string" ? body.method : undefined,
+      );
       expect(r.ok).toBe(true);
       if (r.ok) {
         expect(r.value.manualMethod).toBe(expected);

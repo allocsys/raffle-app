@@ -4,13 +4,14 @@
 
 export function generateReferralCode(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(9));
-  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 12);
+  return [...bytes]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 12);
 }
 
 export type ParsedReferral =
-  | { kind: "code"; code: string }
-  | { kind: "legacy_id"; telegramId: number }
-  | null;
+  { kind: "code"; code: string } | { kind: "legacy_id"; telegramId: number } | null;
 
 /** Accepts "ref_<code>", a bare code, or a full startapp/start param value. */
 export function parseReferralParam(raw: unknown): ParsedReferral {
@@ -39,6 +40,7 @@ export function isAttributionEligible(input: {
   if (input.isSelfReferral) return { eligible: false, reason: "self_referral" };
   if (input.alreadyReferred) return { eligible: false, reason: "already_attributed" };
   if (input.hasActivity) return { eligible: false, reason: "not_new_user" };
-  if (input.accountAgeMs > 7 * 24 * 60 * 60 * 1000) return { eligible: false, reason: "not_new_user" };
+  if (input.accountAgeMs > 7 * 24 * 60 * 60 * 1000)
+    return { eligible: false, reason: "not_new_user" };
   return { eligible: true };
 }

@@ -79,8 +79,19 @@ export async function loadAdminStats(sql: DbClient): Promise<AdminStats> {
       select (select count(*) from kyc_submissions where status = 'pending') as pending_kyc,
              (select count(*) from referrals) as total_referrals
     )
-    select * from users_agg, items_agg, ledger_agg, topups_agg, withdrawals_agg, misc_agg
-    -- cache-bust: now()
+    select users_agg.total_users,
+           items_agg.total_items, items_agg.open_items, items_agg.tickets_sold,
+           ledger_agg.total_topups_usd, ledger_agg.total_ticket_sales_usd,
+           ledger_agg.total_payouts_usd, ledger_agg.total_refunds_usd,
+           ledger_agg.wallet_liability_usd,
+           topups_agg.pending_topups, topups_agg.total_topups_rial,
+           topups_agg.total_topups_rial_usd, topups_agg.pending_topups_rial,
+           withdrawals_agg.pending_withdrawals, withdrawals_agg.pending_withdrawals_usd,
+           withdrawals_agg.total_withdrawals_paid_rial,
+           withdrawals_agg.total_withdrawals_paid_rial_usd_held,
+           withdrawals_agg.pending_withdrawals_rial,
+           misc_agg.pending_kyc, misc_agg.total_referrals
+    from users_agg, items_agg, ledger_agg, topups_agg, withdrawals_agg, misc_agg
   `;
   const num = (k: string) => Number(row?.[k] ?? 0);
   return {
@@ -220,7 +231,6 @@ export async function loadAdminStatsTimeseries(
     left join draws_by_day d on d.day = b.day
     left join topups_rial_by_day tr on tr.day = b.day
     order by b.day asc
-    -- cache-bust: now()
   `;
   const num = (r: Record<string, string>, k: string) => Number(r[k] ?? 0);
   return rows.map((r) => ({

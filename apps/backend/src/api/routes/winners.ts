@@ -1,8 +1,8 @@
 import { Hono } from "hono";
-import type { Env } from "@/lib/env";
-import { createDbClient } from "@/lib/db/client";
+import type { AppEnv } from "@/lib/appEnv";
+import { db } from "@/lib/db/client";
 import { requireAuth } from "@/api/middleware/auth";
-import { isIsoDateString, pageResult, parsePageParams } from "@/lib/pagination";
+import { cursorTimestamp, isCursorTimestamp, pageResult, parsePageParams } from "@/lib/pagination";
 import { sharedTtlCache } from "@/lib/ttlCache";
 import {
   PRIVATE_SHORT_CACHE_CONTROL,
@@ -11,7 +11,7 @@ import {
   jsonWithEtag,
 } from "@/lib/displayCache";
 
-export const winnersRoute = new Hono<{ Bindings: Env }>();
+export const winnersRoute = new Hono<AppEnv>();
 
 interface WinnerRow {
   draw_id: string;
@@ -23,6 +23,7 @@ interface WinnerRow {
   winner_username: string | null;
   winner_first_name: string | null;
   completed_at: Date | null;
+  cursor_ts: string | null;
 }
 
 // Authenticated (audit P2) and never exposes winner Telegram IDs.
@@ -33,18 +34,25 @@ winnersRoute.get("/", requireAuth("read"), async (c) => {
   const page = parsePageParams((k) => c.req.query(k), 20, 100);
   if (!page) return c.json({ error: "invalid_pagination" }, 400);
   const k = page.cursor;
-  if (k && !(k.length === 2 && (k[0] === null || isIsoDateString(k[0])) && typeof k[1] === "string")) {
+  if (
+    k &&
+    !(k.length === 2 && (k[0] === null || isCursorTimestamp(k[0])) && typeof k[1] === "string")
+  ) {
     return c.json({ error: "invalid_cursor" }, 400);
   }
   const limit = page.limit;
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const cacheKey = `${WINNERS_CACHE_PREFIX}${limit}:${k ? JSON.stringify(k) : ""}`;
-  const winners = await sharedTtlCache.getOrLoad(cacheKey, WINNERS_CACHE_TTL_MS, () =>
-    sql<WinnerRow[]>`
+  const winners = await sharedTtlCache.getOrLoad(
+    cacheKey,
+    WINNERS_CACHE_TTL_MS,
+    () =>
+      sql<WinnerRow[]>`
     select d.id as draw_id, i.id as item_id, i.title as item_title,
       i.image_url as item_image_url, i.value_usd as item_value_usd,
       d.winning_ticket_number, u.username as winner_username,
-      u.first_name as winner_first_name, d.completed_at
+      u.first_name as winner_first_name, d.completed_at,
+      to_char(d.completed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
     from draws d
     join items i on i.id = d.item_id
     left join users u on u.telegram_id = d.winner_user_id
@@ -59,30 +67,33 @@ winnersRoute.get("/", requireAuth("read"), async (c) => {
       }
     order by d.completed_at desc nulls last, d.id desc
     limit ${limit + 1}
-    -- cache-bust: now()
   `,
   );
   const { page: pageRows, nextCursor } = pageResult(winners, limit, (w) => [
-    w.completed_at ? new Date(w.completed_at).toISOString() : null,
+    cursorTimestamp(w, w.completed_at),
     w.draw_id,
   ]);
-  return jsonWithEtag(c, {
-    winners: pageRows.map((w) => ({
-      drawId: w.draw_id,
-      itemId: w.item_id,
-      itemTitle: w.item_title,
-      itemImageUrl: w.item_image_url ?? undefined,
-      itemValueUsd: Number(w.item_value_usd),
-      winningTicketNumber: w.winning_ticket_number,
-      winnerName: w.winner_first_name
-        ? w.winner_username
-          ? `${w.winner_first_name} (@${w.winner_username})`
-          : w.winner_first_name
-        : w.winner_username
-          ? `@${w.winner_username}`
-          : "Winner",
-      completedAt: w.completed_at ? new Date(w.completed_at).getTime() : undefined,
-    })),
-    nextCursor,
-  }, PRIVATE_SHORT_CACHE_CONTROL);
+  return jsonWithEtag(
+    c,
+    {
+      winners: pageRows.map((w) => ({
+        drawId: w.draw_id,
+        itemId: w.item_id,
+        itemTitle: w.item_title,
+        itemImageUrl: w.item_image_url ?? undefined,
+        itemValueUsd: Number(w.item_value_usd),
+        winningTicketNumber: w.winning_ticket_number,
+        winnerName: w.winner_first_name
+          ? w.winner_username
+            ? `${w.winner_first_name} (@${w.winner_username})`
+            : w.winner_first_name
+          : w.winner_username
+            ? `@${w.winner_username}`
+            : "Winner",
+        completedAt: w.completed_at ? new Date(w.completed_at).getTime() : undefined,
+      })),
+      nextCursor,
+    },
+    PRIVATE_SHORT_CACHE_CONTROL,
+  );
 });

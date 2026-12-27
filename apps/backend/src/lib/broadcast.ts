@@ -3,6 +3,7 @@ import { broadcastRateLimit } from "@/lib/adminControl";
 import { writeAdminAudit } from "@/lib/audit";
 import { deliverableExpr } from "@/lib/fanout";
 import { priorityForMessage } from "@/lib/outbox";
+import { notificationExpiresAt } from "@/lib/notificationStaleness";
 
 // Admin broadcast fan-out (best-practices item 9): chunked by telegram_id
 // keyset range, ~5k users per transaction, instead of one transaction over
@@ -184,10 +185,11 @@ export async function runBroadcast(
           order by telegram_id asc
           limit ${chunkSize}
         ), inserted as (
-          insert into notifications (user_id, type, title, body, metadata, status)
+          insert into notifications (user_id, type, title, body, metadata, status, expires_at)
           select c.telegram_id, 'announcement', ${phase1.title}, ${phase1.body},
                  jsonb_build_object('broadcastId', ${phase1.broadcastId}::text),
-                 case when ${deliverableExpr(tx, "announcement")} then 'pending' else 'skipped' end
+                 case when ${deliverableExpr(tx, "announcement")} then 'pending' else 'skipped' end,
+                 ${notificationExpiresAt("announcement")}
           from chunk c
           left join notification_preferences p on p.user_id = c.telegram_id
           on conflict ((metadata->>'broadcastId'), user_id)

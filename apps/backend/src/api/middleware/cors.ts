@@ -1,6 +1,6 @@
 import { cors } from "hono/cors";
 import type { MiddlewareHandler } from "hono";
-import type { Env } from "@/lib/env";
+import type { AppEnv } from "@/lib/appEnv";
 
 // Separate Workers/subdomains per app; origins come from env. Miniapp needs DELETE for
 // watchlist removal (audit P1: preflight previously blocked it).
@@ -14,7 +14,7 @@ const KNOWN_APP_ORIGINS = [
   "https://raffle-backend-3h3i.onrender.com",
 ];
 
-export function miniappCors(): MiddlewareHandler<{ Bindings: Env }> {
+export function miniappCors(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     if (c.req.path.startsWith("/api/admin/")) return next(); // adminCors handles it
     const middleware = cors({
@@ -26,7 +26,7 @@ export function miniappCors(): MiddlewareHandler<{ Bindings: Env }> {
   };
 }
 
-export function adminCors(): MiddlewareHandler<{ Bindings: Env }> {
+export function adminCors(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     if (!c.req.path.startsWith("/admin/") && !c.req.path.startsWith("/api/admin/")) return next();
     const middleware = cors({

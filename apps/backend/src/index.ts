@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import type { Env } from "@/lib/env";
+import type { AppEnv } from "@/lib/appEnv";
 import { createBotWebhookHandler } from "@/bot/bot";
 import { miniappCors, adminCors } from "@/api/middleware/cors";
 import { authRoute } from "@/api/routes/auth";
@@ -14,7 +14,12 @@ import { outcomeRoute } from "@/api/routes/outcome";
 import { adminAuthRoute } from "@/api/routes/adminAuth";
 import { adminSettingsRoute } from "@/api/routes/adminSettings";
 import { adminItemsRoute } from "@/api/routes/adminItems";
-import { topupsQueueRoute, withdrawalsQueueRoute, kycQueueRoute, adminStatsRoute } from "@/api/routes/adminQueues";
+import {
+  topupsQueueRoute,
+  withdrawalsQueueRoute,
+  kycQueueRoute,
+  adminStatsRoute,
+} from "@/api/routes/adminQueues";
 import { platformRateRoute } from "@/api/routes/platformRate";
 import { paymentConfigRoute } from "@/api/routes/paymentConfig";
 import { winnersRoute } from "@/api/routes/winners";
@@ -24,19 +29,39 @@ import { adminUsersRoute } from "@/api/routes/adminUsers";
 import { adminControlRoute } from "@/api/routes/adminControl";
 import { healthRoute } from "@/api/routes/health";
 import { requestLogger } from "@/lib/logging";
+import { errorEnvelope } from "@/lib/errors";
+import { redactPath, reportError } from "@/lib/logger";
+import { dbContext } from "@/lib/db/client";
 import { defaultNoStore } from "@/api/middleware/cacheControl";
 
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<AppEnv>();
 
 // Global error handling: unexpected failures are a clean 500 JSON (no stack/detail leak),
 // unknown routes a JSON 404. Malformed JSON/UUIDs are handled as 400s in the routes.
 app.onError((err, c) => {
-  console.error("unhandled error", err);
+  // Item 15: structured error tracking with requestId; the envelope
+  // middleware adds message/requestId to the body below.
+  c.set("errorReported", true);
+  reportError(
+    err,
+    {
+      msg: "unhandled_error",
+      requestId: c.var.requestId,
+      method: c.req.method,
+      path: redactPath(c.req.path),
+      status: 500,
+    },
+    c.env,
+  );
   return c.json({ error: "internal_error" }, 500);
 });
 app.notFound((c) => c.json({ error: "not_found" }, 404));
 
 app.use("*", requestLogger());
+// Item 20: normalise every JSON error into {error,message,requestId,details?}.
+app.use("*", errorEnvelope());
+// Item 27: bind the shared DB client to the request context (db(c) helper).
+app.use("*", dbContext());
 // Item 14: authenticated/API default is Cache-Control: no-store; only
 // routes that explicitly opt in (payment-config/winners/categories/rate)
 // are cacheable. See lib/displayCache.ts for the contract.
@@ -69,7 +94,11 @@ app.route("/admin/queues/withdrawals", withdrawalsQueueRoute);
 app.route("/admin/queues/kyc", kycQueueRoute);
 app.route("/admin/stats", adminStatsRoute);
 app.route("/admin/users", adminUsersRoute);
-// Beta contract aliases under /api/admin/* (same handlers, admin CORS).
+// Alias-mount review (item 27): KEEP both mounts. /admin/* is the original
+// admin-panel surface and /api/admin/* is the Beta contract alias (note the
+// queue paths differ: /admin/queues/topups vs /api/admin/topups). Removing
+// either would break a live client for zero runtime saving — same handler
+// objects, no duplicated logic. Revisit only with a client migration plan.
 app.route("/api/admin/auth", adminAuthRoute);
 app.route("/api/admin/settings", adminSettingsRoute);
 app.route("/api/admin/items", adminItemsRoute);

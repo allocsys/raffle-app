@@ -1,5 +1,7 @@
 import postgres from "postgres";
+import type { MiddlewareHandler } from "hono";
 import type { Env } from "@/lib/env";
+import type { AppEnv } from "@/lib/appEnv";
 
 // One shared pool for the Node process (Render). Callers still call
 // createDbClient(env) per request; they all get the same pool.
@@ -67,4 +69,23 @@ export async function closeDbClient(timeoutSeconds = 5): Promise<void> {
   const current = pool;
   pool = null;
   if (current) await current.end({ timeout: timeoutSeconds });
+}
+
+// --- Item 27: request-context DB helper --------------------------------------
+// Route/middleware code used to repeat `createDbClient(c.env)` at ~73 call
+// sites. db(c) is the one spelling: it returns the client bound to the
+// request context by dbContext() (index.ts), falling back to
+// createDbClient(c.env) when a sub-app is mounted/tested standalone. All
+// paths return the same shared pool; money-path semantics are unchanged.
+// Non-request code (bot, queues, server) keeps calling createDbClient(env).
+export function dbContext(): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    c.set("db", createDbClient(c.env));
+    await next();
+  };
+}
+
+/** Structural param so route helpers with narrowed fake contexts can use it. */
+export function db(c: { env: Env; var: { db?: DbClient; [key: string]: unknown } }): DbClient {
+  return c.var.db ?? createDbClient(c.env);
 }

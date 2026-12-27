@@ -1,7 +1,9 @@
 import type postgres from "postgres";
+import { logger, reportError } from "@/lib/logger";
 import type { Env, DrawQueueMessage } from "@/lib/env";
 import { createDbClient, type DbClient } from "@/lib/db/client";
 import type { ItemRow, WalletTopupRequestRow } from "@/lib/db/types";
+import { columnList, ITEM_COLUMNS_WITH_SECRET, topupColumns } from "@/lib/db/columns";
 import {
   generateDrawSeed,
   selectWinningTicket,
@@ -15,6 +17,7 @@ import {
   loadNotificationPreferences,
 } from "@/lib/outbox";
 import { shouldDeliver } from "@/lib/notificationPrefs";
+import { isStaleNotification, isWatchlistAlertStale } from "@/lib/notificationStaleness";
 import {
   TelegramDeliveryError,
   classifyTelegramError,
@@ -22,6 +25,7 @@ import {
   telegramPacer,
 } from "@/lib/telegramDelivery";
 import { invalidateWinnersCache } from "@/lib/displayCache";
+import { RETENTION_INTERVAL_MS, runRetention } from "@/lib/retention";
 import {
   fanOutDrawResultNotifications,
   fanOutRefundNotifications,
@@ -62,7 +66,7 @@ async function pollPaymentConfirmation(topupRequestId: string, env: Env): Promis
   // chains, no increment without a successor, no successor without increment.
   await sql.begin(async (tx) => {
     const [request] = await tx<WalletTopupRequestRow[]>`
-      select * from wallet_topup_requests where id = ${topupRequestId} for update
+      select ${topupColumns(tx)} from wallet_topup_requests where id = ${topupRequestId} for update
     `;
     if (!request || request.status !== "pending") return;
     // Manual top-ups wait for an admin, never for polling.
@@ -102,10 +106,20 @@ const NOTIFICATION_SENDING_STALE_MS = 2 * 60_000;
 async function sendNotification(notificationId: string, env: Env): Promise<void> {
   const sql = createDbClient(env);
   const [n] = await sql<
-    { user_id: string; type: string; title: string; body: string; status: string; attempts: number }[]
+    {
+      user_id: string;
+      type: string;
+      title: string;
+      body: string;
+      status: string;
+      attempts: number;
+      metadata: Record<string, unknown>;
+      created_at: Date;
+      expires_at: Date | null;
+    }[]
   >`
-    select user_id, type, title, body, status, attempts from notifications where id = ${notificationId}
-    -- cache-bust: now()
+    select user_id, type, title, body, status, attempts, metadata, created_at, expires_at
+    from notifications where id = ${notificationId}
   `;
   if (!n || n.status === "sent" || n.status === "skipped" || n.status === "failed") return;
   // Claim pending -> sending BEFORE the Telegram call: a duplicate or
@@ -143,6 +157,17 @@ async function sendNotification(notificationId: string, env: Env): Promise<void>
     `;
     return;
   }
+  // Item 24 staleness: never deliver late. Expired by per-type TTL, or a
+  // watchlist alert whose item has ended/resolved/been paused meanwhile,
+  // is marked 'skipped' (in-app record kept) with no Telegram call.
+  if (await isDeliveryStale(sql, n)) {
+    await sql`
+      update notifications set status = 'skipped', sending_since = null
+      where id = ${notificationId} and status = 'sending'
+    `;
+    logger.warn("notification_stale_skipped", { notificationId, type: n.type });
+    return;
+  }
   try {
     await telegramPacer.acquire(n.user_id);
     const res = await telegramFetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
@@ -150,12 +175,17 @@ async function sendNotification(notificationId: string, env: Env): Promise<void>
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ chat_id: n.user_id, text: `${n.title}\n${n.body}` }),
     });
-    const data = (await res.json().catch(() => null)) as
-      | { ok: boolean; error_code?: number; description?: string; parameters?: { retry_after?: number } }
-      | null;
+    const data = (await res.json().catch(() => null)) as {
+      ok: boolean;
+      error_code?: number;
+      description?: string;
+      parameters?: { retry_after?: number };
+    } | null;
     if (!data?.ok) {
       throw new TelegramDeliveryError(
-        classifyTelegramError(data ?? { status: res.status, description: "telegram sendMessage not ok" }),
+        classifyTelegramError(
+          data ?? { status: res.status, description: "telegram sendMessage not ok" },
+        ),
       );
     }
     await sql`
@@ -165,7 +195,9 @@ async function sendNotification(notificationId: string, env: Env): Promise<void>
     `;
   } catch (err) {
     const classified =
-      err instanceof TelegramDeliveryError ? err : new TelegramDeliveryError(classifyTelegramError(err));
+      err instanceof TelegramDeliveryError
+        ? err
+        : new TelegramDeliveryError(classifyTelegramError(err));
     if (classified.kind === "rate_limited") {
       // Honor retry_after; attempts unchanged here and in the outbox.
       await sql`
@@ -182,7 +214,10 @@ async function sendNotification(notificationId: string, env: Env): Promise<void>
         set status = 'failed', attempts = attempts + 1, sending_since = null
         where id = ${notificationId} and status = 'sending'
       `;
-      console.error("notification delivery terminal", notificationId, classified.message);
+      logger.error("notification_delivery_terminal", {
+        notificationId,
+        reason: classified.message,
+      });
       return;
     }
     const attempts = n.attempts + 1;
@@ -196,16 +231,88 @@ async function sendNotification(notificationId: string, env: Env): Promise<void>
   }
 }
 
+/**
+ * Item 24 delivery staleness check (see lib/notificationStaleness.ts).
+ * Watchlist alerts additionally verify the item's live state.
+ */
+async function isDeliveryStale(
+  sql: DbClient,
+  n: {
+    type: string;
+    metadata: Record<string, unknown>;
+    created_at: Date;
+    expires_at: Date | null;
+  },
+): Promise<boolean> {
+  const now = new Date();
+  if (isStaleNotification({ type: n.type, createdAt: n.created_at, expiresAt: n.expires_at }, now))
+    return true;
+  if (!n.type.startsWith("watchlist_")) return false;
+  const itemId = typeof n.metadata?.itemId === "string" ? n.metadata.itemId : null;
+  if (!itemId) return true;
+  const [item] = await sql<
+    {
+      status: string;
+      is_paused: boolean;
+      ends_at: Date;
+      tickets_sold: number;
+      reroll_threshold: number;
+    }[]
+  >`
+    select status, is_paused, ends_at, tickets_sold, reroll_threshold
+    from items where id = ${itemId}
+  `;
+  return isWatchlistAlertStale(
+    n.type,
+    item
+      ? {
+          status: item.status,
+          isPaused: item.is_paused,
+          endsAt: item.ends_at,
+          ticketsSold: item.tickets_sold,
+          rerollThreshold: item.reroll_threshold,
+        }
+      : null,
+    now,
+  );
+}
+
+/**
+ * Paused-item deadline semantics (item 24, audited + confirmed): pausing
+ * halts ticket sales (409 item_paused), feed visibility, and watchlist
+ * alerts, but does NOT stop or extend the deadline. When ends_at passes
+ * an open item is claimed for draw/refund whether or not it is paused --
+ * buyers are never stranded by a forgotten pause. Admin "end now"
+ * likewise works paused-or-not and clears the pause. is_paused is
+ * therefore deliberately absent from the claim predicate.
+ */
+export function deadlineClaimable(
+  item: { status: string; ends_at: Date | string; starts_at: Date | string | null },
+  now: Date = new Date(),
+): boolean {
+  if (item.status !== "open") return false;
+  if (new Date(item.ends_at).getTime() > now.getTime()) return false;
+  if (item.starts_at && new Date(item.starts_at).getTime() > now.getTime()) return false;
+  return true;
+}
+
+/** Claim past-deadline open items (paused included) into 'drawing' and
+ *  record their draw jobs. Returns claimed item ids. */
+export async function claimPastDeadlineItems(tx: postgres.TransactionSql): Promise<string[]> {
+  const claimed = await tx<{ id: string }[]>`
+    update items set status = 'drawing'
+    where status = 'open' and ends_at <= now() and (starts_at is null or starts_at <= now())
+    returning id
+  `;
+  for (const { id } of claimed) await enqueueOutbox(tx, { type: "execute_draw", itemId: id });
+  return claimed.map((r) => r.id);
+}
+
 export async function checkDeadlines(env: Env): Promise<void> {
   const sql = createDbClient(env);
   // Claim past-deadline items and record draw jobs in the outbox atomically.
   await sql.begin(async (tx) => {
-    const claimed = await tx<{ id: string }[]>`
-      update items set status = 'drawing'
-      where status = 'open' and ends_at <= now() and (starts_at is null or starts_at <= now())
-      returning id
-    `;
-    for (const { id } of claimed) await enqueueOutbox(tx, { type: "execute_draw", itemId: id });
+    await claimPastDeadlineItems(tx);
 
     // Reconciler: sold_out/drawing items with no draw row and no live outbox
     // job (pending OR processing; dedupe key makes a duplicate enqueue a
@@ -231,9 +338,14 @@ export async function checkDeadlines(env: Env): Promise<void> {
     `;
     for (const { id, failed_draws } of stranded) {
       if (Number(failed_draws) >= MAX_STRANDED_DRAW_REENQUEUES) {
-        console.error(
-          "ALERT stranded draw re-enqueue cap reached; manual intervention required",
-          { itemId: id, failedDrawJobs: Number(failed_draws) },
+        reportError(
+          new Error("stranded_draw_cap_reached"),
+          {
+            msg: "alert_stranded_draw_cap",
+            itemId: id,
+            failedDrawJobs: Number(failed_draws),
+          },
+          env,
         );
         continue;
       }
@@ -247,8 +359,21 @@ export async function checkDeadlines(env: Env): Promise<void> {
   try {
     await processWatchlistAlerts(sql);
   } catch (err) {
-    console.error("watchlist alerts failed", err);
+    reportError(err, { msg: "watchlist_alerts_failed" }, env);
   }
+
+  // Item 24: expire stale pending notifications in bulk (bounded), so
+  // their outbox jobs no-op instead of delivering late. Delivery also
+  // re-checks staleness per row (isDeliveryStale) for anything that
+  // expires between sweeps.
+  await sql`
+    update notifications set status = 'skipped'
+    where id in (
+      select id from notifications
+      where status = 'pending' and expires_at is not null and expires_at <= now()
+      order by expires_at asc limit 1000
+    )
+  `;
 
   // Expire stale Stars invoices.
   await sql`
@@ -261,11 +386,29 @@ export async function checkDeadlines(env: Env): Promise<void> {
   try {
     await sql`delete from rate_limit_hits where hit_at < now() - interval '1 day'`;
   } catch (err) {
-    console.error("rate_limit_hits prune failed", err);
+    logger.error("rate_limit_hits_prune_failed", { err });
+  }
+
+  // Batched retention (item 29), at most hourly per process: sent outbox,
+  // read notifications, audit, item_views only -- never money/ledger.
+  // Best-effort housekeeping; a failure retries next hour.
+  if (Date.now() - lastRetentionAt >= RETENTION_INTERVAL_MS) {
+    lastRetentionAt = Date.now();
+    try {
+      const counts = await runRetention(sql);
+      if (Object.values(counts).some((n) => n > 0)) {
+        logger.info("retention_complete", { ...counts });
+      }
+    } catch (err) {
+      logger.error("retention_failed", { err });
+    }
   }
 
   await dispatchOutbox(sql, env);
 }
+
+// Epoch = first reconciler tick after boot runs retention once (bounded).
+let lastRetentionAt = 0;
 
 // Pure decision logic (unit-tested). reroll_threshold is a required TICKET COUNT.
 export type DrawOutcome = "complete" | "reroll" | "refund";
@@ -288,7 +431,9 @@ async function executeDraw(itemId: string, env: Env): Promise<void> {
     // statement, so raise it for THIS transaction only (bounded, local).
     // lock_timeout / idle-in-transaction bounds stay at pool defaults.
     await tx`set local statement_timeout = '120s'`;
-    const [item] = await tx<ItemRow[]>`select * from items where id = ${itemId} for update`;
+    const [item] = await tx<
+      ItemRow[]
+    >`select ${columnList(tx, ITEM_COLUMNS_WITH_SECRET)} from items where id = ${itemId} for update`;
     if (!item) return;
     const outcome = decideDrawOutcome(item);
     if (!outcome) return;
@@ -405,6 +550,9 @@ export type { DbClient };
  * user+item ever; muted users get the in-app record as 'skipped' with no
  * Telegram delivery and the dedupe slot is still consumed.
  */
-export async function processWatchlistAlerts(sql: DbClient, now: Date = new Date()): Promise<number> {
+export async function processWatchlistAlerts(
+  sql: DbClient,
+  now: Date = new Date(),
+): Promise<number> {
   return fanOutWatchlistAlerts(sql, now);
 }

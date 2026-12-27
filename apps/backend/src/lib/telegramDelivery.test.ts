@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  TelegramPacer,
-  classifyTelegramError,
-  telegramError,
-} from "./telegramDelivery";
+import { TelegramPacer, classifyTelegramError, telegramError } from "./telegramDelivery";
 
 describe("classifyTelegramError", () => {
   it("429 honors retry_after from Bot API body", () => {
@@ -34,22 +30,40 @@ describe("classifyTelegramError", () => {
   });
 
   it("400 and 403 are terminal", () => {
-    expect(classifyTelegramError({ error_code: 400, description: "Bad Request: chat not found" }).kind).toBe("terminal");
-    expect(classifyTelegramError({ error_code: 403, description: "Forbidden: bot was blocked by the user" }).kind).toBe("terminal");
-    expect(classifyTelegramError({ status: 403, body: { error_code: 403, description: "Forbidden" } }).kind).toBe("terminal");
+    expect(
+      classifyTelegramError({ error_code: 400, description: "Bad Request: chat not found" }).kind,
+    ).toBe("terminal");
+    expect(
+      classifyTelegramError({
+        error_code: 403,
+        description: "Forbidden: bot was blocked by the user",
+      }).kind,
+    ).toBe("terminal");
+    expect(
+      classifyTelegramError({ status: 403, body: { error_code: 403, description: "Forbidden" } })
+        .kind,
+    ).toBe("terminal");
   });
 
   it("5xx, network and timeout errors are retryable", () => {
-    expect(classifyTelegramError({ error_code: 502, description: "Bad Gateway" }).kind).toBe("retryable");
+    expect(classifyTelegramError({ error_code: 502, description: "Bad Gateway" }).kind).toBe(
+      "retryable",
+    );
     expect(classifyTelegramError(new TypeError("fetch failed")).kind).toBe("retryable");
-    expect(classifyTelegramError(new DOMException("timed out", "TimeoutError")).kind).toBe("retryable");
+    expect(classifyTelegramError(new DOMException("timed out", "TimeoutError")).kind).toBe(
+      "retryable",
+    );
     expect(classifyTelegramError(new DOMException("aborted", "AbortError")).kind).toBe("retryable");
     expect(classifyTelegramError(null).kind).toBe("retryable");
     expect(classifyTelegramError("boom").kind).toBe("retryable");
   });
 
   it("telegramError wraps once and preserves classification", () => {
-    const wrapped = telegramError({ error_code: 429, description: "slow down", parameters: { retry_after: 3 } });
+    const wrapped = telegramError({
+      error_code: 429,
+      description: "slow down",
+      parameters: { retry_after: 3 },
+    });
     expect(wrapped.kind).toBe("rate_limited");
     expect(wrapped.retryAfterSeconds).toBe(3);
     expect(telegramError(wrapped)).toBe(wrapped);

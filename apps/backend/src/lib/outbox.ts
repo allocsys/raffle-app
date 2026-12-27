@@ -1,4 +1,5 @@
 import type postgres from "postgres";
+import { logger, reportError } from "@/lib/logger";
 import type { DbClient } from "@/lib/db/client";
 import type { DrawQueueMessage, Env } from "@/lib/env";
 import {
@@ -7,6 +8,7 @@ import {
   type NotificationPreferences,
 } from "@/lib/notificationPrefs";
 import { TelegramDeliveryError } from "@/lib/telegramDelivery";
+import { notificationExpiresAt } from "@/lib/notificationStaleness";
 
 type Sql = postgres.Sql | postgres.TransactionSql;
 
@@ -44,10 +46,7 @@ export function dedupeKeyForMessage(message: DrawQueueMessage): string {
   }
 }
 
-export function priorityForMessage(
-  message: DrawQueueMessage,
-  notificationType?: string,
-): number {
+export function priorityForMessage(message: DrawQueueMessage, notificationType?: string): number {
   switch (message.type) {
     case "execute_draw":
       return OUTBOX_PRIORITY.executeDraw;
@@ -136,24 +135,28 @@ export async function loadNotificationPreferences(
  */
 export async function enqueueNotification(
   tx: Sql,
-  input: { userId: string | number; type: string; title: string; body: string; metadata?: Record<string, unknown> },
+  input: {
+    userId: string | number;
+    type: string;
+    title: string;
+    body: string;
+    metadata?: Record<string, unknown>;
+  },
 ): Promise<void> {
   const prefs = await loadNotificationPreferences(tx, input.userId);
   const deliver = shouldDeliver(input.type, prefs);
   const [row] = await tx<{ id: string }[]>`
-    insert into notifications (user_id, type, title, body, metadata, status)
+    insert into notifications (user_id, type, title, body, metadata, status, expires_at)
     values (${input.userId}, ${input.type}, ${input.title}, ${input.body},
             ${tx.json(JSON.parse(JSON.stringify(input.metadata ?? {})))},
-            ${deliver ? "pending" : "skipped"})
+            ${deliver ? "pending" : "skipped"},
+            ${notificationExpiresAt(input.type)})
     returning id
   `;
   if (row && deliver) {
-    await enqueueOutbox(
-      tx,
-      { type: "send_notification", notificationId: row.id },
-      0,
-      { notificationType: input.type },
-    );
+    await enqueueOutbox(tx, { type: "send_notification", notificationId: row.id }, 0, {
+      notificationType: input.type,
+    });
   }
 }
 
@@ -227,7 +230,11 @@ async function runJob(
     if (err instanceof TelegramDeliveryError && err.kind === "rate_limited") {
       // Honor retry_after without burning an attempt.
       const delay = Math.max(1, err.retryAfterSeconds ?? 1);
-      console.error("outbox dispatch rate limited", job.id, lastError);
+      logger.warn("outbox_dispatch_rate_limited", {
+        jobId: job.id,
+        jobType: job.payload.type,
+        lastError,
+      });
       await sql`
         update outbox_events
         set status = 'pending',
@@ -237,7 +244,7 @@ async function runJob(
       `;
       return false;
     }
-    console.error("outbox dispatch failed", job.id, err);
+    logger.error("outbox_dispatch_failed", { jobId: job.id, jobType: job.payload.type, err });
     const attempts = job.attempts + 1;
     const terminal = err instanceof TelegramDeliveryError && err.kind === "terminal";
     const failed = terminal || attempts >= OUTBOX_MAX_ATTEMPTS;
@@ -307,7 +314,7 @@ const inflightDispatches = new Set<Promise<unknown>>();
 
 export function dispatchOutboxSoon(sql: DbClient, env: Env): void {
   const promise = dispatchOutbox(sql, env).catch((err) =>
-    console.error("outbox dispatch", err),
+    reportError(err, { msg: "outbox_dispatch_failed" }, env),
   );
   inflightDispatches.add(promise);
   void promise.finally(() => inflightDispatches.delete(promise));

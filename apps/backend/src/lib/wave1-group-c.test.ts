@@ -188,9 +188,7 @@ describe("display cache (item 14)", () => {
     const body = { paymentInstructions: { bank_transfer: "x" } };
     expect(etagForBody(body)).toBe(etagForBody({ ...body }));
     const app = new Hono<{ Bindings: Env }>();
-    app.get("/cfg", (c) =>
-      jsonWithEtag(c, body, "public, max-age=30, stale-while-revalidate=60"),
-    );
+    app.get("/cfg", (c) => jsonWithEtag(c, body, "public, max-age=30, stale-while-revalidate=60"));
     const first = await app.request("/cfg");
     expect(first.status).toBe(200);
     expect(first.headers.get("Cache-Control")).toContain("public, max-age=30");
@@ -209,9 +207,7 @@ describe("display cache (item 14)", () => {
     app.get("/wallet", (c) => c.json({ balanceUsd: 1 }));
     app.get("/cfg", (c) => jsonWithEtag(c, { ok: true }, "public, max-age=30"));
     expect((await app.request("/wallet")).headers.get("Cache-Control")).toBe("no-store");
-    expect((await app.request("/cfg")).headers.get("Cache-Control")).toBe(
-      "public, max-age=30",
-    );
+    expect((await app.request("/cfg")).headers.get("Cache-Control")).toBe("public, max-age=30");
   });
 });
 
@@ -219,11 +215,7 @@ describe("429 contract (item 6)", () => {
   it("middleware returns Retry-After header + retryAfterSeconds body", async () => {
     const app = new Hono<{ Bindings: Env }>();
     const limiter = new RateLimiter(1, 60_000);
-    app.get(
-      "/x",
-      rateLimit({ scope: "test", limiter, key: "ip" }),
-      (c) => c.json({ ok: true }),
-    );
+    app.get("/x", rateLimit({ scope: "test", limiter, key: "ip" }), (c) => c.json({ ok: true }));
     const env = { TRUSTED_PROXY_HOPS: "1" } as Env;
     const init = { headers: { "x-forwarded-for": "1.1.1.1, 203.0.113.9" } };
     expect((await app.request("/x", init, env)).status).toBe(200);
@@ -240,8 +232,7 @@ describe("429 contract (item 6)", () => {
     expect(body.retryAfterSeconds).toBe(Number(blocked.headers.get("Retry-After")));
     // A different real client is unaffected.
     expect(
-      (await app.request("/x", { headers: { "x-forwarded-for": "203.0.113.10" } }, env))
-        .status,
+      (await app.request("/x", { headers: { "x-forwarded-for": "203.0.113.10" } }, env)).status,
     ).toBe(200);
   });
 });

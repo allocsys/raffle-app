@@ -1,16 +1,17 @@
 import { Hono } from "hono";
-import type { Env } from "@/lib/env";
-import { createDbClient } from "@/lib/db/client";
+import type { AppEnv } from "@/lib/appEnv";
+import { db } from "@/lib/db/client";
 import type { AdminRow } from "@/lib/db/types";
+import { adminColumns } from "@/lib/db/columns";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { issueAdminToken } from "@/lib/auth/adminJwt";
 import { requireAdminAuth } from "@/api/middleware/adminAuth";
 import { LOGIN_LIMIT, SETUP_LIMIT, adminStatusLimiter } from "@/lib/auth/rateLimit";
 import { rateLimit } from "@/api/middleware/rateLimit";
-import { parseJsonBody } from "@/lib/http";
+import { parseSchemaBody } from "@/lib/schema";
 import { writeAdminAudit } from "@/lib/audit";
 
-export const adminAuthRoute = new Hono<{ Bindings: Env }>();
+export const adminAuthRoute = new Hono<AppEnv>();
 
 const USERNAME_RE = /^[a-zA-Z0-9_.-]{3,32}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -28,10 +29,9 @@ adminAuthRoute.get(
   "/status",
   rateLimit({ scope: "admin-status", limiter: adminStatusLimiter, key: "ip" }),
   async (c) => {
-  const sql = createDbClient(c.env);
-  const [row] = await sql<{ count: string }[]>`
+    const sql = db(c);
+    const [row] = await sql<{ count: string }[]>`
     select count(*)::text as count from admins
-    -- cache-bust: now()
   `;
     return c.json({ hasAdmin: Number(row?.count ?? "0") > 0 });
   },
@@ -47,64 +47,77 @@ adminAuthRoute.post(
   "/setup",
   rateLimit({ scope: "admin-setup", persisted: SETUP_LIMIT, key: "ip" }),
   async (c) => {
-  const body = await parseJsonBody<{ username?: unknown; email?: unknown; password?: unknown }>(c.req);
-  if (!body) return c.json({ error: "invalid_json" }, 400);
-  const username = typeof body.username === "string" ? body.username.trim() : "";
-  const emailInput = typeof body.email === "string" ? normalize(body.email) : "";
-  const email: string | null = emailInput === "" ? null : emailInput;
-  const password = typeof body.password === "string" ? body.password : "";
+    const parsedBody = await parseSchemaBody(c.req, {
+      username: { type: "string", error: "invalid_username" },
+      email: { type: "string", nullable: true, error: "invalid_email" },
+      password: { type: "string", error: "invalid_password" },
+    });
+    if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+    const body = parsedBody.body;
+    const username = typeof body.username === "string" ? body.username.trim() : "";
+    const emailInput = typeof body.email === "string" ? normalize(body.email) : "";
+    const email: string | null = emailInput === "" ? null : emailInput;
+    const password = typeof body.password === "string" ? body.password : "";
 
-  if (!USERNAME_RE.test(username)) {
-    return c.json(
-      { error: "invalid_username", message: "Username must be 3-32 characters (letters, numbers, . _ -)." },
-      400,
-    );
-  }
-  if (email !== null && (email.length > 254 || !EMAIL_RE.test(email))) {
-    return c.json({ error: "invalid_email", message: "Enter a valid email address." }, 400);
-  }
-  if (password.length < MIN_PASSWORD_LENGTH || password.length > 256) {
-    return c.json(
-      { error: "invalid_password", message: `Password must be ${MIN_PASSWORD_LENGTH}-256 characters.` },
-      400,
-    );
-  }
+    if (!USERNAME_RE.test(username)) {
+      return c.json(
+        {
+          error: "invalid_username",
+          message: "Username must be 3-32 characters (letters, numbers, . _ -).",
+        },
+        400,
+      );
+    }
+    if (email !== null && (email.length > 254 || !EMAIL_RE.test(email))) {
+      return c.json({ error: "invalid_email", message: "Enter a valid email address." }, 400);
+    }
+    if (password.length < MIN_PASSWORD_LENGTH || password.length > 256) {
+      return c.json(
+        {
+          error: "invalid_password",
+          message: `Password must be ${MIN_PASSWORD_LENGTH}-256 characters.`,
+        },
+        400,
+      );
+    }
 
-  const { hash, salt, iterations } = await hashPassword(password);
-  const sql = createDbClient(c.env);
-  let admin: AdminRow | null = null;
-  try {
-    admin = await sql.begin(async (tx) => {
-      const claimed = await tx`
+    const { hash, salt, iterations } = await hashPassword(password);
+    const sql = db(c);
+    let admin: AdminRow | null;
+    try {
+      admin = await sql.begin(async (tx) => {
+        const claimed = await tx`
         insert into admin_setup_lock (id) values (true)
         on conflict (id) do nothing
         returning id
       `;
-      if (claimed.length === 0) return null; // someone already claimed first-admin
-      const [existing] = await tx<{ count: string }[]>`select count(*)::text as count from admins`;
-      if (Number(existing?.count ?? "0") > 0) return null;
-      const [created] = await tx<AdminRow[]>`
+        if (claimed.length === 0) return null; // someone already claimed first-admin
+        const [existing] = await tx<
+          { count: string }[]
+        >`select count(*)::text as count from admins`;
+        if (Number(existing?.count ?? "0") > 0) return null;
+        const [created] = await tx<AdminRow[]>`
         insert into admins (username, email, password_hash, password_salt, password_iterations)
         values (${username}, ${email}, ${hash}, ${salt}, ${iterations})
-        returning *
+        returning ${adminColumns(tx)}
       `;
-      if (!created) return null;
-      await tx`update admin_setup_lock set admin_id = ${created.id} where id = true`;
-      await writeAdminAudit(tx, {
-        adminId: created.id,
-        action: "admin.setup",
-        entityType: "admin",
-        entityId: created.id,
-        metadata: { username },
+        if (!created) return null;
+        await tx`update admin_setup_lock set admin_id = ${created.id} where id = true`;
+        await writeAdminAudit(tx, {
+          adminId: created.id,
+          action: "admin.setup",
+          entityType: "admin",
+          entityId: created.id,
+          metadata: { username },
+        });
+        return created;
       });
-      return created;
-    });
-  } catch {
-    return c.json({ error: "admin_already_exists" }, 409);
-  }
-  if (!admin) return c.json({ error: "admin_already_exists" }, 409);
+    } catch {
+      return c.json({ error: "admin_already_exists" }, 409);
+    }
+    if (!admin) return c.json({ error: "admin_already_exists" }, 409);
 
-  const token = await issueAdminToken(admin, c.env.ADMIN_JWT_SECRET);
+    const token = await issueAdminToken(admin, c.env.ADMIN_JWT_SECRET);
     return c.json({ token, admin: adminToIdentity(admin) }, 201);
   },
 );
@@ -115,39 +128,45 @@ adminAuthRoute.post(
   "/login",
   rateLimit({ scope: "admin-login", persisted: LOGIN_LIMIT, key: "ip" }),
   async (c) => {
-  const body = await parseJsonBody<{ identifier?: unknown; password?: unknown }>(c.req);
-  if (!body) return c.json({ error: "invalid_json" }, 400);
-  const identifier = typeof body.identifier === "string" ? normalize(body.identifier) : "";
-  const password = typeof body.password === "string" ? body.password : "";
-  if (!identifier || !password || identifier.length > 254 || password.length > 256) {
-    return c.json({ error: "invalid_credentials" }, 401);
-  }
-
-  const sql = createDbClient(c.env);
-  const [admin] = await sql<AdminRow[]>`
-    select * from admins where lower(username) = ${identifier} or lower(email) = ${identifier}
-    -- cache-bust: now()
-  `;
-  if (!admin || !admin.is_enabled) return c.json({ error: "invalid_credentials" }, 401);
-
-  const ok = await verifyPassword(password, {
-    hash: admin.password_hash,
-    salt: admin.password_salt,
-    iterations: admin.password_iterations,
-  });
-  if (!ok) return c.json({ error: "invalid_credentials" }, 401);
-
-  await sql.begin(async (tx) => {
-    await tx`update admins set last_login_at = now() where id = ${admin.id}`;
-    await writeAdminAudit(tx, {
-      adminId: admin.id,
-      action: "admin.login",
-      entityType: "admin",
-      entityId: admin.id,
+    const parsedBody = await parseSchemaBody(c.req, {
+      identifier: { type: "string", error: "invalid_credentials" },
+      username: { type: "string", error: "invalid_credentials" },
+      email: { type: "string", error: "invalid_credentials" },
+      password: { type: "string", error: "invalid_credentials" },
     });
-  });
+    if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+    const body = parsedBody.body;
+    const rawIdentifier = body.identifier ?? body.username ?? body.email;
+    const identifier = typeof rawIdentifier === "string" ? normalize(rawIdentifier) : "";
+    const password = typeof body.password === "string" ? body.password : "";
+    if (!identifier || !password || identifier.length > 254 || password.length > 256) {
+      return c.json({ error: "invalid_credentials" }, 401);
+    }
 
-  const token = await issueAdminToken(admin, c.env.ADMIN_JWT_SECRET);
+    const sql = db(c);
+    const [admin] = await sql<AdminRow[]>`
+    select ${adminColumns(sql)} from admins where lower(username) = ${identifier} or lower(email) = ${identifier}
+  `;
+    if (!admin || !admin.is_enabled) return c.json({ error: "invalid_credentials" }, 401);
+
+    const ok = await verifyPassword(password, {
+      hash: admin.password_hash,
+      salt: admin.password_salt,
+      iterations: admin.password_iterations,
+    });
+    if (!ok) return c.json({ error: "invalid_credentials" }, 401);
+
+    await sql.begin(async (tx) => {
+      await tx`update admins set last_login_at = now() where id = ${admin.id}`;
+      await writeAdminAudit(tx, {
+        adminId: admin.id,
+        action: "admin.login",
+        entityType: "admin",
+        entityId: admin.id,
+      });
+    });
+
+    const token = await issueAdminToken(admin, c.env.ADMIN_JWT_SECRET);
     return c.json({ token, admin: adminToIdentity(admin) });
   },
 );

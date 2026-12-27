@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { escapeLike, normalizeSlug, normalizeTags, parseFeedQuery } from "@/lib/discovery";
-import { decodeCursor, encodeCursor, pageResult, parseLimit, parsePageParams } from "@/lib/pagination";
+import {
+  decodeCursor,
+  encodeCursor,
+  pageResult,
+  parseLimit,
+  parsePageParams,
+} from "@/lib/pagination";
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   notificationCategory,
@@ -23,10 +29,15 @@ describe("discovery parsing", () => {
     expect(parseFeedQuery(queryOf({ sort: "most_popular" })).ok).toBe(true);
     const alias = parseFeedQuery(queryOf({ sort: "price" }));
     expect(alias.ok && alias.value.sort).toBe("price_asc");
-    expect(parseFeedQuery(queryOf({ sort: "random" }))).toEqual({ ok: false, error: "invalid_sort" });
+    expect(parseFeedQuery(queryOf({ sort: "random" }))).toEqual({
+      ok: false,
+      error: "invalid_sort",
+    });
   });
   it("normalises category/tag and rejects garbage", () => {
-    const r = parseFeedQuery(queryOf({ category: "Tech Gadgets", tag: "Hot Deal", featured: "true" }));
+    const r = parseFeedQuery(
+      queryOf({ category: "Tech Gadgets", tag: "Hot Deal", featured: "true" }),
+    );
     expect(r.ok && r.value.category).toBe("tech-gadgets");
     expect(r.ok && r.value.tag).toBe("hot-deal");
     expect(r.ok && r.value.featuredOnly).toBe(true);

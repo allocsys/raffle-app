@@ -1,7 +1,9 @@
 import { Hono } from "hono";
-import type { Env } from "@/lib/env";
-import { createDbClient } from "@/lib/db/client";
+import { reportError } from "@/lib/logger";
+import type { AppEnv } from "@/lib/appEnv";
+import { db } from "@/lib/db/client";
 import type { WalletTopupRequestRow, WithdrawalRequestRow } from "@/lib/db/types";
+import { topupColumns, withdrawalColumns } from "@/lib/db/columns";
 import { requireAuth } from "@/api/middleware/auth";
 import { createStarsInvoiceLink, STARS_INVOICE_TTL_MS } from "@/lib/payments/providers";
 import {
@@ -21,13 +23,15 @@ import {
   quoteRialTopup,
   usdStringToCents,
 } from "@/lib/payments/rial";
-import { isUuid, isValidIdempotencyKey, parseJsonBody } from "@/lib/http";
+import { isUuid, isValidIdempotencyKey } from "@/lib/http";
+import { EMPTY_BODY_SCHEMA, parseSchemaBody, type Schema } from "@/lib/schema";
 import { roundUsd } from "@/lib/economics";
 import { dispatchOutboxSoon, enqueueOutbox } from "@/lib/outbox";
 import { fetchActivity, parseActivityQuery, toActivityResponse } from "@/api/routes/activity";
 import { quoteStars } from "@/lib/gapfill";
-import { checkDepositLimit, type LimitBreach } from "@/lib/limits";
-import { isIsoDateString, pageResult, parsePageParams } from "@/lib/pagination";
+import { checkDepositLimit } from "@/lib/limits";
+import { RouteError, routeErrorResponse } from "@/lib/errors";
+import { cursorTimestamp, isCursorTimestamp, pageResult, parsePageParams } from "@/lib/pagination";
 import { walletWriteLimiter } from "@/lib/auth/rateLimit";
 import { rateLimit } from "@/api/middleware/rateLimit";
 
@@ -45,11 +49,46 @@ function parseWalletPage(query: (k: string) => string | undefined) {
   const page = parsePageParams(query, 50, 100);
   if (!page) return null;
   const k = page.cursor;
-  if (k && !(k.length === 2 && isIsoDateString(k[0]) && typeof k[1] === "string")) return null;
+  if (k && !(k.length === 2 && isCursorTimestamp(k[0]) && typeof k[1] === "string")) return null;
   return page;
 }
 
-export const walletRoute = new Hono<{ Bindings: Env }>();
+// Item 16 wire schemas (Beta shapes incl. aliases). The top-up body is a
+// union of the stars/manual/rial shapes; branch validators below still
+// enforce which fields each branch requires.
+export const STARS_QUOTE_SCHEMA: Schema = {
+  amountStars: { type: "integer", nullable: true, error: "invalid_stars_amount" },
+  requestedAmount: { type: "integer", nullable: true, error: "invalid_stars_amount" },
+};
+export const TOPUP_SCHEMA: Schema = {
+  method: { type: "string", error: "invalid_method" },
+  manualMethod: { type: "string", nullable: true, error: "invalid_manual_method" },
+  currency: { type: "string", nullable: true, error: "invalid_currency" },
+  amountUsd: { type: "number", nullable: true, error: "invalid_amount" },
+  requestedAmountUsd: { type: "number", nullable: true, error: "invalid_amount" },
+  amountStars: { type: "integer", nullable: true, error: "invalid_stars_amount" },
+  requestedAmount: { type: "integer", nullable: true, error: "invalid_stars_amount" },
+  amountRial: { type: "rial", nullable: true, error: "invalid_amount_rial" },
+  amountToman: { type: "toman", nullable: true, error: "invalid_amount_toman" },
+  receiptReference: { type: "string", nullable: true, error: "reference_required" },
+  reference: { type: "string", nullable: true, error: "reference_required" },
+  referenceNote: { type: "string", nullable: true, error: "reference_required" },
+  receiptUrl: { type: "string", nullable: true, error: "invalid_receipt_url" },
+  note: { type: "string", nullable: true, error: "invalid_note" },
+  idempotencyKey: { type: "string", nullable: true, error: "invalid_idempotency_key" },
+};
+export const WITHDRAWAL_SCHEMA: Schema = {
+  amountUsd: { type: "number", nullable: true, error: "invalid_amount" },
+  amountRial: { type: "rial", nullable: true, error: "invalid_amount_rial" },
+  amountToman: { type: "toman", nullable: true, error: "invalid_amount_toman" },
+  currency: { type: "string", nullable: true, error: "invalid_currency" },
+  method: { type: "string", nullable: true, error: "invalid_method" },
+  destination: { type: "string", error: "destination_required" },
+  note: { type: "string", nullable: true, error: "invalid_note" },
+  idempotencyKey: { type: "string", nullable: true, error: "invalid_idempotency_key" },
+};
+
+export const walletRoute = new Hono<AppEnv>();
 
 // GET /api/wallet — balance + ledger page. Accepts the activity pagination/filter
 // params (type, direction, from, to, limit, cursor); response adds nextCursor.
@@ -57,7 +96,7 @@ walletRoute.get("/", requireAuth("read"), async (c) => {
   const telegramUser = c.var.telegramUser;
   const parsed = parseActivityQuery((k) => c.req.query(k));
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   // Balance (ledger-derived, covering index, never cached) and the activity
   // page are independent reads: fetch in parallel (item 30). They were
   // separate snapshots when sequential too; no money decision uses this.
@@ -65,7 +104,6 @@ walletRoute.get("/", requireAuth("read"), async (c) => {
     sql<{ balance: string }[]>`
       select coalesce(sum(amount_usd), 0) as balance
       from wallet_transactions where user_id = ${telegramUser.id}
-      -- cache-bust: now()
     `,
     fetchActivity(sql, telegramUser.id, parsed.value),
   ]);
@@ -99,20 +137,19 @@ walletRoute.get("/", requireAuth("read"), async (c) => {
  *      amountStars, quotedAmountUsd, starsToUsdRate, indicative, expiresAt }
  */
 walletRoute.post("/topup/stars/quote", requireAuth("write"), walletWriteLimit, async (c) => {
-  const body = await parseJsonBody<Record<string, unknown>>(c.req);
-  if (!body) return c.json({ error: "invalid_json" }, 400);
+  const parsedBody = await parseSchemaBody(c.req, STARS_QUOTE_SCHEMA);
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const body = parsedBody.body;
   const amount = validateStarsAmount(body.amountStars ?? body.requestedAmount);
   if (!amount.ok) return c.json({ error: amount.error }, 400);
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   // Independent reads in parallel (item 30); check order preserved below.
   const [[quoter], [rateRow]] = await Promise.all([
     sql<{ banned_at: Date | null }[]>`
       select banned_at from users where telegram_id = ${c.var.telegramUser.id}
-      -- cache-bust: now()
     `,
     sql<{ stars_to_usd_rate: string }[]>`
       select stars_to_usd_rate from platform_settings where id = true
-      -- cache-bust: now()
     `,
   ]);
   if (quoter?.banned_at) return c.json({ error: "account_suspended" }, 403);
@@ -123,10 +160,18 @@ walletRoute.post("/topup/stars/quote", requireAuth("write"), walletWriteLimit, a
 
 walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => {
   const telegramUser = c.var.telegramUser;
-  const body = await parseJsonBody<Record<string, unknown>>(c.req);
-  if (!body) return c.json({ error: "invalid_json" }, 400);
+  const parsedBody = await parseSchemaBody(c.req, TOPUP_SCHEMA);
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const body = parsedBody.body;
+  if (
+    body.idempotencyKey !== undefined &&
+    body.idempotencyKey !== null &&
+    !isValidIdempotencyKey(body.idempotencyKey)
+  ) {
+    return c.json({ error: "invalid_idempotency_key" }, 400);
+  }
   const method = typeof body.method === "string" ? body.method : "";
-  const sql = createDbClient(c.env);
+  const sql = db(c);
 
   if (method === "stars") {
     const amount = validateStarsAmount(body.amountStars ?? body.requestedAmount);
@@ -156,13 +201,13 @@ walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => 
             (user_id, method, status, requested_amount, provider_ref, quoted_rate, quoted_amount_usd, expires_at)
           values (${telegramUser.id}, 'stars', 'pending', ${amount.stars}, ${providerRef},
                   ${quotedRate}, ${quotedAmountUsd}, ${expiresAt})
-          returning *
+          returning ${topupColumns(tx)}
         `;
         if (!row) throw new RouteError(500, "failed_to_create_topup");
         return { row, quotedRate, quotedAmountUsd };
       });
     } catch (err) {
-      if (err instanceof RouteError) return c.json(routeErrorBody(err), err.status);
+      if (err instanceof RouteError) return routeErrorResponse(c, err);
       throw err;
     }
     const { row, quotedRate, quotedAmountUsd } = created;
@@ -176,7 +221,7 @@ walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => 
       });
     } catch (err) {
       await sql`update wallet_topup_requests set status = 'failed' where id = ${row.id}`;
-      console.error("stars invoice failed", err);
+      reportError(err, { msg: "stars_invoice_failed", requestId: c.var.requestId }, c.env);
       return c.json({ error: "invoice_creation_failed" }, 502);
     }
 
@@ -211,21 +256,26 @@ walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => 
       where method = 'manual' and reference_note = ${v.reference}
         and status in ('pending', 'confirmed')
       limit 1
-      -- cache-bust: now()
     `;
     if (duplicate) return c.json({ error: "duplicate_receipt_reference" }, 409);
-    let created: { row: WalletTopupRequestRow; quote: ReturnType<typeof quoteRialTopup> } | null =
-      null;
+    let created: { row: WalletTopupRequestRow; quote: ReturnType<typeof quoteRialTopup> } | null;
     try {
       created = await sql.begin(async (tx) => {
         const [actor] = await tx<{ banned_at: Date | null }[]>`
           select banned_at from users where telegram_id = ${telegramUser.id} for update
         `;
         if (actor?.banned_at) throw new RouteError(403, "account_suspended");
-        // Lock the settings row so the locked rate is the rate at submission,
-        // serialized against an admin rate change.
+        // Item 25: FOR SHARE, not FOR UPDATE. The locked rate must be
+        // the rate at submission, serialized against an admin rate
+        // change -- a share lock does exactly that: it conflicts with
+        // the admin UPDATE's row lock, so we either read the old rate
+        // before the admin commits (and hold the share to commit, so
+        // the stored locked rate stays the one we quoted), or we block
+        // until the admin commits and READ COMMITTED re-reads the new
+        // rate. Concurrent rial submissions share instead of
+        // serializing against each other on the singleton settings row.
         const [rateRow] = await tx<{ usd_to_toman_rate: string }[]>`
-          select usd_to_toman_rate from platform_settings where id = true for update
+          select usd_to_toman_rate from platform_settings where id = true for share
         `;
         if (!rateRow) throw new RouteError(500, "settings_not_seeded");
         const rate = parseDecimalRate(rateRow.usd_to_toman_rate);
@@ -244,13 +294,13 @@ walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => 
                   ${v.reference}, ${v.receiptUrl},
                   ${tx.json(JSON.parse(JSON.stringify({ note: v.note })))},
                   'IRR', ${v.amountRial.toString()}, ${rate.text}, ${quote.usdText})
-          returning *
+          returning ${topupColumns(tx)}
         `;
         if (!row) throw new RouteError(500, "failed_to_create_topup");
         return { row, quote };
       });
     } catch (err) {
-      if (err instanceof RouteError) return c.json(routeErrorBody(err), err.status);
+      if (err instanceof RouteError) return routeErrorResponse(c, err);
       if ((err as { code?: string })?.code === "23505") {
         return c.json({ error: "duplicate_receipt_reference" }, 409);
       }
@@ -278,7 +328,18 @@ walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => 
   }
 
   if (
-    ["manual", "bank_transfer", "crypto", "crypto_usdt", "crypto_bnb", "other", "usdt", "bnb", "irr", "bank"].includes(method)
+    [
+      "manual",
+      "bank_transfer",
+      "crypto",
+      "crypto_usdt",
+      "crypto_bnb",
+      "other",
+      "usdt",
+      "bnb",
+      "irr",
+      "bank",
+    ].includes(method)
   ) {
     const validated = validateManualTopup(body, method === "manual" ? undefined : method);
     if (!validated.ok) return c.json({ error: validated.error }, 400);
@@ -307,13 +368,13 @@ walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => 
           values (${telegramUser.id}, 'manual', 'pending', ${v.amountUsd}, ${v.manualMethod},
                   ${v.reference}, ${v.receiptUrl},
                   ${tx.json(JSON.parse(JSON.stringify({ note: typeof body.note === "string" ? body.note.slice(0, 500) : null })))})
-          returning *
+          returning ${topupColumns(tx)}
         `;
         if (!inserted) throw new RouteError(500, "failed_to_create_topup");
         return inserted;
       });
     } catch (err) {
-      if (err instanceof RouteError) return c.json(routeErrorBody(err), err.status);
+      if (err instanceof RouteError) return routeErrorResponse(c, err);
       return c.json({ error: "duplicate_receipt_reference" }, 409);
     }
     return c.json(
@@ -364,16 +425,17 @@ walletRoute.get("/topup", requireAuth("read"), async (c) => {
   const page = parseWalletPage((k) => c.req.query(k));
   if (!page) return c.json({ error: "invalid_pagination" }, 400);
   const k = page.cursor;
-  const sql = createDbClient(c.env);
-  const rows = await sql<WalletTopupRequestRow[]>`
-    select * from wallet_topup_requests
+  const sql = db(c);
+  const rows = await sql<(WalletTopupRequestRow & { cursor_ts: string })[]>`
+    select ${topupColumns(sql)},
+           to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
+    from wallet_topup_requests
     where user_id = ${c.var.telegramUser.id}
       ${k ? sql`and (created_at, id) < (${k[0] as string}::timestamptz, ${k[1] as string}::uuid)` : sql``}
     order by created_at desc, id desc limit ${page.limit + 1}
-    -- cache-bust: now()
   `;
   const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
-    new Date(r.created_at).toISOString(),
+    cursorTimestamp(r, r.created_at),
     r.id,
   ]);
   return c.json({ topups: pageRows.map(toTopupResponse), nextCursor });
@@ -382,11 +444,10 @@ walletRoute.get("/topup", requireAuth("read"), async (c) => {
 walletRoute.get("/topup/:id", requireAuth("read"), async (c) => {
   const topupId = c.req.param("id");
   if (!isUuid(topupId)) return c.json({ error: "invalid_id" }, 400);
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const [row] = await sql<WalletTopupRequestRow[]>`
-    select * from wallet_topup_requests
+    select ${topupColumns(sql)} from wallet_topup_requests
     where id = ${topupId} and user_id = ${c.var.telegramUser.id}
-    -- cache-bust: now()
   `;
   if (!row) return c.json({ error: "not_found" }, 404);
 
@@ -395,7 +456,6 @@ walletRoute.get("/topup/:id", requireAuth("read"), async (c) => {
     const [bonusRow] = await sql<{ amount_usd: string }[]>`
       select amount_usd from wallet_transactions
       where reference_id = ${row.id} and type = 'first_charge_bonus'
-      -- cache-bust: now()
     `;
     if (bonusRow) bonusAmountUsd = Number(bonusRow.amount_usd);
   }
@@ -414,13 +474,14 @@ walletRoute.get("/topup/:id", requireAuth("read"), async (c) => {
  */
 walletRoute.post("/withdrawals", requireAuth("write"), walletWriteLimit, async (c) => {
   const telegramUser = c.var.telegramUser;
-  const body = await parseJsonBody<Record<string, unknown>>(c.req);
-  if (!body) return c.json({ error: "invalid_json" }, 400);
+  const parsedBody = await parseSchemaBody(c.req, WITHDRAWAL_SCHEMA);
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const body = parsedBody.body;
   const idempotencyKey = body.idempotencyKey ?? c.req.header("Idempotency-Key");
   if (idempotencyKey !== undefined && !isValidIdempotencyKey(idempotencyKey)) {
     return c.json({ error: "invalid_idempotency_key" }, 400);
   }
-  const sql = createDbClient(c.env);
+  const sql = db(c);
 
   // Rial withdrawal: { currency: "IRR", amountRial, method: "irr", destination,
   // note?, idempotencyKey? } (amountToman alias). Rate locked at request; USD hold
@@ -437,15 +498,17 @@ walletRoute.post("/withdrawals", requireAuth("write"), walletWriteLimit, async (
         `;
         if (idempotencyKey) {
           const [prior] = await tx<WithdrawalRequestRow[]>`
-            select * from withdrawal_requests
+            select ${withdrawalColumns(tx)} from withdrawal_requests
             where user_id = ${telegramUser.id} and idempotency_key = ${idempotencyKey}
           `;
           if (prior) return { row: prior, replay: true };
         }
         // Banned users cannot start withdrawals; pending ones stay admin-actionable.
         if (actor?.banned_at) throw new RouteError(403, "account_suspended");
+        // FOR SHARE: same rate-lock semantics as the rial top-up path
+        // (serialized vs admin rate change, shared among submissions).
         const [rateRow] = await tx<{ usd_to_toman_rate: string }[]>`
-          select usd_to_toman_rate from platform_settings where id = true for update
+          select usd_to_toman_rate from platform_settings where id = true for share
         `;
         if (!rateRow) throw new RouteError(500, "settings_not_seeded");
         const rate = parseDecimalRate(rateRow.usd_to_toman_rate);
@@ -467,7 +530,7 @@ walletRoute.post("/withdrawals", requireAuth("write"), walletWriteLimit, async (
           values (${telegramUser.id}, ${hold.usdText}, 'irr', ${v.destination}, ${v.note},
                   ${idempotencyKey ?? null}, 'IRR', ${v.amountRial.toString()},
                   ${rate.text}, ${hold.usdText})
-          returning *
+          returning ${withdrawalColumns(tx)}
         `;
         if (!row) throw new RouteError(500, "failed_to_create_withdrawal");
         await tx`
@@ -489,7 +552,7 @@ walletRoute.post("/withdrawals", requireAuth("write"), walletWriteLimit, async (
         result.replay ? 200 : 201,
       );
     } catch (err) {
-      if (err instanceof RouteError) return c.json({ error: err.code }, err.status);
+      if (err instanceof RouteError) return routeErrorResponse(c, err);
       throw err;
     }
   }
@@ -505,7 +568,7 @@ walletRoute.post("/withdrawals", requireAuth("write"), walletWriteLimit, async (
       `;
       if (idempotencyKey) {
         const [prior] = await tx<WithdrawalRequestRow[]>`
-          select * from withdrawal_requests
+          select ${withdrawalColumns(tx)} from withdrawal_requests
           where user_id = ${telegramUser.id} and idempotency_key = ${idempotencyKey}
         `;
         if (prior) return { row: prior, replay: true };
@@ -523,7 +586,7 @@ walletRoute.post("/withdrawals", requireAuth("write"), walletWriteLimit, async (
           (user_id, amount_usd, method, destination, note, idempotency_key, currency, usd_held)
         values (${telegramUser.id}, ${v.amountUsd}, ${v.method}, ${v.destination}, ${v.note},
                 ${idempotencyKey ?? null}, 'USD', ${v.amountUsd})
-        returning *
+        returning ${withdrawalColumns(tx)}
       `;
       if (!row) throw new RouteError(500, "failed_to_create_withdrawal");
       await tx`
@@ -538,7 +601,7 @@ walletRoute.post("/withdrawals", requireAuth("write"), walletWriteLimit, async (
       result.replay ? 200 : 201,
     );
   } catch (err) {
-    if (err instanceof RouteError) return c.json({ error: err.code }, err.status);
+    if (err instanceof RouteError) return routeErrorResponse(c, err);
     throw err;
   }
 });
@@ -569,16 +632,17 @@ walletRoute.get("/withdrawals", requireAuth("read"), async (c) => {
   const page = parseWalletPage((k) => c.req.query(k));
   if (!page) return c.json({ error: "invalid_pagination" }, 400);
   const k = page.cursor;
-  const sql = createDbClient(c.env);
-  const rows = await sql<WithdrawalRequestRow[]>`
-    select * from withdrawal_requests
+  const sql = db(c);
+  const rows = await sql<(WithdrawalRequestRow & { cursor_ts: string })[]>`
+    select ${withdrawalColumns(sql)},
+           to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
+    from withdrawal_requests
     where user_id = ${c.var.telegramUser.id}
       ${k ? sql`and (created_at, id) < (${k[0] as string}::timestamptz, ${k[1] as string}::uuid)` : sql``}
     order by created_at desc, id desc limit ${page.limit + 1}
-    -- cache-bust: now()
   `;
   const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
-    new Date(r.created_at).toISOString(),
+    cursorTimestamp(r, r.created_at),
     r.id,
   ]);
   return c.json({ withdrawals: pageRows.map(toWithdrawalResponse), nextCursor });
@@ -591,7 +655,7 @@ walletRoute.get("/notifications", requireAuth("read"), async (c) => {
   const page = parseWalletPage((k) => c.req.query(k));
   if (!page) return c.json({ error: "invalid_pagination" }, 400);
   const k = page.cursor;
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   // Page + unread count are independent reads (item 30); notifications are
   // never cached (plan.md NEVER-cache list).
   const [rows, [unread]] = await Promise.all([
@@ -605,22 +669,23 @@ walletRoute.get("/notifications", requireAuth("read"), async (c) => {
         metadata: Record<string, unknown>;
         read_at: Date | null;
         created_at: Date;
+        cursor_ts: string;
       }[]
     >`
-      select id, type, title, body, status, metadata, read_at, created_at from notifications
+      select id, type, title, body, status, metadata, read_at, created_at,
+             to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
+      from notifications
       where user_id = ${c.var.telegramUser.id}
         ${k ? sql`and (created_at, id) < (${k[0] as string}::timestamptz, ${k[1] as string}::uuid)` : sql``}
       order by created_at desc, id desc limit ${page.limit + 1}
-      -- cache-bust: now()
     `,
     sql<{ count: string }[]>`
       select count(*) as count from notifications
       where user_id = ${c.var.telegramUser.id} and read_at is null
-      -- cache-bust: now()
     `,
   ]);
   const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
-    new Date(r.created_at).toISOString(),
+    cursorTimestamp(r, r.created_at),
     r.id,
   ]);
   return c.json({
@@ -643,7 +708,9 @@ walletRoute.get("/notifications", requireAuth("read"), async (c) => {
 // POST /api/wallet/notifications/read-all -> { ok, markedCount, count, unreadCount: 0 }
 // Owner-scoped; already-read rows keep their original read_at.
 walletRoute.post("/notifications/read-all", requireAuth("write"), async (c) => {
-  const sql = createDbClient(c.env);
+  const parsedBody = await parseSchemaBody(c.req, EMPTY_BODY_SCHEMA, { allowEmpty: true });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const sql = db(c);
   const marked = await sql<{ id: string }[]>`
     update notifications set read_at = now()
     where user_id = ${c.var.telegramUser.id} and read_at is null
@@ -657,7 +724,9 @@ walletRoute.post("/notifications/read-all", requireAuth("write"), async (c) => {
 walletRoute.post("/notifications/:id/read", requireAuth("write"), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
-  const sql = createDbClient(c.env);
+  const parsedBody = await parseSchemaBody(c.req, EMPTY_BODY_SCHEMA, { allowEmpty: true });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const sql = db(c);
   const [row] = await sql<{ id: string; read_at: Date }[]>`
     update notifications set read_at = coalesce(read_at, now())
     where id = ${id} and user_id = ${c.var.telegramUser.id}
@@ -667,7 +736,6 @@ walletRoute.post("/notifications/:id/read", requireAuth("write"), async (c) => {
   const [unread] = await sql<{ count: string }[]>`
     select count(*) as count from notifications
     where user_id = ${c.var.telegramUser.id} and read_at is null
-    -- cache-bust: now()
   `;
   return c.json({
     ok: true,
@@ -677,25 +745,3 @@ walletRoute.post("/notifications/:id/read", requireAuth("write"), async (c) => {
     unreadCount: Number(unread?.count ?? 0),
   });
 });
-
-class RouteError extends Error {
-  constructor(
-    public status: 400 | 402 | 403 | 409 | 500,
-    public code: string,
-    public limit?: LimitBreach,
-  ) {
-    super(code);
-  }
-}
-
-function routeErrorBody(err: RouteError) {
-  return err.limit
-    ? {
-        error: err.limit.error,
-        limitUsd: err.limit.limitUsd,
-        usedTodayUsd: err.limit.usedTodayUsd,
-        remainingUsd: err.limit.remainingUsd,
-        resetsAt: err.limit.resetsAt,
-      }
-    : { error: err.code };
-}

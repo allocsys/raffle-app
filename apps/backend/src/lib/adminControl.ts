@@ -24,6 +24,11 @@ export interface AdjustBalanceInput {
 export function parseAdjustBalance(
   body: Record<string, unknown>,
 ): { ok: true; value: AdjustBalanceInput } | { ok: false; error: string } {
+  for (const key of Object.keys(body)) {
+    if (!["amountUsd", "reason", "idempotencyKey"].includes(key)) {
+      return { ok: false, error: "validation_failed" };
+    }
+  }
   const raw = body.amountUsd;
   if (typeof raw !== "number" || !Number.isFinite(raw)) {
     return { ok: false, error: "invalid_amount" };
@@ -75,8 +80,13 @@ export interface BanInput {
 export function parseBan(
   body: Record<string, unknown>,
 ): { ok: true; value: BanInput } | { ok: false; error: string } {
+  for (const key of Object.keys(body)) {
+    if (!["banned", "reason", "note"].includes(key)) {
+      return { ok: false, error: "validation_failed" };
+    }
+  }
   if (typeof body.banned !== "boolean") return { ok: false, error: "invalid_banned" };
-  const raw = body.reason;
+  const raw = body.reason ?? body.note;
   if (raw === undefined || raw === null || raw === "") {
     return { ok: true, value: { banned: body.banned, reason: null } };
   }
@@ -154,6 +164,11 @@ export interface BroadcastInput {
 export function parseBroadcast(
   body: Record<string, unknown>,
 ): { ok: true; value: BroadcastInput } | { ok: false; error: string } {
+  for (const key of Object.keys(body)) {
+    if (!["title", "body", "idempotencyKey"].includes(key)) {
+      return { ok: false, error: "validation_failed" };
+    }
+  }
   const title = typeof body.title === "string" ? body.title.trim() : "";
   if (!title || title.length > MAX_BROADCAST_TITLE_LENGTH) {
     return { ok: false, error: "invalid_title" };
@@ -179,7 +194,10 @@ export function broadcastRateLimit(
   if (last !== undefined && nowMs - last < BROADCAST_MIN_INTERVAL_MS) {
     return {
       allowed: false,
-      retryAfterSeconds: Math.max(1, Math.ceil((BROADCAST_MIN_INTERVAL_MS - (nowMs - last)) / 1000)),
+      retryAfterSeconds: Math.max(
+        1,
+        Math.ceil((BROADCAST_MIN_INTERVAL_MS - (nowMs - last)) / 1000),
+      ),
     };
   }
   const inWindow = sorted.filter((t) => nowMs - t < BROADCAST_WINDOW_MS);

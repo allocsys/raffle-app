@@ -1,15 +1,11 @@
 import { Hono } from "hono";
-import type { Env } from "@/lib/env";
-import { createDbClient } from "@/lib/db/client";
+import type { AppEnv } from "@/lib/appEnv";
+import { db } from "@/lib/db/client";
 import { requireAuth } from "@/api/middleware/auth";
 import { sharedTtlCache } from "@/lib/ttlCache";
-import {
-  PRIVATE_SHORT_CACHE_CONTROL,
-  RATE_CACHE_KEY,
-  RATE_CACHE_TTL_MS,
-} from "@/lib/displayCache";
+import { PRIVATE_SHORT_CACHE_CONTROL, RATE_CACHE_KEY, RATE_CACHE_TTL_MS } from "@/lib/displayCache";
 
-export const platformRateRoute = new Hono<{ Bindings: Env }>();
+export const platformRateRoute = new Hono<AppEnv>();
 
 // Miniapp-facing (requireAuth, not requireAdminAuth) read of the single admin-editable
 // USD->toman rate. Deliberately a separate, narrower query from adminSettings.ts's
@@ -25,7 +21,7 @@ export const platformRateRoute = new Hono<{ Bindings: Env }>();
 // platform_settings directly in-transaction and lock the rate at
 // submission/request, exactly as before.
 platformRateRoute.get("/", requireAuth("read"), async (c) => {
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   let body: { usdToTomanRate: number; starsToUsdRate: number; referralBonusUsd: number };
   try {
     body = await sharedTtlCache.getOrLoad(RATE_CACHE_KEY, RATE_CACHE_TTL_MS, async () => {
@@ -33,7 +29,6 @@ platformRateRoute.get("/", requireAuth("read"), async (c) => {
         { usd_to_toman_rate: string; stars_to_usd_rate: string; referral_bonus_usd: string }[]
       >`
         select usd_to_toman_rate, stars_to_usd_rate, referral_bonus_usd from platform_settings where id = true
-        -- cache-bust: now()
       `;
       if (!row) throw new Error("settings_not_seeded");
       return {

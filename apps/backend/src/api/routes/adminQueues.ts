@@ -1,12 +1,20 @@
 import { Hono } from "hono";
 import type { Env } from "@/lib/env";
-import { createDbClient } from "@/lib/db/client";
+import type { AppEnv } from "@/lib/appEnv";
+import { db } from "@/lib/db/client";
 import type { KycSubmissionRow, WalletTopupRequestRow, WithdrawalRequestRow } from "@/lib/db/types";
+import { kycColumns, topupColumns, withdrawalColumns } from "@/lib/db/columns";
 import { requireAdminAuth } from "@/api/middleware/adminAuth";
-import { boundedString, isUuid, parseJsonBody } from "@/lib/http";
+import { boundedString, isUuid } from "@/lib/http";
+import { parseSchemaBody, parseStrictQueryInt, type Schema } from "@/lib/schema";
+import { cursorTimestamp, isCursorTimestamp, pageResult, parsePageParams } from "@/lib/pagination";
 import { roundUsd } from "@/lib/economics";
 import { applyTopupConfirmation } from "@/lib/payments/confirmation";
-import { canTransitionTopup, canTransitionWithdrawal, MAX_TOPUP_USD } from "@/lib/payments/validation";
+import {
+  canTransitionTopup,
+  canTransitionWithdrawal,
+  MAX_TOPUP_USD,
+} from "@/lib/payments/validation";
 import {
   MAX_USD_CENTS,
   parseDecimalRate,
@@ -15,48 +23,111 @@ import {
 } from "@/lib/payments/rial";
 import { writeAdminAudit } from "@/lib/audit";
 import { dispatchOutboxSoon, enqueueNotification } from "@/lib/outbox";
-import {
-  getAdminStatsCached,
-  getAdminStatsTimeseriesCached,
-} from "@/lib/adminStats";
+import { getAdminStatsCached, getAdminStatsTimeseriesCached } from "@/lib/adminStats";
 
 // Sub-routers so the same handlers mount at BOTH /admin/queues/<x> (existing admin app)
 // and /api/admin/<x> (Beta contract). See src/index.ts.
-export const topupsQueueRoute = new Hono<{ Bindings: Env }>();
-export const withdrawalsQueueRoute = new Hono<{ Bindings: Env }>();
-export const kycQueueRoute = new Hono<{ Bindings: Env }>();
-export const adminStatsRoute = new Hono<{ Bindings: Env }>();
+export const topupsQueueRoute = new Hono<AppEnv>();
+export const withdrawalsQueueRoute = new Hono<AppEnv>();
+export const kycQueueRoute = new Hono<AppEnv>();
+export const adminStatsRoute = new Hono<AppEnv>();
 
-function statusFilter(raw: string | undefined, allowed: string[]): string {
-  return raw && allowed.includes(raw) ? raw : "pending";
+// Item 23: admin queues are cursor-paginated (oldest first, (created_at,
+// id) keyset with microsecond cursor timestamps). Invalid status/limit
+// are 400s -- no silent fallback to pending/50/clamp (item 16). Default
+// page (50, pending) and response rows are unchanged; nextCursor is
+// additive.
+function parseQueueQuery(
+  query: (k: string) => string | undefined,
+  allowedStatuses: string[],
+): { status: string; limit: number; cursor: unknown[] | null } | { error: string } {
+  const rawStatus = query("status");
+  const status = rawStatus === undefined || rawStatus === "" ? "pending" : rawStatus;
+  if (!allowedStatuses.includes(status)) return { error: "invalid_status" };
+  const page = parsePageParams(query, 50, 200);
+  if (!page) return { error: "invalid_pagination" };
+  const k = page.cursor;
+  if (k && !(k.length === 2 && isCursorTimestamp(k[0]) && isUuid(k[1] as string))) {
+    return { error: "invalid_cursor" };
+  }
+  return { status, limit: page.limit, cursor: k };
 }
-function limitFilter(raw: string | undefined): number {
-  const parsed = parseInt(raw ?? "", 10);
-  return Number.isNaN(parsed) || parsed <= 0 ? 50 : Math.min(parsed, 200);
-}
-async function reviewBody(c: { req: { json: () => Promise<unknown> } }) {
-  const body = (await parseJsonBody<Record<string, unknown>>(c.req)) ?? {};
+// Item 16: review bodies are schema-validated. Empty body / {} means
+// "approve with defaults" (existing contract); MALFORMED JSON is a 400
+// invalid_json, never an approve-with-defaults. Unknown fields and
+// coerced amounts ("10", true) are 400s. note/reason are both accepted.
+const NOTE_SCHEMA: Schema = {
+  note: { type: "string", nullable: true, error: "invalid_note" },
+  reason: { type: "string", nullable: true, error: "invalid_note" },
+};
+export const TOPUP_APPROVE_SCHEMA: Schema = {
+  ...NOTE_SCHEMA,
+  amountUsd: { type: "number", nullable: true, error: "invalid_amount" },
+  amountRial: { type: "rial", nullable: true, error: "invalid_amount_rial" },
+  amountToman: { type: "toman", nullable: true, error: "invalid_amount_toman" },
+};
+// Withdrawal approve/reject: amount fields are accepted (Beta may echo the
+// review amounts) but never move money -- the hold was fixed at request.
+const WITHDRAWAL_REVIEW_SCHEMA: Schema = { ...TOPUP_APPROVE_SCHEMA };
+
+export async function reviewBody(
+  c: { req: { text: () => Promise<string> } },
+  schema: Schema = NOTE_SCHEMA,
+) {
+  const parsed = await parseSchemaBody(c.req, schema, { allowEmpty: true });
+  if (!parsed.ok) {
+    return {
+      body: {} as Record<string, unknown>,
+      note: null,
+      noteInvalid: false,
+      error: parsed.error,
+      field: parsed.field,
+    };
+  }
+  const body = parsed.body;
   const rawNote = body.note ?? body.reason;
   const note =
     rawNote === undefined || rawNote === null || rawNote === ""
       ? null
       : boundedString(rawNote, 500);
-  return { body, note, noteInvalid: Boolean(rawNote) && !note };
+  return {
+    body,
+    note,
+    noteInvalid: Boolean(rawNote) && !note,
+    error: null as string | null,
+    field: undefined as string | undefined,
+  };
 }
 
 // ---------- Manual top-up queue ----------
 topupsQueueRoute.get("/", requireAdminAuth(), async (c) => {
-  const status = statusFilter(c.req.query("status"), ["pending", "confirmed", "rejected", "expired", "failed"]);
-  const sql = createDbClient(c.env);
-  const rows = await sql<(WalletTopupRequestRow & { username: string | null; first_name: string | null })[]>`
-    select t.*, u.username, u.first_name
+  const q = parseQueueQuery(
+    (k) => c.req.query(k),
+    ["pending", "confirmed", "rejected", "expired", "failed"],
+  );
+  if ("error" in q) return c.json({ error: q.error }, 400);
+  const sql = db(c);
+  const rows = await sql<
+    (WalletTopupRequestRow & {
+      username: string | null;
+      first_name: string | null;
+      cursor_ts: string;
+    })[]
+  >`
+    select ${topupColumns(sql, "t")}, u.username, u.first_name,
+           to_char(t.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
     from wallet_topup_requests t join users u on u.telegram_id = t.user_id
-    where t.status = ${status}
-    order by t.created_at asc limit ${limitFilter(c.req.query("limit"))}
-    -- cache-bust: now()
+    where t.status = ${q.status}
+      ${q.cursor ? sql`and (t.created_at, t.id) > (${q.cursor[0] as string}::timestamptz, ${q.cursor[1] as string}::uuid)` : sql``}
+    order by t.created_at asc, t.id asc limit ${q.limit + 1}
   `;
+  const { page: pageRows, nextCursor } = pageResult(rows, q.limit, (r) => [
+    cursorTimestamp(r, r.created_at),
+    r.id,
+  ]);
   return c.json({
-    topups: rows.map((r) => ({
+    nextCursor,
+    topups: pageRows.map((r) => ({
       id: r.id,
       userId: r.user_id,
       username: r.username,
@@ -86,16 +157,23 @@ topupsQueueRoute.get("/", requireAdminAuth(), async (c) => {
 // user-claimed amount; admin may correct it to what actually arrived. Exactly-once credit.
 // Rial rows: { amountRial?|amountToman?, note? } — admin may correct the rial amount;
 // USD is recalculated with the SAME locked rate (floor cent), never the current rate.
-// An amountUsd correction on a rial row is rejected (400) so the rate can't go fluid.
+// {amountRial, amountUsd} is accepted with amountUsd ignored/recalculated;
+// amountUsd alone on a rial row is rejected (400) so the rate can't go fluid.
 topupsQueueRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
-  const { body, note, noteInvalid } = await reviewBody(c);
+  const {
+    body,
+    note,
+    noteInvalid,
+    error: bodyError,
+    field,
+  } = await reviewBody(c, TOPUP_APPROVE_SCHEMA);
+  if (bodyError) return c.json({ error: bodyError, field }, 400);
   if (noteInvalid) return c.json({ error: "invalid_note" }, 400);
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const [req] = await sql<WalletTopupRequestRow[]>`
-    select * from wallet_topup_requests where id = ${id}
-    -- cache-bust: now()
+    select ${topupColumns(sql)} from wallet_topup_requests where id = ${id}
   `;
   if (!req) return c.json({ error: "not_found" }, 404);
   if (!canTransitionTopup(req.status, "confirmed")) {
@@ -108,8 +186,17 @@ topupsQueueRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
     (body.amountRial !== undefined && body.amountRial !== null) ||
     (body.amountToman !== undefined && body.amountToman !== null);
   if (req.currency === "IRR") {
+    // Beta contract: { amountRial, amountUsd } is accepted; amountUsd is
+    // IGNORED and USD is recalculated from amountRial at the locked rate.
+    // amountUsd WITHOUT a rial correction is still rejected, so the rate
+    // can never be made fluid by editing the USD figure alone.
     if (body.amountUsd !== undefined && body.amountUsd !== null) {
-      return c.json({ error: "rial_amount_correction_required" }, 400);
+      if (!hasRialCorrection) {
+        return c.json({ error: "rial_amount_correction_required" }, 400);
+      }
+      if (typeof body.amountUsd !== "number" || body.amountUsd < 0) {
+        return c.json({ error: "invalid_amount" }, 400);
+      }
     }
     let correctedAmountRial: bigint | null = null;
     if (hasRialCorrection) {
@@ -118,8 +205,7 @@ topupsQueueRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
       correctedAmountRial = parsed.amountRial;
     }
     const rate = parseDecimalRate(req.locked_rate_toman_per_usd ?? "");
-    const effectiveRial =
-      correctedAmountRial ?? (req.amount_rial ? BigInt(req.amount_rial) : null);
+    const effectiveRial = correctedAmountRial ?? (req.amount_rial ? BigInt(req.amount_rial) : null);
     if (!rate || effectiveRial === null) {
       return c.json({ error: "invalid_rial_request" }, 409);
     }
@@ -165,7 +251,9 @@ topupsQueueRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
   }
   if (hasRialCorrection) return c.json({ error: "invalid_amount_correction" }, 400);
   const amountUsd =
-    body.amountUsd === undefined ? Number(req.requested_amount ?? 0) : Number(body.amountUsd);
+    body.amountUsd === undefined || body.amountUsd === null
+      ? Number(req.requested_amount ?? 0)
+      : (body.amountUsd as number);
   if (!Number.isFinite(amountUsd) || amountUsd <= 0 || amountUsd > MAX_TOPUP_USD) {
     return c.json({ error: "invalid_amount" }, 400);
   }
@@ -192,12 +280,13 @@ topupsQueueRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
 topupsQueueRoute.post("/:id/reject", requireAdminAuth(), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
-  const { note, noteInvalid } = await reviewBody(c);
+  const { note, noteInvalid, error: bodyError, field } = await reviewBody(c);
+  if (bodyError) return c.json({ error: bodyError, field }, 400);
   if (noteInvalid) return c.json({ error: "invalid_note" }, 400);
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const result = await sql.begin(async (tx) => {
     const [req] = await tx<WalletTopupRequestRow[]>`
-      select * from wallet_topup_requests where id = ${id} for update
+      select ${topupColumns(tx)} from wallet_topup_requests where id = ${id} for update
     `;
     if (!req) return { error: "not_found" as const, status: 404 as const };
     if (!canTransitionTopup(req.status, "rejected")) {
@@ -219,7 +308,9 @@ topupsQueueRoute.post("/:id/reject", requireAdminAuth(), async (c) => {
       userId: req.user_id,
       type: "topup_rejected",
       title: "Top-up not approved",
-      body: note ? `Your manual top-up was not approved: ${note}` : "Your manual top-up was not approved.",
+      body: note
+        ? `Your manual top-up was not approved: ${note}`
+        : "Your manual top-up was not approved.",
       metadata: { topupRequestId: id },
     });
     return { ok: true as const };
@@ -231,17 +322,30 @@ topupsQueueRoute.post("/:id/reject", requireAdminAuth(), async (c) => {
 
 // ---------- Withdrawal queue ----------
 withdrawalsQueueRoute.get("/", requireAdminAuth(), async (c) => {
-  const status = statusFilter(c.req.query("status"), ["pending", "paid", "rejected", "cancelled"]);
-  const sql = createDbClient(c.env);
-  const rows = await sql<(WithdrawalRequestRow & { username: string | null; first_name: string | null })[]>`
-    select w.*, u.username, u.first_name
+  const q = parseQueueQuery((k) => c.req.query(k), ["pending", "paid", "rejected", "cancelled"]);
+  if ("error" in q) return c.json({ error: q.error }, 400);
+  const sql = db(c);
+  const rows = await sql<
+    (WithdrawalRequestRow & {
+      username: string | null;
+      first_name: string | null;
+      cursor_ts: string;
+    })[]
+  >`
+    select ${withdrawalColumns(sql, "w")}, u.username, u.first_name,
+           to_char(w.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
     from withdrawal_requests w join users u on u.telegram_id = w.user_id
-    where w.status = ${status}
-    order by w.created_at asc limit ${limitFilter(c.req.query("limit"))}
-    -- cache-bust: now()
+    where w.status = ${q.status}
+      ${q.cursor ? sql`and (w.created_at, w.id) > (${q.cursor[0] as string}::timestamptz, ${q.cursor[1] as string}::uuid)` : sql``}
+    order by w.created_at asc, w.id asc limit ${q.limit + 1}
   `;
+  const { page: pageRows, nextCursor } = pageResult(rows, q.limit, (r) => [
+    cursorTimestamp(r, r.created_at),
+    r.id,
+  ]);
   return c.json({
-    withdrawals: rows.map((r) => ({
+    nextCursor,
+    withdrawals: pageRows.map((r) => ({
       id: r.id,
       userId: r.user_id,
       username: r.username,
@@ -274,7 +378,7 @@ withdrawalsQueueRoute.post("/:id/reject", requireAdminAuth(), async (c) => {
 
 async function transitionWithdrawal(
   c: {
-    req: { param: (k: string) => string; json: () => Promise<unknown> };
+    req: { param: (k: string) => string; text: () => Promise<string> };
     env: Env;
     var: { admin: { sub: string } };
     json: (body: unknown, status?: number) => Response;
@@ -283,12 +387,18 @@ async function transitionWithdrawal(
 ) {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
-  const { note, noteInvalid } = await reviewBody(c);
+  const {
+    note,
+    noteInvalid,
+    error: bodyError,
+    field,
+  } = await reviewBody(c, WITHDRAWAL_REVIEW_SCHEMA);
+  if (bodyError) return c.json({ error: bodyError, field }, 400);
   if (noteInvalid) return c.json({ error: "invalid_note" }, 400);
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const result = await sql.begin(async (tx) => {
     const [req] = await tx<WithdrawalRequestRow[]>`
-      select * from withdrawal_requests where id = ${id} for update
+      select ${withdrawalColumns(tx)} from withdrawal_requests where id = ${id} for update
     `;
     if (!req) return { error: "not_found" as const, status: 404 as const };
     if (!canTransitionWithdrawal(req.status, to)) {
@@ -352,9 +462,7 @@ async function transitionWithdrawal(
     currency: r.currency ?? "USD",
     amountRial: r.amount_rial ? Number(r.amount_rial) : null,
     amountToman: r.amount_rial ? Number(r.amount_rial) / 10 : null,
-    lockedRateTomanPerUsd: r.locked_rate_toman_per_usd
-      ? Number(r.locked_rate_toman_per_usd)
-      : null,
+    lockedRateTomanPerUsd: r.locked_rate_toman_per_usd ? Number(r.locked_rate_toman_per_usd) : null,
     usdHeld: r.usd_held ? Number(r.usd_held) : Number(r.amount_usd),
     amountUsd: Number(r.amount_usd),
   });
@@ -362,17 +470,24 @@ async function transitionWithdrawal(
 
 // ---------- KYC queue ----------
 kycQueueRoute.get("/", requireAdminAuth(), async (c) => {
-  const status = statusFilter(c.req.query("status"), ["pending", "approved", "rejected"]);
-  const sql = createDbClient(c.env);
-  const rows = await sql<(KycSubmissionRow & { username: string | null })[]>`
-    select k.*, u.username
+  const q = parseQueueQuery((k) => c.req.query(k), ["pending", "approved", "rejected"]);
+  if ("error" in q) return c.json({ error: q.error }, 400);
+  const sql = db(c);
+  const rows = await sql<(KycSubmissionRow & { username: string | null; cursor_ts: string })[]>`
+    select ${kycColumns(sql, "k")}, u.username,
+           to_char(k.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
     from kyc_submissions k join users u on u.telegram_id = k.user_id
-    where k.status = ${status}
-    order by k.created_at asc limit ${limitFilter(c.req.query("limit"))}
-    -- cache-bust: now()
+    where k.status = ${q.status}
+      ${q.cursor ? sql`and (k.created_at, k.id) > (${q.cursor[0] as string}::timestamptz, ${q.cursor[1] as string}::uuid)` : sql``}
+    order by k.created_at asc, k.id asc limit ${q.limit + 1}
   `;
+  const { page: pageRows, nextCursor } = pageResult(rows, q.limit, (r) => [
+    cursorTimestamp(r, r.created_at),
+    r.id,
+  ]);
   return c.json({
-    submissions: rows.map((r) => ({
+    nextCursor,
+    submissions: pageRows.map((r) => ({
       id: r.id,
       userId: r.user_id,
       username: r.username,
@@ -397,7 +512,7 @@ kycQueueRoute.post("/:id/reject", requireAdminAuth(), async (c) => transitionKyc
 
 async function transitionKyc(
   c: {
-    req: { param: (k: string) => string; json: () => Promise<unknown> };
+    req: { param: (k: string) => string; text: () => Promise<string> };
     env: Env;
     var: { admin: { sub: string } };
     json: (body: unknown, status?: number) => Response;
@@ -406,12 +521,13 @@ async function transitionKyc(
 ) {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
-  const { note, noteInvalid } = await reviewBody(c);
+  const { note, noteInvalid, error: bodyError, field } = await reviewBody(c);
+  if (bodyError) return c.json({ error: bodyError, field }, 400);
   if (noteInvalid) return c.json({ error: "invalid_note" }, 400);
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const result = await sql.begin(async (tx) => {
     const [req] = await tx<KycSubmissionRow[]>`
-      select * from kyc_submissions where id = ${id} for update
+      select ${kycColumns(tx)} from kyc_submissions where id = ${id} for update
     `;
     if (!req) return { error: "not_found" as const, status: 404 as const };
     if (req.status !== "pending") return { error: "not_pending" as const, status: 409 as const };
@@ -451,23 +567,44 @@ async function transitionKyc(
 // ---------- Real admin stats (replaces hardcoded mock Overview metrics) ----------
 // Single-pass aggregates behind a 45s TTL cache (item 12, lib/adminStats.ts).
 adminStatsRoute.get("/", requireAdminAuth(), async (c) => {
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   return c.json({ stats: await getAdminStatsCached(sql) });
 });
 
 // Recent admin audit log entries.
 adminStatsRoute.get("/audit-log", requireAdminAuth(), async (c) => {
-  const sql = createDbClient(c.env);
+  const page = parsePageParams((k) => c.req.query(k), 50, 200);
+  if (!page) return c.json({ error: "invalid_pagination" }, 400);
+  const k = page.cursor;
+  if (k && !(k.length === 2 && isCursorTimestamp(k[0]) && isUuid(k[1] as string))) {
+    return c.json({ error: "invalid_cursor" }, 400);
+  }
+  const sql = db(c);
   const rows = await sql<
-    { id: string; action: string; entity_type: string; entity_id: string | null; metadata: unknown; created_at: Date; username: string | null }[]
+    {
+      id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: unknown;
+      created_at: Date;
+      username: string | null;
+      cursor_ts: string;
+    }[]
   >`
-    select a.id, a.action, a.entity_type, a.entity_id, a.metadata, a.created_at, ad.username
+    select a.id, a.action, a.entity_type, a.entity_id, a.metadata, a.created_at, ad.username,
+           to_char(a.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
     from admin_audit_log a left join admins ad on ad.id = a.admin_id
-    order by a.created_at desc limit ${limitFilter(c.req.query("limit"))}
-    -- cache-bust: now()
+    ${k ? sql`where (a.created_at, a.id) < (${k[0] as string}::timestamptz, ${k[1] as string}::uuid)` : sql``}
+    order by a.created_at desc, a.id desc limit ${page.limit + 1}
   `;
+  const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
+    cursorTimestamp(r, r.created_at),
+    r.id,
+  ]);
   return c.json({
-    entries: rows.map((r) => ({
+    nextCursor,
+    entries: pageRows.map((r) => ({
       id: r.id,
       adminUsername: r.username,
       action: r.action,
@@ -486,11 +623,10 @@ adminStatsRoute.get("/audit-log", requireAdminAuth(), async (c) => {
  *   topupsUsd, payoutsUsd, refundsUsd, withdrawalsPaidUsd, drawsCompleted }] }
  */
 adminStatsRoute.get("/timeseries", requireAdminAuth(), async (c) => {
-  const rawDays = c.req.query("days");
-  const days = rawDays === undefined ? 30 : Number(rawDays);
-  if (!Number.isInteger(days) || days < 1 || days > 365) {
+  const days = parseStrictQueryInt(c.req.query("days"), { fallback: 30, min: 1, max: 365 });
+  if (days === null) {
     return c.json({ error: "invalid_days" }, 400);
   }
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   return c.json({ days, series: await getAdminStatsTimeseriesCached(sql, days) });
 });

@@ -136,9 +136,7 @@ export function resolveClientIp(input: {
 }): string {
   const { headers, trust } = input;
   const remote =
-    input.remoteAddress && isIpLike(input.remoteAddress.trim())
-      ? input.remoteAddress.trim()
-      : null;
+    input.remoteAddress && isIpLike(input.remoteAddress.trim()) ? input.remoteAddress.trim() : null;
 
   if (trust.trustCloudflareIp) {
     const cf = headers.get("cf-connecting-ip")?.trim();
@@ -147,7 +145,10 @@ export function resolveClientIp(input: {
   if (trust.trustedProxyHops > 0) {
     const xff = headers.get("x-forwarded-for");
     if (xff) {
-      const entries = xff.split(",").map((e) => e.trim()).filter((e) => e.length > 0);
+      const entries = xff
+        .split(",")
+        .map((e) => e.trim())
+        .filter((e) => e.length > 0);
       // The rightmost entry was appended by the nearest trusted hop and is
       // the peer IT saw; each additional trusted hop moves one entry left.
       // A chain shorter than the trusted-hop count vouches for nothing.
@@ -234,10 +235,7 @@ export async function checkPersistedRateLimit(
       const oldest = rows[0] ? new Date(rows[0].hit_at).getTime() : Date.now();
       return {
         allowed: false,
-        retryAfterSeconds: Math.max(
-          1,
-          Math.ceil((oldest + input.windowMs - Date.now()) / 1000),
-        ),
+        retryAfterSeconds: Math.max(1, Math.ceil((oldest + input.windowMs - Date.now()) / 1000)),
         remaining: 0,
       };
     }

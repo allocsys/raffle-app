@@ -3,6 +3,7 @@ import type { DbClient } from "@/lib/db/client";
 import { ENDING_SOON_WINDOW_MS, type WatchlistAlertKind } from "@/lib/gapfill";
 import { notificationCategory } from "@/lib/notificationPrefs";
 import { priorityForMessage } from "@/lib/outbox";
+import { notificationExpiresAt } from "@/lib/notificationStaleness";
 
 // Set-based notification fan-out (best-practices items 4/5). Replaces the
 // per-participant enqueueNotification loops (and their silent 1000-row cap)
@@ -88,10 +89,11 @@ export async function fanOutDrawResultNotifications(
         order by user_id asc
         limit ${chunkSize}
       ), inserted as (
-        insert into notifications (user_id, type, title, body, metadata, status)
+        insert into notifications (user_id, type, title, body, metadata, status, expires_at)
         select c.user_id, ${input.type}, ${input.title}, ${input.body},
                ${tx.json(JSON.parse(JSON.stringify(input.metadata)))},
-               case when ${deliverableExpr(tx, input.type)} then 'pending' else 'skipped' end
+               case when ${deliverableExpr(tx, input.type)} then 'pending' else 'skipped' end,
+               ${notificationExpiresAt(input.type)}
         from chunk c
         left join notification_preferences p on p.user_id = c.user_id
         returning id, user_id, status
@@ -149,11 +151,12 @@ export async function fanOutRefundNotifications(
         order by user_id asc
         limit ${chunkSize}
       ), inserted as (
-        insert into notifications (user_id, type, title, body, metadata, status)
+        insert into notifications (user_id, type, title, body, metadata, status, expires_at)
         select c.user_id, ${type}, ${input.title},
                ${input.bodyPrefix} || c.tickets::text || ${input.bodySuffix},
                ${tx.json(JSON.parse(JSON.stringify(input.metadata)))},
-               case when ${deliverableExpr(tx, type)} then 'pending' else 'skipped' end
+               case when ${deliverableExpr(tx, type)} then 'pending' else 'skipped' end,
+               ${notificationExpiresAt(type)}
         from chunk c
         left join notification_preferences p on p.user_id = c.user_id
         returning id, user_id, status
@@ -245,7 +248,7 @@ export async function fanOutWatchlistAlerts(
             on conflict (user_id, item_id, kind) do nothing
             returning user_id, item_id
           ), inserted as (
-            insert into notifications (user_id, type, title, body, metadata, status)
+            insert into notifications (user_id, type, title, body, metadata, status, expires_at)
             select c.user_id, ${type},
                    ${kind === "ending_soon" ? "Ending soon" : "Almost full"},
                    ${
@@ -262,7 +265,8 @@ export async function fanOutWatchlistAlerts(
                               'ticketsSold', c.tickets_sold,
                               'rerollThreshold', c.reroll_threshold)`
                    },
-                   case when ${deliverableExpr(tx, type)} then 'pending' else 'skipped' end
+                   case when ${deliverableExpr(tx, type)} then 'pending' else 'skipped' end,
+                   ${notificationExpiresAt(type, now)}
             from claimed cl
             join candidates c on c.user_id = cl.user_id and c.item_id = cl.item_id
             left join notification_preferences p on p.user_id = c.user_id

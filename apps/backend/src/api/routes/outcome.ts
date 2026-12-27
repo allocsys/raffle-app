@@ -1,10 +1,10 @@
 import { Hono } from "hono";
-import type { Env } from "@/lib/env";
-import { createDbClient } from "@/lib/db/client";
+import type { AppEnv } from "@/lib/appEnv";
+import { db } from "@/lib/db/client";
 import { requireAuth } from "@/api/middleware/auth";
 import { isUuid } from "@/lib/http";
 
-export const outcomeRoute = new Hono<{ Bindings: Env }>();
+export const outcomeRoute = new Hono<AppEnv>();
 
 interface ItemForOutcomeRow {
   status: "open" | "drawing" | "sold_out" | "completed" | "rerolled" | "refunded";
@@ -23,17 +23,13 @@ interface ItemForOutcomeRow {
 // per-branch lookups instead of pretending there's one shared query underneath.
 outcomeRoute.get("/:itemId/outcome", requireAuth("read"), async (c) => {
   const telegramUser = c.var.telegramUser;
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const itemId = c.req.param("itemId");
   if (!isUuid(itemId)) return c.json({ error: "invalid_id" }, 400);
 
-  // NOTE: Hyperdrive caches read-only SELECT queries by default and does not invalidate on writes.
-  // Referencing `now()` in the query comment forces Hyperdrive to treat this query as uncacheable.
-  // Do not remove as dead code.
   const [item] = await sql<ItemForOutcomeRow[]>`
     select status, ticket_count, tickets_sold, reroll_threshold
     from items where id = ${itemId}
-    -- cache-bust: now()
   `;
   if (!item) return c.json({ error: "not_found" }, 404);
 
@@ -48,7 +44,6 @@ outcomeRoute.get("/:itemId/outcome", requireAuth("read"), async (c) => {
         (select count(*) from tickets where item_id = ${itemId} and user_id = ${telegramUser.id}) as your_tickets,
         (select coalesce(sum(amount_usd), 0) from wallet_transactions
           where user_id = ${telegramUser.id} and type = 'refund' and reference_id = ${itemId}) as refund_usd
-      -- cache-bust: now()
     `;
     return c.json({
       variant: "refund" as const,
@@ -66,7 +61,6 @@ outcomeRoute.get("/:itemId/outcome", requireAuth("read"), async (c) => {
     // accurate, cheap snapshot of the smaller reroll pool; no need for a fresh COUNT(tickets).
     const [row] = await sql<{ your_tickets: string }[]>`
       select count(*) as your_tickets from tickets where item_id = ${itemId} and user_id = ${telegramUser.id}
-      -- cache-bust: now()
     `;
     return c.json({
       variant: "reroll" as const,

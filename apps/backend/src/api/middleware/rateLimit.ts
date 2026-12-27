@@ -5,8 +5,8 @@
 // sends the same header/body fields; see adminControl.ts.)
 import type { Context, MiddlewareHandler } from "hono";
 import { getConnInfo } from "@hono/node-server/conninfo";
-import type { Env } from "@/lib/env";
-import { createDbClient } from "@/lib/db/client";
+import type { AppEnv } from "@/lib/appEnv";
+import { db } from "@/lib/db/client";
 import {
   checkPersistedRateLimit,
   proxyTrustFromEnv,
@@ -16,8 +16,8 @@ import {
 } from "@/lib/auth/rateLimit";
 
 /** Trusted-proxy client IP for this request (socket peer as fallback). */
-export function clientIp(c: Context<{ Bindings: Env }>): string {
-  let remoteAddress: string | null = null;
+export function clientIp(c: Context<AppEnv>): string {
+  let remoteAddress: string | null;
   try {
     remoteAddress = getConnInfo(c).remote.address ?? null;
   } catch {
@@ -33,7 +33,7 @@ export function clientIp(c: Context<{ Bindings: Env }>): string {
 }
 
 export function rateLimitedResponse(
-  c: Context<{ Bindings: Env }>,
+  c: Context<AppEnv>,
   retryAfterSeconds: number,
   error = "rate_limited",
 ): Response {
@@ -59,10 +59,10 @@ export interface RateLimitOptions {
    * Key shape: "ip" (public surfaces), "userIp" (authed writes — needs
    * requireAuth to have run first), or a custom key extractor.
    */
-  key?: "ip" | "userIp" | ((c: Context<{ Bindings: Env }>) => string);
+  key?: "ip" | "userIp" | ((c: Context<AppEnv>) => string);
 }
 
-export function rateLimit(options: RateLimitOptions): MiddlewareHandler<{ Bindings: Env }> {
+export function rateLimit(options: RateLimitOptions): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const ip = clientIp(c);
     let key: string;
@@ -77,7 +77,7 @@ export function rateLimit(options: RateLimitOptions): MiddlewareHandler<{ Bindin
 
     let decision: RateLimitDecision;
     if (options.persisted) {
-      decision = await checkPersistedRateLimit(createDbClient(c.env), {
+      decision = await checkPersistedRateLimit(db(c), {
         scope: options.scope,
         key,
         maxHits: options.persisted.maxHits,

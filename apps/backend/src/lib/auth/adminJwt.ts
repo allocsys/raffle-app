@@ -49,7 +49,10 @@ export async function issueAdminToken(
 
 // Returns null on any failure (expired, bad signature, malformed) -- callers don't need to
 // distinguish why a token didn't verify, only that it didn't.
-export async function verifyAdminToken(token: string, secret: string): Promise<AdminJwtPayload | null> {
+export async function verifyAdminToken(
+  token: string,
+  secret: string,
+): Promise<AdminJwtPayload | null> {
   assertRealSecret(secret);
   try {
     const payload = await verify(token, secret, "HS256");

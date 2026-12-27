@@ -1,11 +1,19 @@
 import { Hono } from "hono";
-import type { Env } from "@/lib/env";
-import { createDbClient } from "@/lib/db/client";
+import type { AppEnv } from "@/lib/appEnv";
+import { db, type DbClient } from "@/lib/db/client";
 import type { ItemRow } from "@/lib/db/types";
+import { itemColumns } from "@/lib/db/columns";
 import { requireAuth } from "@/api/middleware/auth";
 import { isUuid } from "@/lib/http";
+import { EMPTY_BODY_SCHEMA, parseSchemaBody } from "@/lib/schema";
 import { escapeLike, normalizeSlug, parseFeedQuery, type FeedSort } from "@/lib/discovery";
-import { isFiniteNumber, isIsoDateString, pageResult, parsePageParams } from "@/lib/pagination";
+import {
+  cursorTimestamp,
+  isCursorTimestamp,
+  isFiniteNumber,
+  pageResult,
+  parsePageParams,
+} from "@/lib/pagination";
 import { sharedTtlCache } from "@/lib/ttlCache";
 import {
   CATEGORIES_CACHE_KEY,
@@ -14,9 +22,9 @@ import {
   jsonWithEtag,
 } from "@/lib/displayCache";
 
-export const itemsRoute = new Hono<{ Bindings: Env }>();
+export const itemsRoute = new Hono<AppEnv>();
 
-type Sql = ReturnType<typeof createDbClient>;
+type Sql = DbClient;
 
 // Featured/pinned items sort first within every sort (featured_rank 0 before 1).
 const ORDER_BY: Record<FeedSort, (sql: Sql) => ReturnType<Sql>> = {
@@ -27,34 +35,55 @@ const ORDER_BY: Record<FeedSort, (sql: Sql) => ReturnType<Sql>> = {
   price_desc: (sql) => sql`featured_rank asc, ticket_price_usd desc, id desc`,
 };
 
-function cursorKey(sort: FeedSort, row: ItemRow & { featured_rank: number }): unknown[] {
+type FeedRow = ItemRow & {
+  featured_rank: number;
+  cursor_ts_ends: string;
+  cursor_ts_created: string;
+};
+
+function cursorKey(sort: FeedSort, row: FeedRow): unknown[] {
   const rank = Number(row.featured_rank);
   switch (sort) {
     case "ending_soon":
-      return [rank, new Date(row.ends_at).toISOString(), row.id];
+      return [rank, cursorTimestamp({ cursor_ts: row.cursor_ts_ends }, row.ends_at), row.id];
     case "newest":
-      return [rank, new Date(row.created_at).toISOString(), row.id];
+      return [rank, cursorTimestamp({ cursor_ts: row.cursor_ts_created }, row.created_at), row.id];
     case "most_popular":
-      return [rank, row.tickets_sold, Number(row.view_count), row.id];
+      // view_count is bigint: keep its exact text, never a JS number.
+      return [rank, row.tickets_sold, String(row.view_count), row.id];
     case "price_asc":
     case "price_desc":
-      return [rank, Number(row.ticket_price_usd), row.id];
+      // ticket_price_usd is numeric: keep its exact decimal text.
+      return [rank, String(row.ticket_price_usd), row.id];
   }
 }
 
 function validCursor(sort: FeedSort, k: unknown[]): boolean {
-  if (!isFiniteNumber(k[0]) || typeof k[k.length - 1] !== "string" || !isUuid(k[k.length - 1] as string)) {
+  if (
+    !isFiniteNumber(k[0]) ||
+    typeof k[k.length - 1] !== "string" ||
+    !isUuid(k[k.length - 1] as string)
+  ) {
     return false;
   }
   switch (sort) {
     case "ending_soon":
     case "newest":
-      return k.length === 3 && isIsoDateString(k[1]);
+      return k.length === 3 && isCursorTimestamp(k[1]);
     case "most_popular":
-      return k.length === 4 && isFiniteNumber(k[1]) && isFiniteNumber(k[2]);
+      // k[2] exact bigint text (legacy numeric cursors still accepted).
+      return (
+        k.length === 4 &&
+        isFiniteNumber(k[1]) &&
+        (isFiniteNumber(k[2]) || (typeof k[2] === "string" && /^\d+$/.test(k[2])))
+      );
     case "price_asc":
     case "price_desc":
-      return k.length === 3 && isFiniteNumber(k[1]);
+      // k[1] exact decimal text (legacy numeric cursors still accepted).
+      return (
+        k.length === 3 &&
+        (isFiniteNumber(k[1]) || (typeof k[1] === "string" && /^\d+(?:\.\d+)?$/.test(k[1])))
+      );
   }
 }
 
@@ -70,14 +99,14 @@ function cursorCondition(sql: Sql, sort: FeedSort, k: unknown[]) {
     case "most_popular":
       return sql`and ((case when is_featured then 0 else 1 end) > ${rank}
         or ((case when is_featured then 0 else 1 end) = ${rank} and (tickets_sold, view_count, id)
-            < (${k[1] as number}, ${k[2] as number}, ${k[3] as string}::uuid)))`;
+            < (${k[1] as number}, ${String(k[2])}::bigint, ${k[3] as string}::uuid)))`;
     case "price_asc":
       return sql`and ((case when is_featured then 0 else 1 end), ticket_price_usd, id)
-        > (${rank}, ${k[1] as number}::numeric, ${k[2] as string}::uuid)`;
+        > (${rank}, ${String(k[1])}::numeric, ${k[2] as string}::uuid)`;
     case "price_desc":
       return sql`and ((case when is_featured then 0 else 1 end) > ${rank}
         or ((case when is_featured then 0 else 1 end) = ${rank} and (ticket_price_usd, id)
-            < (${k[1] as number}::numeric, ${k[2] as string}::uuid)))`;
+            < (${String(k[1])}::numeric, ${k[2] as string}::uuid)))`;
   }
 }
 
@@ -99,11 +128,13 @@ itemsRoute.get("/", requireAuth("read"), async (c) => {
     return c.json({ error: "invalid_cursor" }, 400);
   }
 
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const pattern = q ? `%${escapeLike(q)}%` : null;
   const qSlug = q ? normalizeSlug(q) : null;
-  const rows = await sql<(ItemRow & { featured_rank: number })[]>`
-    select *, case when is_featured then 0 else 1 end as featured_rank
+  const rows = await sql<FeedRow[]>`
+    select ${itemColumns(sql)}, case when is_featured then 0 else 1 end as featured_rank,
+      to_char(ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts_ends,
+      to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts_created
     from items
     where status = 'open' and is_paused = false and ends_at > now()
       and (starts_at is null or starts_at <= now())
@@ -120,7 +151,6 @@ itemsRoute.get("/", requireAuth("read"), async (c) => {
       ${page.cursor ? cursorCondition(sql, sort, page.cursor) : sql``}
     order by ${ORDER_BY[sort](sql)}
     limit ${page.limit + 1}
-    -- cache-bust: now()
   `;
   const { page: items, nextCursor } = pageResult(rows, page.limit, (r) => cursorKey(sort, r));
   return c.json({ items: items.map(toItemResponse), nextCursor });
@@ -130,28 +160,26 @@ itemsRoute.get("/", requireAuth("read"), async (c) => {
 // Item 14: 45s in-process TTL, invalidated on any admin item write (and on
 // draw resolution); HTTP private max-age=15 + ETag/If-None-Match.
 itemsRoute.get("/categories", requireAuth("read"), async (c) => {
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const body = await sharedTtlCache.getOrLoad(
     CATEGORIES_CACHE_KEY,
     CATEGORIES_CACHE_TTL_MS,
     async () => {
       // Independent facet reads in parallel (item 30).
       const [categories, tags] = await Promise.all([
-    sql<{ category: string; count: string }[]>`
+        sql<{ category: string; count: string }[]>`
       select category, count(*) as count from items
       where status = 'open' and is_paused = false and ends_at > now()
         and (starts_at is null or starts_at <= now()) and category is not null
-      group by category order by count desc, category asc
-      -- cache-bust: now()
+      group by category order by count desc, category asc limit 100
     `,
-    sql<{ tag: string; count: string }[]>`
+        sql<{ tag: string; count: string }[]>`
       select tag, count(*) as count from items, unnest(tags) as tag
       where status = 'open' and is_paused = false and ends_at > now()
         and (starts_at is null or starts_at <= now())
       group by tag order by count desc, tag asc limit 100
-      -- cache-bust: now()
     `,
-  ]);
+      ]);
       return {
         categories: categories.map((r) => ({ category: r.category, count: Number(r.count) })),
         tags: tags.map((r) => ({ tag: r.tag, count: Number(r.count) })),
@@ -164,10 +192,9 @@ itemsRoute.get("/categories", requireAuth("read"), async (c) => {
 itemsRoute.get("/:id", requireAuth("read"), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const [item] = await sql<ItemRow[]>`
-    select * from items where id = ${id}
-    -- cache-bust: now()
+    select ${itemColumns(sql)} from items where id = ${id}
   `;
   if (!item) return c.json({ error: "not_found" }, 404);
   return c.json({ item: toItemResponse(item) });
@@ -181,24 +208,31 @@ itemsRoute.get("/:id", requireAuth("read"), async (c) => {
 itemsRoute.post("/:id/view", requireAuth("write"), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
-  const sql = createDbClient(c.env);
-  const result = await sql.begin(async (tx) => {
-    const [item] = await tx<{ id: string; view_count: string }[]>`
-      select id, view_count from items where id = ${id} for update
-    `;
-    if (!item) return null;
-    const inserted = await tx<{ item_id: string }[]>`
-      insert into item_views (item_id, user_id)
-      values (${id}, ${c.var.telegramUser.id})
-      on conflict (item_id, user_id, viewed_on) do nothing
-      returning item_id
-    `;
-    if (inserted.length === 0) return { viewCount: Number(item.view_count), counted: false };
-    const [updated] = await tx<{ view_count: string }[]>`
+  const parsedBody = await parseSchemaBody(c.req, EMPTY_BODY_SCHEMA, { allowEmpty: true });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const sql = db(c);
+  // Item 25 insert-first: no SELECT ... FOR UPDATE on the item row, so
+  // concurrent viewers no longer serialize on it. The item_views insert
+  // is the claim (unique per item+user+day); only the claimer increments
+  // the counter, atomically. INSERT..SELECT keeps the unknown-item 404
+  // (no source row -> no insert -> fall through to the existence check).
+  const inserted = await sql<{ item_id: string }[]>`
+    insert into item_views (item_id, user_id)
+    select id, ${c.var.telegramUser.id} from items where id = ${id}
+    on conflict (item_id, user_id, viewed_on) do nothing
+    returning item_id
+  `;
+  if (inserted.length > 0) {
+    const [updated] = await sql<{ view_count: string }[]>`
       update items set view_count = view_count + 1 where id = ${id} returning view_count
     `;
-    return { viewCount: Number(updated?.view_count ?? item.view_count), counted: true };
-  });
+    if (!updated) return c.json({ error: "not_found" }, 404); // deleted mid-request
+    return c.json({ viewCount: Number(updated.view_count), counted: true });
+  }
+  const [item] = await sql<{ view_count: string }[]>`
+    select view_count from items where id = ${id}
+  `;
+  const result = item ? { viewCount: Number(item.view_count), counted: false } : null;
   if (!result) return c.json({ error: "not_found" }, 404);
   return c.json(result);
 });

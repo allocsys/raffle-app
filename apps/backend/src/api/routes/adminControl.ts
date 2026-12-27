@@ -1,9 +1,11 @@
 import { Hono } from "hono";
-import type { Env } from "@/lib/env";
-import { createDbClient } from "@/lib/db/client";
+import type { AppEnv } from "@/lib/appEnv";
+import { db, type DbClient } from "@/lib/db/client";
 import { requireAdminAuth } from "@/api/middleware/adminAuth";
-import { isUuid, isValidIdempotencyKey, parseJsonBody } from "@/lib/http";
-import { isIsoDateString, pageResult, parsePageParams } from "@/lib/pagination";
+import { isUuid, isValidIdempotencyKey } from "@/lib/http";
+import { EMPTY_BODY_SCHEMA, parseSchemaBody } from "@/lib/schema";
+import { cursorTimestamp, isCursorTimestamp, pageResult, parsePageParams } from "@/lib/pagination";
+import { notificationExpiresAt } from "@/lib/notificationStaleness";
 import {
   createCsvExportStream,
   csvMoney,
@@ -21,7 +23,7 @@ import { dispatchOutboxSoon } from "@/lib/outbox";
 //   GET  /api/admin/outbox?status=failed&limit=&cursor=   (DLQ view)
 //   POST /api/admin/outbox/:id/requeue
 //   GET  /api/admin/export/:kind.csv   kind = users|topups|withdrawals|tickets
-export const adminControlRoute = new Hono<{ Bindings: Env }>();
+export const adminControlRoute = new Hono<AppEnv>();
 
 /**
  * GET /api/admin/audit?limit=&cursor= (default 50, max 200)
@@ -35,10 +37,10 @@ adminControlRoute.get("/audit", requireAdminAuth(), async (c) => {
   const page = parsePageParams((k) => c.req.query(k), 50, 200);
   if (!page) return c.json({ error: "invalid_pagination" }, 400);
   const k = page.cursor;
-  if (k && !(k.length === 2 && isIsoDateString(k[0]) && isUuid(k[1] as string))) {
+  if (k && !(k.length === 2 && isCursorTimestamp(k[0]) && isUuid(k[1] as string))) {
     return c.json({ error: "invalid_cursor" }, 400);
   }
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const rows = await sql<
     {
       id: string;
@@ -48,17 +50,18 @@ adminControlRoute.get("/audit", requireAdminAuth(), async (c) => {
       entity_id: string | null;
       metadata: Record<string, unknown>;
       created_at: Date;
+      cursor_ts: string;
     }[]
   >`
-    select id, admin_id, action, entity_type, entity_id, metadata, created_at
+    select id, admin_id, action, entity_type, entity_id, metadata, created_at,
+           to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
     from admin_audit_log
     ${k ? sql`where (created_at, id) < (${k[0] as string}::timestamptz, ${k[1] as string}::uuid)` : sql``}
     order by created_at desc, id desc
     limit ${page.limit + 1}
-    -- cache-bust: now()
   `;
   const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
-    new Date(r.created_at).toISOString(),
+    cursorTimestamp(r, r.created_at),
     r.id,
   ]);
   return c.json({
@@ -99,16 +102,24 @@ adminControlRoute.get("/audit", requireAdminAuth(), async (c) => {
  * limit; replaying an incomplete one resumes it (resumed: true).
  */
 adminControlRoute.post("/broadcast", requireAdminAuth(), async (c) => {
-  const body = await parseJsonBody<Record<string, unknown>>(c.req);
-  if (!body) return c.json({ error: "invalid_json" }, 400);
+  const parsedBody = await parseSchemaBody(c.req, {
+    title: { type: "string", error: "invalid_title" },
+    body: { type: "string", error: "invalid_body" },
+    idempotencyKey: { type: "string", nullable: true, error: "invalid_idempotency_key" },
+  });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const body = parsedBody.body;
   const parsed = parseBroadcast(body);
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   const { title, body: text } = parsed.value;
-  const idempotencyKey = c.req.header("Idempotency-Key");
+  const idempotencyKey =
+    c.req.header("Idempotency-Key") ??
+    (body.idempotencyKey as string | null | undefined) ??
+    undefined;
   if (idempotencyKey !== undefined && !isValidIdempotencyKey(idempotencyKey)) {
     return c.json({ error: "invalid_idempotency_key" }, 400);
   }
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const result = await runBroadcast(sql, {
     adminId: c.var.admin.sub,
     title,
@@ -134,7 +145,6 @@ adminControlRoute.post("/broadcast", requireAdminAuth(), async (c) => {
   return c.json(result);
 });
 
-
 // ---------------------------------------------------------------- Outbox DLQ
 
 const OUTBOX_STATUSES = ["pending", "processing", "failed", "sent"] as const;
@@ -155,10 +165,10 @@ adminControlRoute.get("/outbox", requireAdminAuth(), async (c) => {
   const page = parsePageParams((k) => c.req.query(k), 50, 200);
   if (!page) return c.json({ error: "invalid_pagination" }, 400);
   const k = page.cursor;
-  if (k && !(k.length === 2 && isIsoDateString(k[0]) && isUuid(k[1] as string))) {
+  if (k && !(k.length === 2 && isCursorTimestamp(k[0]) && isUuid(k[1] as string))) {
     return c.json({ error: "invalid_cursor" }, 400);
   }
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   const rows = await sql<
     {
       id: string;
@@ -173,19 +183,20 @@ adminControlRoute.get("/outbox", requireAdminAuth(), async (c) => {
       claimed_at: Date | null;
       created_at: Date;
       sent_at: Date | null;
+      cursor_ts: string;
     }[]
   >`
     select id, type, payload, dedupe_key, priority, status, attempts, last_error,
-           available_at, claimed_at, created_at, sent_at
+           available_at, claimed_at, created_at, sent_at,
+           to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
     from outbox_events
     where status = ${status}
     ${k ? sql`and (created_at, id) < (${k[0] as string}::timestamptz, ${k[1] as string}::uuid)` : sql``}
     order by created_at desc, id desc
     limit ${page.limit + 1}
-    -- cache-bust: now()
   `;
   const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
-    new Date(r.created_at).toISOString(),
+    cursorTimestamp(r, r.created_at),
     r.id,
   ]);
   return c.json({
@@ -218,7 +229,9 @@ adminControlRoute.get("/outbox", requireAdminAuth(), async (c) => {
 adminControlRoute.post("/outbox/:id/requeue", requireAdminAuth(), async (c) => {
   const id = c.req.param("id");
   if (!isUuid(id)) return c.json({ error: "invalid_outbox_id" }, 400);
-  const sql = createDbClient(c.env);
+  const parsedBody = await parseSchemaBody(c.req, EMPTY_BODY_SCHEMA, { allowEmpty: true });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const sql = db(c);
   const result = await sql.begin(async (tx) => {
     const [job] = await tx<
       { id: string; type: string; payload: Record<string, unknown>; status: string }[]
@@ -227,7 +240,11 @@ adminControlRoute.post("/outbox/:id/requeue", requireAdminAuth(), async (c) => {
     `;
     if (!job) return { error: "outbox_not_found" as const, httpStatus: 404 as const };
     if (job.status !== "failed") {
-      return { error: "outbox_not_failed" as const, httpStatus: 409 as const, jobStatus: job.status };
+      return {
+        error: "outbox_not_failed" as const,
+        httpStatus: 409 as const,
+        jobStatus: job.status,
+      };
     }
     await tx`
       update outbox_events
@@ -237,13 +254,26 @@ adminControlRoute.post("/outbox/:id/requeue", requireAdminAuth(), async (c) => {
     `;
     let notificationReset = false;
     const notificationId = job.payload?.notificationId;
-    if (job.type === "send_notification" && typeof notificationId === "string" && isUuid(notificationId)) {
-      const reset = await tx`
-        update notifications
-        set status = 'pending', attempts = 0, sending_since = null
-        where id = ${notificationId} and status = 'failed'
+    if (
+      job.type === "send_notification" &&
+      typeof notificationId === "string" &&
+      isUuid(notificationId)
+    ) {
+      // Item 24: an explicit admin requeue overrides staleness -- the
+      // expiry is extended by the type's TTL from now, otherwise the
+      // redelivery would immediately skip as stale.
+      const [failed] = await tx<{ type: string }[]>`
+        select type from notifications where id = ${notificationId} and status = 'failed'
       `;
-      notificationReset = reset.count > 0;
+      if (failed) {
+        const reset = await tx`
+          update notifications
+          set status = 'pending', attempts = 0, sending_since = null,
+              expires_at = ${notificationExpiresAt(failed.type)}
+          where id = ${notificationId} and status = 'failed'
+        `;
+        notificationReset = reset.count > 0;
+      }
     }
     await writeAdminAudit(tx, {
       adminId: c.var.admin.sub,
@@ -279,7 +309,7 @@ interface ExportSpec {
   // a timestamp through JS/postgres.js, which truncates to milliseconds
   // and would skip rows sharing the boundary timestamp.
   fetchPage: (
-    sql: ReturnType<typeof createDbClient>,
+    sql: DbClient,
     cursor: string | null,
     limit: number,
   ) => Promise<{ rows: unknown[][]; lastKey: string | null }>;
@@ -289,17 +319,35 @@ const EXPORTS: Record<ExportKind, ExportSpec> = {
   users: {
     countTable: "users",
     headers: [
-      "telegram_id", "username", "first_name", "last_name", "language_code",
-      "kyc_status", "referral_code", "banned", "banned_at", "ban_reason",
-      "balance_usd", "tickets_count", "created_at",
+      "telegram_id",
+      "username",
+      "first_name",
+      "last_name",
+      "language_code",
+      "kyc_status",
+      "referral_code",
+      "banned",
+      "banned_at",
+      "ban_reason",
+      "balance_usd",
+      "tickets_count",
+      "created_at",
     ],
     fetchPage: async (sql, cursor, limit) => {
       const rows = await sql<
         {
-          telegram_id: string; username: string | null; first_name: string | null;
-          last_name: string | null; language_code: string | null; kyc_status: string;
-          referral_code: string | null; banned_at: Date | null; ban_reason: string | null;
-          balance_usd: string; tickets_count: string; created_at: Date;
+          telegram_id: string;
+          username: string | null;
+          first_name: string | null;
+          last_name: string | null;
+          language_code: string | null;
+          kyc_status: string;
+          referral_code: string | null;
+          banned_at: Date | null;
+          ban_reason: string | null;
+          balance_usd: string;
+          tickets_count: string;
+          created_at: Date;
         }[]
       >`
         with page as (
@@ -324,15 +372,22 @@ const EXPORTS: Record<ExportKind, ExportSpec> = {
           from tickets t where t.user_id = u.telegram_id
         ) tc on true
         order by u.created_at desc, u.telegram_id desc
-        -- cache-bust: now()
       `;
       const last = rows[rows.length - 1];
       return {
         rows: rows.map((r) => [
-          r.telegram_id, r.username, r.first_name, r.last_name, r.language_code,
-          r.kyc_status, r.referral_code, r.banned_at !== null,
-          r.banned_at ? new Date(r.banned_at).toISOString() : null, r.ban_reason,
-          csvMoney(r.balance_usd), Number(r.tickets_count),
+          r.telegram_id,
+          r.username,
+          r.first_name,
+          r.last_name,
+          r.language_code,
+          r.kyc_status,
+          r.referral_code,
+          r.banned_at !== null,
+          r.banned_at ? new Date(r.banned_at).toISOString() : null,
+          r.ban_reason,
+          csvMoney(r.balance_usd),
+          Number(r.tickets_count),
           new Date(r.created_at).toISOString(),
         ]),
         lastKey: last ? String(last.telegram_id) : null,
@@ -342,22 +397,48 @@ const EXPORTS: Record<ExportKind, ExportSpec> = {
   topups: {
     countTable: "wallet_topup_requests",
     headers: [
-      "id", "user_id", "username", "method", "manual_method", "status", "currency",
-      "amount_usd", "requested_amount", "amount_rial", "locked_rate_toman_per_usd",
-      "quoted_amount_usd", "receipt_reference", "receipt_url", "reviewed_by",
-      "reviewed_at", "review_note", "created_at", "confirmed_at",
+      "id",
+      "user_id",
+      "username",
+      "method",
+      "manual_method",
+      "status",
+      "currency",
+      "amount_usd",
+      "requested_amount",
+      "amount_rial",
+      "locked_rate_toman_per_usd",
+      "quoted_amount_usd",
+      "receipt_reference",
+      "receipt_url",
+      "reviewed_by",
+      "reviewed_at",
+      "review_note",
+      "created_at",
+      "confirmed_at",
     ],
     fetchPage: async (sql, cursor, limit) => {
       const rows = await sql<
         {
-          id: string; user_id: string; username: string | null; method: string;
-          manual_method: string | null; status: string; currency: string;
-          amount_usd: string | null; requested_amount: string | null;
-          amount_rial: string | null; locked_rate_toman_per_usd: string | null;
-          quoted_amount_usd: string | null; reference_note: string | null;
-          receipt_url: string | null; reviewed_by: string | null;
-          reviewed_at: Date | null; review_note: string | null;
-          created_at: Date; confirmed_at: Date | null;
+          id: string;
+          user_id: string;
+          username: string | null;
+          method: string;
+          manual_method: string | null;
+          status: string;
+          currency: string;
+          amount_usd: string | null;
+          requested_amount: string | null;
+          amount_rial: string | null;
+          locked_rate_toman_per_usd: string | null;
+          quoted_amount_usd: string | null;
+          reference_note: string | null;
+          receipt_url: string | null;
+          reviewed_by: string | null;
+          reviewed_at: Date | null;
+          review_note: string | null;
+          created_at: Date;
+          confirmed_at: Date | null;
         }[]
       >`
         select t.id, t.user_id, u.username, t.method, t.manual_method, t.status,
@@ -370,20 +451,28 @@ const EXPORTS: Record<ExportKind, ExportSpec> = {
         ${cursor ? sql`where (t.created_at, t.id) < (select created_at, id from wallet_topup_requests where id = ${cursor}::uuid)` : sql``}
         order by t.created_at desc, t.id desc
         limit ${limit}
-        -- cache-bust: now()
       `;
       const last = rows[rows.length - 1];
       return {
         rows: rows.map((r) => [
-          r.id, r.user_id, r.username, r.method, r.manual_method, r.status,
-          r.currency ?? "USD", csvMoney(r.amount_usd),
+          r.id,
+          r.user_id,
+          r.username,
+          r.method,
+          r.manual_method,
+          r.status,
+          r.currency ?? "USD",
+          csvMoney(r.amount_usd),
           r.requested_amount ? Number(r.requested_amount) : null,
           r.amount_rial ? Number(r.amount_rial) : null,
           r.locked_rate_toman_per_usd ? Number(r.locked_rate_toman_per_usd) : null,
-          csvMoney(r.quoted_amount_usd), r.reference_note, r.receipt_url,
+          csvMoney(r.quoted_amount_usd),
+          r.reference_note,
+          r.receipt_url,
           r.reviewed_by,
           r.reviewed_at ? new Date(r.reviewed_at).toISOString() : null,
-          r.review_note, new Date(r.created_at).toISOString(),
+          r.review_note,
+          new Date(r.created_at).toISOString(),
           r.confirmed_at ? new Date(r.confirmed_at).toISOString() : null,
         ]),
         lastKey: last ? last.id : null,
@@ -393,19 +482,42 @@ const EXPORTS: Record<ExportKind, ExportSpec> = {
   withdrawals: {
     countTable: "withdrawal_requests",
     headers: [
-      "id", "user_id", "username", "amount_usd", "currency", "amount_rial",
-      "locked_rate_toman_per_usd", "usd_held", "method", "destination", "note",
-      "status", "reviewed_by", "reviewed_at", "review_note", "created_at",
+      "id",
+      "user_id",
+      "username",
+      "amount_usd",
+      "currency",
+      "amount_rial",
+      "locked_rate_toman_per_usd",
+      "usd_held",
+      "method",
+      "destination",
+      "note",
+      "status",
+      "reviewed_by",
+      "reviewed_at",
+      "review_note",
+      "created_at",
     ],
     fetchPage: async (sql, cursor, limit) => {
       const rows = await sql<
         {
-          id: string; user_id: string; username: string | null; amount_usd: string;
-          currency: string; amount_rial: string | null;
-          locked_rate_toman_per_usd: string | null; usd_held: string | null;
-          method: string; destination: string; note: string | null; status: string;
-          reviewed_by: string | null; reviewed_at: Date | null;
-          review_note: string | null; created_at: Date;
+          id: string;
+          user_id: string;
+          username: string | null;
+          amount_usd: string;
+          currency: string;
+          amount_rial: string | null;
+          locked_rate_toman_per_usd: string | null;
+          usd_held: string | null;
+          method: string;
+          destination: string;
+          note: string | null;
+          status: string;
+          reviewed_by: string | null;
+          reviewed_at: Date | null;
+          review_note: string | null;
+          created_at: Date;
         }[]
       >`
         select w.id, w.user_id, u.username, w.amount_usd, w.currency, w.amount_rial,
@@ -416,18 +528,26 @@ const EXPORTS: Record<ExportKind, ExportSpec> = {
         ${cursor ? sql`where (w.created_at, w.id) < (select created_at, id from withdrawal_requests where id = ${cursor}::uuid)` : sql``}
         order by w.created_at desc, w.id desc
         limit ${limit}
-        -- cache-bust: now()
       `;
       const last = rows[rows.length - 1];
       return {
         rows: rows.map((r) => [
-          r.id, r.user_id, r.username, csvMoney(r.amount_usd), r.currency ?? "USD",
+          r.id,
+          r.user_id,
+          r.username,
+          csvMoney(r.amount_usd),
+          r.currency ?? "USD",
           r.amount_rial ? Number(r.amount_rial) : null,
           r.locked_rate_toman_per_usd ? Number(r.locked_rate_toman_per_usd) : null,
-          csvMoney(r.usd_held ?? r.amount_usd), r.method, r.destination, r.note,
-          r.status, r.reviewed_by,
+          csvMoney(r.usd_held ?? r.amount_usd),
+          r.method,
+          r.destination,
+          r.note,
+          r.status,
+          r.reviewed_by,
           r.reviewed_at ? new Date(r.reviewed_at).toISOString() : null,
-          r.review_note, new Date(r.created_at).toISOString(),
+          r.review_note,
+          new Date(r.created_at).toISOString(),
         ]),
         lastKey: last ? last.id : null,
       };
@@ -439,8 +559,13 @@ const EXPORTS: Record<ExportKind, ExportSpec> = {
     fetchPage: async (sql, cursor, limit) => {
       const rows = await sql<
         {
-          id: string; item_id: string; item_title: string; user_id: string;
-          username: string | null; ticket_number: number; created_at: Date;
+          id: string;
+          item_id: string;
+          item_title: string;
+          user_id: string;
+          username: string | null;
+          ticket_number: number;
+          created_at: Date;
         }[]
       >`
         select t.id, t.item_id, i.title as item_title, t.user_id, u.username,
@@ -451,12 +576,16 @@ const EXPORTS: Record<ExportKind, ExportSpec> = {
         ${cursor ? sql`where (t.created_at, t.id) < (select created_at, id from tickets where id = ${cursor}::uuid)` : sql``}
         order by t.created_at desc, t.id desc
         limit ${limit}
-        -- cache-bust: now()
       `;
       const last = rows[rows.length - 1];
       return {
         rows: rows.map((r) => [
-          r.id, r.item_id, r.item_title, r.user_id, r.username, r.ticket_number,
+          r.id,
+          r.item_id,
+          r.item_title,
+          r.user_id,
+          r.username,
+          r.ticket_number,
           new Date(r.created_at).toISOString(),
         ]),
         lastKey: last ? last.id : null,
@@ -481,7 +610,7 @@ adminControlRoute.get("/export/:file", requireAdminAuth(), async (c) => {
   const kind = parseExportKind(c.req.param("file"));
   if (!kind) return c.json({ error: "invalid_export_kind" }, 400);
   const spec = EXPORTS[kind];
-  const sql = createDbClient(c.env);
+  const sql = db(c);
   await sql.begin(async (tx) => {
     await writeAdminAudit(tx, {
       adminId: c.var.admin.sub,

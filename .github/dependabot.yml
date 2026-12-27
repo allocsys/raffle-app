@@ -1,0 +1,48 @@
+# Item 17: Dependabot for all three apps + GitHub Actions.
+# Backend vitest/@vitest/coverage-v8 are peer-pinned to the exact same
+# version, so they are grouped to bump together. Majors arrive as
+# individual PRs (never auto-merged); CI gates every bump.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: npm
+    directory: /apps/backend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      vitest:
+        patterns:
+          - vitest
+          - "@vitest/*"
+          - vite
+      backend-minor-patch:
+        update-types: [minor, patch]
+        exclude-patterns:
+          - vitest
+          - "@vitest/*"
+          - vite
+
+  # Frontend apps are Beta-owned; Dependabot only opens PRs, Beta reviews.
+  - package-ecosystem: npm
+    directory: /apps/miniapp
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      miniapp-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /apps/admin
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      admin-minor-patch:
+        update-types: [minor, patch]

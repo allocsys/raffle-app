@@ -6,11 +6,12 @@ on:
 permissions:
   contents: read
 jobs:
+  # Frontend apps (Beta-owned): unchanged Node 20 matrix.
   check:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        app: [backend, miniapp, admin]
+        app: [miniapp, admin]
     defaults:
       run:
         working-directory: apps/${{ matrix.app }}
@@ -22,5 +23,92 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - if: matrix.app != 'backend'
-        run: npm run build
+      - run: npm run build
+
+  # Backend (item 17/26): Node 24 (engines + @types/node aligned), lint,
+  # format, coverage floor, compiled-dist smoke (no tsx in prod).
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/backend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/backend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run test:coverage
+      - run: npm run build
+      - name: Compiled smoke (node dist/server.js, /healthz)
+        env:
+          DATABASE_URL: postgres://ci:ci@127.0.0.1:1/ci
+          BOT_TOKEN: "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          ADMIN_JWT_SECRET: ci-smoke-secret-at-least-32-characters
+          TELEGRAM_WEBHOOK_SECRET: ci-smoke-webhook-secret
+          PORT: "18787"
+        run: |
+          node dist/server.js &
+          server_pid=$!
+          trap 'kill $server_pid' EXIT
+          for i in $(seq 1 30); do
+            if curl -fs http://127.0.0.1:18787/healthz; then exit 0; fi
+            sleep 0.5
+          done
+          echo "compiled server did not answer /healthz" >&2
+          exit 1
+
+  # Backend Postgres integration (item 17): real service container, real
+  # migrations, money-path suites actually run. REQUIRE_INTEGRATION=1
+  # makes a missing TEST_DATABASE_URL fail instead of skipping, and the
+  # JSON report assertion fails if any integration test is pending.
+  backend-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: raffle_test
+          POSTGRES_PASSWORD: raffle_test
+          POSTGRES_DB: raffle_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U raffle_test -d raffle_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: apps/backend
+    env:
+      TEST_DATABASE_URL: postgres://raffle_test:raffle_test@127.0.0.1:5432/raffle_test
+      REQUIRE_INTEGRATION: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/backend/package-lock.json
+      - run: npm ci
+      - name: Apply migrations (0001-0017)
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+        run: npm run migrate
+      - name: Integration tests (must not skip)
+        run: |
+          npx vitest run integration.test --no-file-parallelism \
+            --reporter=default --reporter=json --outputFile=/tmp/integration.json
+          node -e '
+            const r = require("/tmp/integration.json");
+            console.log(`integration: ${r.numPassedTests} passed, ${r.numPendingTests} pending, ${r.numTotalTests} total`);
+            if (r.numPendingTests > 0 || r.numPassedTests === 0) {
+              console.error("integration tests skipped silently or none ran");
+              process.exit(1);
+            }'

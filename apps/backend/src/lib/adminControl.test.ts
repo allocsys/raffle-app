@@ -17,7 +17,11 @@ import {
   BROADCAST_MAX_PER_HOUR,
   BROADCAST_MIN_INTERVAL_MS,
 } from "@/lib/adminControl";
-import { notificationCategory, shouldDeliver, DEFAULT_NOTIFICATION_PREFERENCES } from "@/lib/notificationPrefs";
+import {
+  notificationCategory,
+  shouldDeliver,
+  DEFAULT_NOTIFICATION_PREFERENCES,
+} from "@/lib/notificationPrefs";
 
 describe("parseAdjustBalance", () => {
   it("accepts signed cent amounts with a reason", () => {
@@ -69,7 +73,10 @@ describe("parseBan / isBanned", () => {
       value: { banned: true, reason: "fraud" },
     });
     expect(parseBan({ banned: true })).toEqual({ ok: true, value: { banned: true, reason: null } });
-    expect(parseBan({ banned: false })).toEqual({ ok: true, value: { banned: false, reason: null } });
+    expect(parseBan({ banned: false })).toEqual({
+      ok: true,
+      value: { banned: false, reason: null },
+    });
   });
   it("rejects non-boolean banned and oversized reason", () => {
     expect(parseBan({ banned: "yes" })).toEqual({ ok: false, error: "invalid_banned" });
@@ -131,7 +138,10 @@ describe("broadcast validation + rate limit", () => {
   });
   it("enforces the hourly cap even when the interval has passed", () => {
     const now = 1_000_000_000;
-    const recent = Array.from({ length: BROADCAST_MAX_PER_HOUR }, (_, i) => now - (i + 1) * 6 * 60_000);
+    const recent = Array.from(
+      { length: BROADCAST_MAX_PER_HOUR },
+      (_, i) => now - (i + 1) * 6 * 60_000,
+    );
     const limited = broadcastRateLimit(recent, now);
     expect(limited.allowed).toBe(false);
     if (!limited.allowed) expect(limited.retryAfterSeconds).toBeGreaterThan(0);
@@ -172,7 +182,15 @@ describe("CSV export escaping", () => {
     expect(csvCell(new Date("2026-12-27T00:00:00Z"))).toBe("2026-12-27T00:00:00.000Z");
   });
   it("builds a CRLF document with a header row", () => {
-    expect(toCsv(["a", "b"], [[1, "x,y"], [2, null]])).toBe('a,b\r\n1,"x,y"\r\n2,\r\n');
+    expect(
+      toCsv(
+        ["a", "b"],
+        [
+          [1, "x,y"],
+          [2, null],
+        ],
+      ),
+    ).toBe('a,b\r\n1,"x,y"\r\n2,\r\n');
     expect(toCsv(["a"], [])).toBe("a\r\n");
   });
   it("parses export kinds strictly", () => {

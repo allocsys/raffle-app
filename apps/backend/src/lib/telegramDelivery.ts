@@ -130,8 +130,7 @@ export class TelegramPacer {
     this.globalIntervalMs = 1000 / (options.globalPerSecond ?? 25);
     this.perChatIntervalMs = 1000 / (options.perChatPerSecond ?? 1);
     this.now = options.now ?? Date.now;
-    this.sleep =
-      options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
   async acquire(chatId: string | number): Promise<void> {

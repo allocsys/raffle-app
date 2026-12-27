@@ -32,8 +32,7 @@ suite("wave1 group C (Postgres integration)", () => {
     expect(blocked.retryAfterSeconds).toBeLessThanOrEqual(60);
     // A different client IP has its own budget.
     expect(
-      (await checkPersistedRateLimit(sql, { ...budget, key: `${scope}:203.0.113.10` }))
-        .allowed,
+      (await checkPersistedRateLimit(sql, { ...budget, key: `${scope}:203.0.113.10` })).allowed,
     ).toBe(true);
     // Raw IP never stored.
     const rows = await sql<{ key_hash: string }[]>`
@@ -91,6 +90,13 @@ suite("wave1 group C (Postgres integration)", () => {
   it("EXPLAIN picks the new indexes for their target queries", async () => {
     const plans = await sql.begin(async (tx) => {
       await tx`set local enable_seqscan = off`;
+      // Also forbid an explicit Sort node: on a near-empty table the
+      // planner's index choice is cost noise and differs by PG version
+      // (17 picks items_category_idx + Sort for the feed query, 19 picks
+      // items_feed_rank_ends_idx). The property under test is that each
+      // index provides its query's order/predicate, so force the planner
+      // to satisfy ORDER BY from an index.
+      await tx`set local enable_sort = off`;
       const explain = async (query: ReturnType<typeof tx>) => {
         const rows = await tx<{ "QUERY PLAN": string }[]>`explain (costs off) ${query}`;
         return rows.map((r) => r["QUERY PLAN"]).join("\n");
@@ -121,7 +127,9 @@ suite("wave1 group C (Postgres integration)", () => {
     expect(plans.withdrawals).toContain("withdrawal_user_created_idx");
     expect(plans.feed).toContain("items_feed_rank_ends_idx");
     expect(plans.outbox).toContain("outbox_draw_item_idx");
-    expect(plans.pending).toContain("notifications_pending_idx");
+    // 0016 added notifications_pending_expires_idx (also partial on
+    // status='pending'); either pending index satisfies the scan.
+    expect(plans.pending).toMatch(/notifications_pending(_expires)?_idx/);
     expect(plans.winners).toContain("draws_winners_idx");
     expect(plans.adminQueue).toContain("kyc_status_created_idx");
   });
