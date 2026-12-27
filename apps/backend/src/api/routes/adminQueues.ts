@@ -221,19 +221,19 @@ topupsQueueRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
       correctedAmountRial,
       onApplied: (tx) =>
         writeAdminAudit(tx, {
-        adminId: c.var.admin.sub,
-        action: "topup.approve",
-        entityType: "wallet_topup_request",
-        entityId: id,
-        metadata: {
-          amountUsd: quote.usd,
-          currency: "IRR",
-          amountRial: Number(effectiveRial),
-          lockedRateTomanPerUsd: quote.lockedRateTomanPerUsd,
-          quotedAmountUsd: quote.usd,
-          corrected: correctedAmountRial !== null,
-          userId: req.user_id,
-        },
+          adminId: c.var.admin.sub,
+          action: "topup.approve",
+          entityType: "wallet_topup_request",
+          entityId: id,
+          metadata: {
+            amountUsd: quote.usd,
+            currency: "IRR",
+            amountRial: Number(effectiveRial),
+            lockedRateTomanPerUsd: quote.lockedRateTomanPerUsd,
+            quotedAmountUsd: quote.usd,
+            corrected: correctedAmountRial !== null,
+            userId: req.user_id,
+          },
         }),
     });
     if (!applied) return c.json({ error: "not_pending" }, 409);
@@ -264,11 +264,11 @@ topupsQueueRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
     reviewNote: note,
     onApplied: (tx) =>
       writeAdminAudit(tx, {
-      adminId: c.var.admin.sub,
-      action: "topup.approve",
-      entityType: "wallet_topup_request",
-      entityId: id,
-      metadata: { amountUsd: roundUsd(amountUsd), userId: req.user_id },
+        adminId: c.var.admin.sub,
+        action: "topup.approve",
+        entityType: "wallet_topup_request",
+        entityId: id,
+        metadata: { amountUsd: roundUsd(amountUsd), userId: req.user_id },
       }),
   });
   if (!applied) return c.json({ error: "not_pending" }, 409);
