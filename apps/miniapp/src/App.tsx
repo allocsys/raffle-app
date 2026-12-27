@@ -20,6 +20,7 @@ const Outcome = lazy(() => import("@/screens/Outcome").then((m) => ({ default: m
 const ShareCard = lazy(() => import("@/screens/ShareCard").then((m) => ({ default: m.ShareCard })));
 const SponsorHub = lazy(() => import("@/screens/SponsorHub").then((m) => ({ default: m.SponsorHub })));
 const SponsorProfile = lazy(() => import("@/screens/SponsorProfile").then((m) => ({ default: m.SponsorProfile })));
+const Onboarding = lazy(() => import("@/components/Onboarding").then((m) => ({ default: m.Onboarding })));
 
 function ScreenFallback() {
   return (
@@ -35,6 +36,7 @@ import { apiFetch } from "@/lib/api";
 import { normalizeWatchlist } from "@/lib/contracts";
 import { normalizeEscrowed, normalizeItemSponsor, type ItemSponsor } from "@/lib/sponsor";
 import { getStartParam } from "@/lib/telegram";
+import { hasSeenOnboarding, markOnboardingSeen, shouldShowOnboarding } from "@/lib/onboarding";
 import { PlatformRateProvider, usePlatformRate } from "@/lib/platformRate";
 
 type Route =
@@ -64,6 +66,9 @@ function AppInner() {
   const [activeTab, setActiveTab] = useState<TabKey>("feed");
   const [route, setRoute] = useState<Route>({ screen: "tabs" });
   const [bonusDetails, setBonusDetails] = useState<{ topUpUsd: number; bonusUsd: number } | null>(null);
+  // Onboarding tutorial: "first" = first-open run, "replay" = from Profile.
+  const [onboardingMode, setOnboardingMode] = useState<"first" | "replay" | null>(null);
+  const onboardingCheckedRef = useRef(false);
 
   const [rawItems, setRawItems] = useState<FetchedItem[]>([]);
   // Watchlisted items that are not in the (open-only, first-page) feed -- paused,
@@ -117,6 +122,27 @@ function AppInner() {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [loadItems]);
+
+  // Onboarding: show once on first open, only after the first load settled
+  // (intro splash dismissed) and on the tabs screen -- never over a deep-linked
+  // item. Checked once per launch; replay from Profile bypasses the flag.
+  useEffect(() => {
+    if (onboardingCheckedRef.current || itemsLoading || route.screen !== "tabs") return;
+    onboardingCheckedRef.current = true;
+    if (shouldShowOnboarding({ seen: hasSeenOnboarding(), appReady: !itemsLoading })) {
+      setOnboardingMode("first");
+    }
+  }, [itemsLoading, route.screen]);
+
+  function handleOnboardingClose(finished: boolean) {
+    markOnboardingSeen();
+    setOnboardingMode(null);
+    if (finished) {
+      // "Get started" drops into the feed (also from a Profile replay).
+      setRoute({ screen: "tabs" });
+      setActiveTab("feed");
+    }
+  }
 
   // Referral attribution from a startapp deep link (ref_<code>). Previously
   // getStartParam() was never called, so Mini App referral links attributed
@@ -330,6 +356,7 @@ function AppInner() {
             onOpenReferral={() => setRoute({ screen: "referral" })}
             onOpenKyc={() => setRoute({ screen: "kyc" })}
             onOpenSponsor={() => setRoute({ screen: "sponsor" })}
+            onReplayTutorial={() => setOnboardingMode("replay")}
           />
         );
     }
@@ -405,6 +432,11 @@ function AppInner() {
         </Suspense>
       </main>
       {route.screen === "tabs" && <BottomTabBar active={activeTab} onChange={setActiveTab} />}
+      {onboardingMode && (
+        <Suspense fallback={null}>
+          <Onboarding onClose={handleOnboardingClose} />
+        </Suspense>
+      )}
       {bonusDetails && (
         <Suspense fallback={null}>
         <FirstChargeBonus

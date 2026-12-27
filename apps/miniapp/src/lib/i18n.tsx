@@ -268,6 +268,23 @@ export interface Strings {
     limitsLoadError: string;
     limitInvalid: string;
     limitPlaceholder: string;
+    replayTutorial: string;
+  };
+  onboarding: {
+    title: string;
+    skip: string;
+    next: string;
+    getStarted: string;
+    stepLabel: string;
+    goToCard: string;
+    card1Title: string;
+    card1Body: string;
+    card2Title: string;
+    card2Body: string;
+    card3Title: string;
+    card3Body: string;
+    card4Title: string;
+    card4Body: string;
   };
   referral: {
     title: string;
@@ -807,6 +824,23 @@ const en: Strings = {
     limitsLoadError: "Couldn't load your limits.",
     limitInvalid: "Enter a positive amount, or leave empty for no limit.",
     limitPlaceholder: "No limit",
+    replayTutorial: "Replay tutorial",
+  },
+  onboarding: {
+    title: "How Mad Raffle works",
+    skip: "Skip",
+    next: "Next",
+    getStarted: "Get started",
+    stepLabel: "Card {current} of {total}",
+    goToCard: "Go to card {n}",
+    card1Title: "Pick a prize you love",
+    card1Body: "Browse prizes from us and from Telegram channels you follow. Every prize lists its full value up front — no surprises.",
+    card2Title: "Prize locked before sales",
+    card2Body: "Sponsored prizes are escrowed before a single ticket sells. Look for the Prize escrowed badge: the money for the prize is already set aside.",
+    card3Title: "Fair draw, paid to wallet",
+    card3Body: "When tickets sell out or the deadline hits, the draw runs on a verifiable seed anyone can check. The winner is paid the full prize value straight to their wallet.",
+    card4Title: "Top up your way",
+    card4Body: "Add funds in USD or toman — by manual receipt or Telegram Stars. Tickets start from $1, and you can set daily limits any time in Profile.",
   },
   referral: {
     title: "Referral program",
@@ -1351,6 +1385,23 @@ const fa: Strings = {
     limitsLoadError: "بارگذاری سقف‌ها انجام نشد.",
     limitInvalid: "مبلغی مثبت وارد کنید یا برای بدون سقف خالی بگذارید.",
     limitPlaceholder: "بدون سقف",
+    replayTutorial: "تماشای دوباره آموزش",
+  },
+  onboarding: {
+    title: "رافل چطور کار می‌کند",
+    skip: "رد کردن",
+    next: "بعدی",
+    getStarted: "شروع کنیم",
+    stepLabel: "کارت {current} از {total}",
+    goToCard: "رفتن به کارت {n}",
+    card1Title: "جایزه‌ای را انتخاب کنید که دوستش دارید",
+    card1Body: "جایزه‌های ما و کانال‌های تلگرامی را ببینید. ارزش کامل هر جایزه از ابتدا مشخص است؛ بدون غافلگیری.",
+    card2Title: "جایزه پیش از فروش قفل می‌شود",
+    card2Body: "جایزه‌های اسپانسری پیش از فروش حتی یک بلیت سپرده می‌شوند. نشان «جایزه سپرده‌شده» یعنی پول جایزه از قبل کنار گذاشته شده است.",
+    card3Title: "قرعه‌کشی منصفانه، پرداخت به کیف پول",
+    card3Body: "با فروش کامل بلیت‌ها یا رسیدن مهلت، قرعه‌کشی با بذر قابل‌بررسی انجام می‌شود که همه می‌توانند آن را بررسی کنند. ارزش کامل جایزه مستقیم به کیف پول برنده واریز می‌شود.",
+    card4Title: "به روش خودتان شارژ کنید",
+    card4Body: "با دلار یا تومان شارژ کنید؛ با رسید دستی یا استارز تلگرام. بلیت‌ها از ۱ دلار شروع می‌شوند و هر وقت خواستید می‌توانید در پروفایل سقف روزانه تعیین کنید.",
   },
   referral: {
     title: "برنامه معرفی دوستان",
