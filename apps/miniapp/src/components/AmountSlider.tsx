@@ -72,7 +72,9 @@ export function AmountSlider({
         onChange={(e) => handle(Number(e.target.value))}
         style={{ width: "100%", minHeight: 44, margin: 0 }}
       />
-      <div style={{ display: "flex", justifyContent: "space-between" }}>
+      {/* dir=ltr to match the forced-LTR range track above: min label stays
+          under the min end in RTL too (was mirrored away from its end). */}
+      <div dir="ltr" style={{ display: "flex", justifyContent: "space-between" }}>
         <span style={labelStyle}>{format(min)}</span>
         <span style={labelStyle}>{format(safeMax)}</span>
       </div>

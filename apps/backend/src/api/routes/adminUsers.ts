@@ -1,3 +1,4 @@
+import { notificationText } from "@/lib/i18n";
 import { Hono } from "hono";
 import type { AppEnv } from "@/lib/appEnv";
 import { db, type DbClient } from "@/lib/db/client";
@@ -284,8 +285,10 @@ adminUsersRoute.post("/:id/adjust-balance", requireAdminAuth(), async (c) => {
     await enqueueNotification(tx, {
       userId: id,
       type: "admin_adjustment",
-      title: "Balance adjusted",
-      body: `An admin ${amountUsd >= 0 ? "credited" : "debited"} $${Math.abs(amountUsd).toFixed(2)} ${amountUsd >= 0 ? "to" : "from"} your wallet. Reason: ${reason}. New balance: $${applied.balanceUsd.toFixed(2)}.`,
+      text: notificationText(
+        amountUsd >= 0 ? "admin_adjustment_credit" : "admin_adjustment_debit",
+        { amountUsd: Math.abs(amountUsd), reason, balanceUsd: applied.balanceUsd },
+      ),
       metadata: { amountUsd, balanceAfterUsd: applied.balanceUsd },
     });
     return { userId: id, balanceUsd: applied.balanceUsd, adjustmentUsd: amountUsd, replay: false };
@@ -359,10 +362,9 @@ adminUsersRoute.post("/:id/ban", requireAdminAuth(), async (c) => {
       await enqueueNotification(tx, {
         userId: id,
         type: banned ? "account_suspended" : "account_restored",
-        title: banned ? "Account suspended" : "Account restored",
-        body: banned
-          ? `Your account has been suspended. Ticket purchases, top-ups, and withdrawals are disabled.${reason ? ` Reason: ${reason}.` : ""}`
-          : "Your account suspension has been lifted.",
+        text: banned
+          ? notificationText("account_suspended", { reason })
+          : notificationText("account_restored", {}),
         metadata: {},
       });
     }

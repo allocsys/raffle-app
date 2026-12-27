@@ -20,6 +20,7 @@ import { AmountSlider } from "@/components/AmountSlider";
 import { EmptyState, ErrorState, SectionHeader } from "@/components/ui";
 import { apiFetch, newIdempotencyKey } from "@/lib/api";
 import { useLanguage, Countdown, Ltr, Num, type Strings } from "@/lib/i18n";
+import { formatGrouped } from "@/lib/wallet";
 import {
   campaignSalesProgress,
   canPayEscrowFromWallet,
@@ -615,6 +616,7 @@ function ChannelAvatar({ sponsor, size = 48 }: { sponsor: Pick<Sponsor, "avatarU
 }
 
 function SponsorHeader({ t, sponsor }: { t: SponsorStrings; sponsor: Sponsor }) {
+  const { language } = useLanguage();
   const url = channelUrl(sponsor.channelUsername);
   const tone = sponsor.status === "approved" ? "teal" : sponsor.status === "pending" ? "gold" : "coral";
   return (
@@ -637,7 +639,7 @@ function SponsorHeader({ t, sponsor }: { t: SponsorStrings; sponsor: Sponsor }) 
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 12, color: "var(--text-2)" }}>
           {sponsor.subscriberCount != null && (
             <span>
-              <Num>{sponsor.subscriberCount.toLocaleString()}</Num> {t.subscribersWord}
+              <Num>{formatGrouped(sponsor.subscriberCount, language)}</Num> {t.subscribersWord}
             </span>
           )}
           {sponsor.campaignsRun != null && (

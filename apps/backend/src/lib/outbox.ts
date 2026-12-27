@@ -9,6 +9,12 @@ import {
 } from "@/lib/notificationPrefs";
 import { TelegramDeliveryError } from "@/lib/telegramDelivery";
 import { notificationExpiresAt } from "@/lib/notificationStaleness";
+import {
+  effectiveLanguage,
+  pickLocalized,
+  type Language,
+  type LocalizedNotification,
+} from "@/lib/i18n";
 
 type Sql = postgres.Sql | postgres.TransactionSql;
 
@@ -138,16 +144,43 @@ export async function enqueueNotification(
   input: {
     userId: string | number;
     type: string;
-    title: string;
-    body: string;
+    /** Pre-built en+fa template text (lib/i18n.ts); recipient language wins. */
+    text?: LocalizedNotification;
+    /** Raw title/body, only for unlocalized system text. Prefer `text`. */
+    title?: string;
+    body?: string;
     metadata?: Record<string, unknown>;
   },
 ): Promise<void> {
-  const prefs = await loadNotificationPreferences(tx, input.userId);
+  // One row read inside the caller's transaction: preferences + language.
+  // No caching — a language change applies to the next notification.
+  const [row0] = await tx<
+    {
+      draw_results: boolean | null;
+      wallet_activity: boolean | null;
+      marketing: boolean | null;
+      language: string | null;
+    }[]
+  >`select p.draw_results, p.wallet_activity, p.marketing, u.language
+    from users u
+    left join notification_preferences p on p.user_id = u.telegram_id
+    where u.telegram_id = ${input.userId}`;
+  const prefs: NotificationPreferences =
+    row0 && row0.draw_results !== null
+      ? {
+          drawResults: row0.draw_results,
+          walletActivity: row0.wallet_activity ?? DEFAULT_NOTIFICATION_PREFERENCES.walletActivity,
+          marketing: row0.marketing ?? DEFAULT_NOTIFICATION_PREFERENCES.marketing,
+        }
+      : { ...DEFAULT_NOTIFICATION_PREFERENCES };
+  const language: Language = effectiveLanguage(row0?.language);
+  const localized = input.text ? pickLocalized(input.text, language) : null;
+  const title = localized?.title ?? input.title ?? "";
+  const body = localized?.body ?? input.body ?? "";
   const deliver = shouldDeliver(input.type, prefs);
   const [row] = await tx<{ id: string }[]>`
     insert into notifications (user_id, type, title, body, metadata, status, expires_at)
-    values (${input.userId}, ${input.type}, ${input.title}, ${input.body},
+    values (${input.userId}, ${input.type}, ${title}, ${body},
             ${tx.json(JSON.parse(JSON.stringify(input.metadata ?? {})))},
             ${deliver ? "pending" : "skipped"},
             ${notificationExpiresAt(input.type)})

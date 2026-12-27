@@ -6,7 +6,8 @@
 // callers so grouping/punctuation doesn't get bidi-reordered under RTL (design.md's "content that
 // must stay LTR regardless of layout direction" caveat — USD/toman figures, ticket counts, draw
 // seeds, @handles).
-import { createContext, useContext, useEffect, useMemo, useState, Fragment, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, Fragment, type ReactNode } from "react";
+import { apiFetch } from "./api";
 
 export type Language = "en" | "fa";
 
@@ -23,6 +24,8 @@ export interface Strings {
     left: string;
     ended: string;
     retry: string;
+    loading: string;
+    primaryNav: string;
   };
   tabs: { feed: string; watchlist: string; tickets: string; wallet: string; profile: string };
   feed: {
@@ -179,6 +182,8 @@ export interface Strings {
     methodBank: string;
     methodCrypto: string;
     methodOther: string;
+    methodStars: string;
+    notificationFallback: string;
     statusPending: string;
     statusApproved: string;
     statusRejected: string;
@@ -579,6 +584,8 @@ const en: Strings = {
     left: "left",
     ended: "Ended",
     retry: "Retry",
+    loading: "Loading",
+    primaryNav: "Primary",
   },
   tabs: { feed: "Feed", watchlist: "Watchlist", tickets: "My tickets", wallet: "Wallet", profile: "Profile" },
   feed: {
@@ -735,6 +742,8 @@ const en: Strings = {
     methodBank: "Bank transfer",
     methodCrypto: "Crypto wallet",
     methodOther: "Other",
+    methodStars: "Telegram Stars",
+    notificationFallback: "Notification",
     statusPending: "Pending review",
     statusApproved: "Approved",
     statusRejected: "Rejected",
@@ -1140,6 +1149,8 @@ const fa: Strings = {
     left: "مانده",
     ended: "پایان یافت",
     retry: "تلاش مجدد",
+    loading: "در حال بارگذاری",
+    primaryNav: "ناوبری اصلی",
   },
   tabs: { feed: "فید", watchlist: "علاقه‌مندی‌ها", tickets: "بلیت‌های من", wallet: "کیف پول", profile: "پروفایل" },
   feed: {
@@ -1296,6 +1307,8 @@ const fa: Strings = {
     methodBank: "انتقال بانکی",
     methodCrypto: "کیف پول ارز دیجیتال",
     methodOther: "سایر",
+    methodStars: "استارز تلگرام",
+    notificationFallback: "اعلان",
     statusPending: "در انتظار بررسی",
     statusApproved: "تأیید شده",
     statusRejected: "رد شده",
@@ -1687,7 +1700,7 @@ const fa: Strings = {
   },
 };
 
-const DICTS: Record<Language, Strings> = { en, fa };
+export const DICTS: Record<Language, Strings> = { en, fa };
 const STORAGE_KEY = "raffle-language";
 
 interface LanguageContextValue {
@@ -1710,10 +1723,21 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<Language>(readStoredLanguage);
   const dir = language === "fa" ? "rtl" : "ltr";
 
+  const firstLanguageSync = useRef(true);
   useEffect(() => {
     document.documentElement.dir = dir;
     document.documentElement.lang = language;
     window.localStorage.setItem(STORAGE_KEY, language);
+    // Sync explicit toggle to backend so notifications localize (27 Dec 2026).
+    // Skip initial mount: stored/default value is not an explicit choice.
+    if (firstLanguageSync.current) {
+      firstLanguageSync.current = false;
+      return;
+    }
+    void apiFetch("/api/me/language", {
+      method: "PUT",
+      body: JSON.stringify({ language }),
+    }).catch(() => undefined);
   }, [language, dir]);
 
   const value = useMemo<LanguageContextValue>(

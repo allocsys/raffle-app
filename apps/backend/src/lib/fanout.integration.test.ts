@@ -318,8 +318,10 @@ suite("wave1 group B (Postgres integration)", () => {
         itemId,
         excludeUserId: String(start),
         type: "draw_completed",
-        title: "Draw completed",
-        body: "chunk test",
+        text: {
+          en: { title: "Draw completed", body: "chunk test" },
+          fa: { title: "Draw completed", body: "chunk test" },
+        },
         metadata: { itemId },
         chunkSize: 2,
       }),

@@ -3,6 +3,7 @@ import { IconRefresh, IconSearch, IconTrophy } from "@tabler/icons-react";
 import { ItemCard, ItemImage, SponsorAvatar, type Item } from "@/components/ItemCard";
 import { EmptyState, ErrorState, ProgressBar, ProgressRing, SectionHeader, SkeletonList } from "@/components/ui";
 import { useLanguage, Num, OddsText, Countdown } from "@/lib/i18n";
+import { formatGrouped } from "@/lib/wallet";
 import { apiFetch } from "@/lib/api";
 import { normalizeWinners } from "@/lib/contracts";
 import {
@@ -149,7 +150,7 @@ function pickFeatured(items: Item[]): Item | undefined {
 }
 
 function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => void }) {
-  const { strings } = useLanguage();
+  const { strings, language } = useLanguage();
   const now = useNow(1000); // shared ticker (item 28)
   const msRemaining = Math.max(0, (item.endsAt ?? now) - now);
 
@@ -254,7 +255,7 @@ function HeroCard({ item, onSelect }: { item: Item; onSelect?: (id: string) => v
               <Num>${item.priceUsd.toFixed(2)}</Num>
             </div>
             <div style={{ fontSize: 12, color: "var(--text-2)", marginTop: 2 }}>
-              (<Num>{item.priceToman.toLocaleString()}</Num> {strings.itemCard.toman})
+              (<Num>{formatGrouped(item.priceToman, language)}</Num> {strings.itemCard.toman})
             </div>
           </div>
           <div style={{ textAlign: "end" }}>

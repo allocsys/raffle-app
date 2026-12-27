@@ -3,6 +3,7 @@
 // Every mutation is audit-logged in the same transaction and notifies the
 // sponsor via the outbox. Mounted at /api/admin/{sponsors,campaigns} and
 // /admin/{sponsors,campaigns} (same handlers, see src/index.ts).
+import { notificationText, refundNotificationText } from "@/lib/i18n";
 import { Hono } from "hono";
 import type { AppEnv } from "@/lib/appEnv";
 import { db } from "@/lib/db/client";
@@ -192,33 +193,16 @@ function sponsorAction(action: "approve" | "reject" | "ban" | "unban") {
           metadata: { channelUsername: existing.channel_username, note },
         });
         const messages = {
-          approve: [
-            "sponsor_approved",
-            "Sponsor approved",
-            "Your channel is verified. You can now request campaigns.",
-          ],
-          reject: [
-            "sponsor_rejected",
-            "Sponsor application rejected",
-            `Your sponsor application was rejected: ${note}`,
-          ],
-          ban: [
-            "sponsor_banned",
-            "Sponsor account banned",
-            `Your sponsor account was banned: ${note}. Live campaigns continue and escrow stays protected.`,
-          ],
-          unban: [
-            "sponsor_unbanned",
-            "Sponsor account restored",
-            "Your sponsor account has been restored.",
-          ],
+          approve: ["sponsor_approved", notificationText("sponsor_approved", {})],
+          reject: ["sponsor_rejected", notificationText("sponsor_rejected", { note: note ?? "" })],
+          ban: ["sponsor_banned", notificationText("sponsor_banned", { note: note ?? "" })],
+          unban: ["sponsor_unbanned", notificationText("sponsor_unbanned", {})],
         } as const;
-        const [type, title, body] = messages[action];
+        const [type, text] = messages[action];
         await enqueueNotification(tx, {
           userId: existing.user_id,
           type,
-          title,
-          body,
+          text,
           metadata: { sponsorId: id },
         });
         return updated;
@@ -395,8 +379,11 @@ adminCampaignsRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
       await enqueueNotification(tx, {
         userId: sponsor.user_id,
         type: "campaign_approved",
-        title: "Campaign approved",
-        body: `"${existing.title}" was approved. Please fund the $${quote.escrowDueUsd.toFixed(2)} escrow within ${economics.escrowExpiryHours} hours to go live.`,
+        text: notificationText("campaign_approved", {
+          title: existing.title,
+          escrowDueUsd: quote.escrowDueUsd,
+          escrowExpiryHours: economics.escrowExpiryHours,
+        }),
         metadata: { campaignId: id },
       });
       return updated;
@@ -457,8 +444,7 @@ adminCampaignsRoute.post("/:id/reject", requireAdminAuth(), async (c) => {
         await enqueueNotification(tx, {
           userId: sponsor.user_id,
           type: "campaign_rejected",
-          title: "Campaign rejected",
-          body: `"${existing.title}" was rejected: ${note}. You can edit and resubmit as a new request.`,
+          text: notificationText("campaign_rejected", { title: existing.title, note }),
           metadata: { campaignId: id },
         });
       }
@@ -568,8 +554,7 @@ adminCampaignsRoute.post("/:id/escrow/reject", requireAdminAuth(), async (c) => 
         await enqueueNotification(tx, {
           userId: sponsor.user_id,
           type: "campaign_escrow_rejected",
-          title: "Escrow receipt rejected",
-          body: `Your escrow receipt for "${existing.title}" was rejected: ${note}. The campaign is still awaiting escrow.`,
+          text: notificationText("campaign_escrow_rejected", { title: existing.title, note }),
           metadata: { campaignId: id },
         });
       }
@@ -639,9 +624,7 @@ adminCampaignsRoute.post("/:id/void", requireAdminAuth(), async (c) => {
       `;
       await fanOutRefundNotifications(tx, {
         itemId: item.id,
-        title: "Tickets refunded",
-        bodyPrefix: `"${item.title}" was cancelled by the platform, so your `,
-        bodySuffix: " ticket(s) were refunded in full.",
+        text: refundNotificationText(item.title, "voided"),
         metadata: { itemId: item.id, campaignId: id },
       });
       const revenueUsd = Math.round(item.tickets_sold * Number(item.ticket_price_usd) * 100) / 100;
@@ -669,8 +652,7 @@ adminCampaignsRoute.post("/:id/void", requireAdminAuth(), async (c) => {
         await enqueueNotification(tx, {
           userId: sponsor.user_id,
           type: "campaign_voided",
-          title: "Campaign voided",
-          body: `"${existing.title}" was voided by the platform (${note}). Buyers were refunded; escrow is held pending review.`,
+          text: notificationText("campaign_voided", { title: existing.title, note }),
           metadata: { campaignId: id },
         });
       }

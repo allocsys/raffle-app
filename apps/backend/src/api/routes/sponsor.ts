@@ -3,6 +3,7 @@
 // v1 — bot verification only stamps proof for the admin queue, it never
 // auto-approves. Economics/caps are settings-driven; the snapshot locks
 // at campaign approval (see lib/campaigns.ts).
+import { notificationText } from "@/lib/i18n";
 import { Hono } from "hono";
 import type { AppEnv } from "@/lib/appEnv";
 import { db } from "@/lib/db/client";
@@ -620,8 +621,7 @@ sponsorRoute.post(
             await enqueueNotification(tx, {
               userId: sponsor.user_id,
               type: "campaign_cancelled",
-              title: "Campaign cancelled",
-              body: `"${row.title}" was cancelled before launch and your escrow was released in full.`,
+              text: notificationText("campaign_cancelled", { title: row.title }),
               metadata: { campaignId: id },
             });
             return updated ?? row;

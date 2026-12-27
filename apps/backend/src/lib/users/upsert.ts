@@ -1,6 +1,7 @@
 import type postgres from "postgres";
 import type { TelegramWebAppUser } from "@/lib/telegram/initData";
 import { generateReferralCode } from "@/lib/referral";
+import { effectiveLanguage, seedLanguageFromCode, type Language } from "@/lib/i18n";
 
 type Sql = postgres.Sql | postgres.TransactionSql;
 
@@ -28,6 +29,8 @@ export interface UpsertedUser {
   inserted: boolean;
   kycStatus: string;
   referralCode: string | null;
+  /** Effective notification language after seeding (never overwrites explicit). */
+  language: Language;
 }
 
 /**
@@ -45,19 +48,34 @@ export async function upsertTelegramUser(
 ): Promise<UpsertedUser | null> {
   const key = upsertCacheKey(user);
   if (!opts.force && (seen.get(key) ?? 0) > Date.now() - TTL_MS) return null;
+  // Seed notification language from Telegram language_code ('fa*' -> 'fa')
+  // only while unset; an explicit PUT /api/me/language choice
+  // (language_explicit) and any already-seeded value are never overwritten.
+  const seed = seedLanguageFromCode(user.language_code);
   const rows = await sql<
-    { telegram_id: string; inserted: boolean; kyc_status: string; referral_code: string | null }[]
+    {
+      telegram_id: string;
+      inserted: boolean;
+      kyc_status: string;
+      referral_code: string | null;
+      language: string | null;
+    }[]
   >`
-    insert into users (telegram_id, username, first_name, last_name, language_code, referral_code)
+    insert into users (telegram_id, username, first_name, last_name, language_code, referral_code, language)
     values (${user.id}, ${user.username ?? null}, ${user.first_name}, ${user.last_name ?? null},
-            ${user.language_code ?? null}, ${generateReferralCode()})
+            ${user.language_code ?? null}, ${generateReferralCode()}, ${seed})
     on conflict (telegram_id) do update
       set username = excluded.username,
           first_name = excluded.first_name,
           last_name = excluded.last_name,
           language_code = excluded.language_code,
-          referral_code = coalesce(users.referral_code, excluded.referral_code)
-    returning telegram_id, (xmax = 0) as inserted, kyc_status, referral_code
+          referral_code = coalesce(users.referral_code, excluded.referral_code),
+          language = case
+            when users.language_explicit then users.language
+            when users.language is not null then users.language
+            else excluded.language
+          end
+    returning telegram_id, (xmax = 0) as inserted, kyc_status, referral_code, language
   `;
   seen.delete(key);
   seen.set(key, Date.now());
@@ -68,6 +86,11 @@ export async function upsertTelegramUser(
   }
   const row = rows[0];
   return row
-    ? { inserted: row.inserted, kycStatus: row.kyc_status, referralCode: row.referral_code }
+    ? {
+        inserted: row.inserted,
+        kycStatus: row.kyc_status,
+        referralCode: row.referral_code,
+        language: effectiveLanguage(row.language),
+      }
     : null;
 }

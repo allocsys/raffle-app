@@ -387,7 +387,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
       if (!res.ok) {
         const limit = parseLimitExceeded(res.status, await res.json().catch(() => null));
         if (limit) {
-          setStarsError(limitExceededMessage(limit, strings));
+          setStarsError(limitExceededMessage(limit, strings, language));
           return;
         }
         throw new Error(`HTTP ${res.status}`);
@@ -420,7 +420,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
       if (!res.ok) {
         const limit = parseLimitExceeded(res.status, await res.json().catch(() => null));
         if (limit) {
-          setStarsError(limitExceededMessage(limit, strings));
+          setStarsError(limitExceededMessage(limit, strings, language));
           return;
         }
         throw new Error(`HTTP ${res.status}`);
@@ -579,7 +579,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
       case "crypto":
         return strings.wallet.methodCrypto;
       case "stars":
-        return "Telegram Stars";
+        return strings.wallet.methodStars;
       case "irr":
         return strings.wallet.rialTopUp;
       case "other":
@@ -797,7 +797,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                       haptic("tap");
                       if (unread) void markNotificationRead(n.id);
                     }}
-                    aria-label={`${n.title}${unread ? ` (${strings.wallet.unreadWord})` : ""}`}
+                    aria-label={`${n.title || strings.wallet.notificationFallback}${unread ? ` (${strings.wallet.unreadWord})` : ""}`}
                     style={{
                       display: "flex",
                       gap: 10,
@@ -816,7 +816,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                       <IconBell size={18} />
                     </span>
                     <span>
-                      <span style={{ fontWeight: unread ? 700 : 500, display: "block" }}>{n.title}</span>
+                      <span style={{ fontWeight: unread ? 700 : 500, display: "block" }}>{n.title || strings.wallet.notificationFallback}</span>
                       {n.body && (
                         <span style={{ color: "var(--text-2)", marginTop: 2, display: "block" }}>{n.body}</span>
                       )}
@@ -1013,7 +1013,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
               />
               <MethodCard
                 icon={<IconStar size={22} />}
-                title="Telegram Stars"
+                title={strings.wallet.methodStars}
                 description={strings.wallet.starsDesc}
                 external
                 chevronStyle={chevron}

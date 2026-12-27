@@ -1,3 +1,4 @@
+import { notificationText } from "@/lib/i18n";
 import { Bot, webhookCallback } from "grammy";
 import { logger, reportError } from "@/lib/logger";
 import type { Env } from "@/lib/env";
@@ -219,11 +220,9 @@ export function createBot(env: Env) {
       await enqueueNotification(tx, {
         userId: sponsor.user_id,
         type: "sponsor_channel_verified",
-        title: "Channel verified",
-        body:
-          sponsor.status === "verified"
-            ? "Your channel re-verification is complete."
-            : "We confirmed you admin your channel. Your sponsor application is now in manual review.",
+        text: notificationText("sponsor_channel_verified", {
+          reverify: sponsor.status === "verified",
+        }),
         metadata: { sponsorId: sponsor.id },
       });
       return sponsor;
@@ -257,8 +256,7 @@ export function createBot(env: Env) {
       await enqueueNotification(tx, {
         userId: sponsor.user_id,
         type: "sponsor_reverify_required",
-        title: "Channel re-verification needed",
-        body: "Our bot was removed from your channel. Live campaigns continue as normal; please re-verify your channel before creating a new campaign.",
+        text: notificationText("sponsor_reverify_required", {}),
         metadata: { sponsorId: sponsor.id },
       });
       return sponsor;

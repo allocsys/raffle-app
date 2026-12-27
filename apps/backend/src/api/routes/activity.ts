@@ -24,6 +24,7 @@ import {
 import { toItemResponse } from "@/api/routes/items";
 import { parseLimitsUpdate } from "@/lib/gapfill";
 import { limitsResponse, loadDailyUsage, loadUserLimits } from "@/lib/limits";
+import { effectiveLanguage, isLanguage } from "@/lib/i18n";
 
 export const activityRoute = new Hono<AppEnv>();
 
@@ -289,6 +290,32 @@ activityRoute.put("/notification-preferences", requireAuth("write"), async (c) =
     returning ${notificationPreferenceColumns(sql)}
   `;
   return c.json({ preferences: prefsResponse(row) });
+});
+
+// GET /api/me/language -> { language: "en" | "fa" } (effective language;
+// seeded from Telegram language_code, default "en").
+activityRoute.get("/language", requireAuth("read"), async (c) => {
+  const row = await c.var.loadUserRow();
+  return c.json({ language: effectiveLanguage(row?.language) });
+});
+
+// PUT /api/me/language { language: "en" | "fa" } -> { language }
+// Explicit choice: stored with language_explicit=true, so later Telegram
+// initData language_code seeding never overwrites it. Applies to
+// notifications created after this call; existing records are unchanged.
+activityRoute.put("/language", requireAuth("write"), async (c) => {
+  const parsedBody = await parseSchemaBody(c.req, {
+    language: { type: "string", error: "invalid_language" },
+  });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const language = parsedBody.body.language;
+  if (!isLanguage(language)) return c.json({ error: "invalid_language", field: "language" }, 400);
+  const sql = db(c);
+  await sql`
+    update users set language = ${language}, language_explicit = true
+    where telegram_id = ${c.var.telegramUser.id}
+  `;
+  return c.json({ language });
 });
 
 // GET /api/me/limits -> { limits: {dailyDepositLimitUsd, dailyTicketSpendLimitUsd},

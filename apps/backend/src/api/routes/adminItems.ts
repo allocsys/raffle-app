@@ -1,3 +1,4 @@
+import { notificationText } from "@/lib/i18n";
 import { Hono } from "hono";
 import type { Env } from "@/lib/env";
 import type { AppEnv } from "@/lib/appEnv";
@@ -702,11 +703,9 @@ function pauseResumeHandler(action: "pause" | "resume") {
           await enqueueNotification(tx, {
             userId: sponsor.user_id,
             type: action === "pause" ? "campaign_paused" : "campaign_resumed",
-            title: action === "pause" ? "Campaign paused" : "Campaign resumed",
-            body:
-              action === "pause"
-                ? `"${existing.title}" was paused by the platform. Sales are halted; the deadline is unchanged.`
-                : `"${existing.title}" was resumed by the platform.`,
+            text: notificationText(action === "pause" ? "campaign_paused" : "campaign_resumed", {
+              title: existing.title,
+            }),
             metadata: { itemId: id, campaignId: existing.campaign_id },
           });
         }

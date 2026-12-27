@@ -81,7 +81,7 @@ export function MyTickets({ onSelectItem, onNavigateToFeed }: MyTicketsProps) {
       </div>
 
       {state === "loading" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }} role="status" aria-label="Loading">
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }} role="status" aria-label={strings.common.loading}>
           {[0, 1].map((i) => (
             <div key={i} className="stub" aria-hidden="true" style={{ cursor: "default", minHeight: 148 }}>
               <div className="skeleton" style={{ width: 104, borderRadius: 0 }} />

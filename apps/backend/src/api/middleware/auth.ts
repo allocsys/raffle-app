@@ -45,7 +45,7 @@ export function requireAuth(mode: "read" | "write"): MiddlewareHandler<AppEnv> {
     let userRowPromise: Promise<RequestUserRow | null> | null = null;
     c.set("loadUserRow", () => {
       userRowPromise ??= sql<RequestUserRow[]>`
-        select telegram_id, username, first_name, language_code,
+        select telegram_id, username, first_name, language_code, language,
                kyc_status, referral_code, banned_at
         from users where telegram_id = ${user.id}
       `.then((rows) => rows[0] ?? null);

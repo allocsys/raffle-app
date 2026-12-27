@@ -12,6 +12,7 @@
 // sponsor_id/campaign_id so tickets, commit-reveal draw, refund fan-out,
 // watchlist and winners are reused unchanged. Economics snapshot lives
 // on the campaign (locked at approval) and is copied onto the item.
+import { notificationText } from "@/lib/i18n";
 import type postgres from "postgres";
 import type { CampaignRow, ItemRow, PlatformSettingsRow, SponsorRow } from "@/lib/db/types";
 import { campaignColumns, itemColumns, platformSettingsColumns } from "@/lib/db/columns";
@@ -322,8 +323,7 @@ export async function lockEscrowAndGoLive(
   await enqueueNotification(tx, {
     userId: sponsor.user_id,
     type: "campaign_live",
-    title: "Campaign live",
-    body: `"${campaign.title}" is live. Escrow of $${dueUsd.toFixed(2)} is locked and the prize is guaranteed to the winner.`,
+    text: notificationText("campaign_live", { title: campaign.title, escrowUsd: dueUsd }),
     metadata: { campaignId: campaign.id, itemId: item.id },
   });
   return { campaign: updated, item };
@@ -409,10 +409,9 @@ export async function settleCampaignForItem(
     await enqueueNotification(tx, {
       userId: sponsor.user_id,
       type: held ? "campaign_share_held" : "campaign_refunded",
-      title: held ? "Campaign escrow held" : "Campaign refunded",
-      body: held
-        ? `"${campaign.title}" did not reach its threshold. Buyer refunds are done; your escrow is held pending admin review.`
-        : `"${campaign.title}" did not reach its threshold. Buyers were refunded and your $${prizeUsd.toFixed(2)} escrow was returned in full.`,
+      text: held
+        ? notificationText("campaign_share_held_refund", { title: campaign.title })
+        : notificationText("campaign_refunded", { title: campaign.title, prizeUsd }),
       metadata: { campaignId: campaign.id, itemId: item.id },
     });
     return;
@@ -447,10 +446,13 @@ export async function settleCampaignForItem(
   await enqueueNotification(tx, {
     userId: sponsor.user_id,
     type: held ? "campaign_share_held" : "campaign_settled",
-    title: held ? "Campaign earnings held" : "Campaign settled",
-    body: held
-      ? `"${campaign.title}" drew a winner (prize paid from escrow). Your reimbursement/share is held pending admin review.`
-      : `"${campaign.title}" drew a winner. You were reimbursed $${math.reimbursementUsd.toFixed(2)} plus a $${math.sponsorShareUsd.toFixed(2)} revenue share.`,
+    text: held
+      ? notificationText("campaign_share_held_settled", { title: campaign.title })
+      : notificationText("campaign_settled", {
+          title: campaign.title,
+          reimbursementUsd: math.reimbursementUsd,
+          sponsorShareUsd: math.sponsorShareUsd,
+        }),
     metadata: { campaignId: campaign.id, itemId: item.id },
   });
 }
@@ -526,8 +528,7 @@ export async function expireStaleEscrowCampaigns(tx: Tx): Promise<number> {
     await enqueueNotification(tx, {
       userId: row.user_id,
       type: "campaign_escrow_expired",
-      title: "Campaign expired",
-      body: `"${row.title}" expired because escrow was not paid in time. No money was moved; you can submit a new campaign.`,
+      text: notificationText("campaign_escrow_expired", { title: row.title }),
       metadata: { campaignId: row.id },
     });
   }
@@ -576,8 +577,7 @@ export async function releaseHeldSettlement(
   await enqueueNotification(tx, {
     userId: sponsor.user_id,
     type: "campaign_share_released",
-    title: "Campaign earnings released",
-    body: `Your held earnings for "${campaign.title}" have been released to your wallet.`,
+    text: notificationText("campaign_share_released", { title: campaign.title }),
     metadata: { campaignId: campaign.id },
   });
   return updated;
