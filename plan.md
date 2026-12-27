@@ -34,11 +34,15 @@ admins trust us (we handle money/draw/support, they earn a revenue share).
 - Reroll/refund threshold as today: draw if threshold met, else full refunds.
 - **Escrow**: sponsor deposits prize value (+ platform fee if set) before campaign goes
   live. No escrow, no campaign. Escrow is a ledger hold, never spendable balance.
-- **Revenue split** on ticket sales: platform margin as today; sponsor share default
-  **25% of ticket revenue** credited to sponsor wallet at draw completion (not on refund).
-  Exact % is a Joe decision (open, below) — build as settings value, not hardcoded.
+- **Revenue split (decided 27 Dec 2026)**: sponsored margin **30%** (platform items stay
+  15%). Ticket revenue **first reimburses sponsor escrow** up to prize value; surplus
+  above prize splits **50/50** sponsor/platform. Example $100 prize: 130 tickets,
+  threshold 77; sellout $130 -> sponsor $100 back + $15, platform $15, winner $100
+  from escrow. At threshold only ($77): sponsor recovers $77 (net -$23 marketing cost,
+  disclosed in quote), platform $0. Credited at draw completion, never on refund.
+  Settings-driven, snapshot-locked at campaign approval.
 - On refund (threshold missed): buyers refunded in full, escrow returned to sponsor
-  minus any non-refundable listing fee (default $0 v1), no sponsor share.
+  in full, **listing fee $0 v1** (decided), no sponsor share.
 - On draw: winner credited prize from escrow; sponsor share credited; platform keeps rest.
 
 ## Core flows
@@ -89,8 +93,9 @@ admins trust us (we handle money/draw/support, they earn a revenue share).
 - Commit-reveal draw (existing), public result + seed reveal.
 - Sponsor cannot buy tickets in own campaign (self-dealing block), cannot edit prize/
   economics after escrow lock, cannot cancel live campaign unilaterally.
-- Rate limits: campaigns per sponsor per week, new-sponsor prize cap until first
-  successful campaign (defaults tunable).
+- Caps (decided 27 Dec 2026, tunable): prize **$10-$1,000**, duration **1-14 days**;
+  new sponsor max **$200 prize + 2 campaigns/week** until first successful draw, then
+  $1,000 / 5 per week. Manual review of sponsors + campaigns v1 (no auto-approve).
 - Banned user/sponsor enforcement on money paths (existing ban system extends).
 - All money movements ledger entries with types: escrow_hold, escrow_release,
   escrow_payout, sponsor_share, listing_fee. Idempotent, exactly-once, audited.
@@ -125,7 +130,7 @@ admins trust us (we handle money/draw/support, they earn a revenue share).
   Bottom tab bar pattern preserved.
 
 ## Phases / checklist
-- [ ] P0 Design freeze: economics defaults (share %, fees, caps), items-vs-campaigns
+- [x] P0 Design freeze (economics decided 27 Dec 2026): economics defaults (share %, fees, caps), items-vs-campaigns
       table decision, verification method, auto-approve policy. (Joe decisions below)
 - [ ] P1 Backend: sponsors + verification, campaign request/review, escrow ledger,
       sponsor share at draw, self-buy block, admin queues/settings, migration, tests.
@@ -153,11 +158,6 @@ admins trust us (we handle money/draw/support, they earn a revenue share).
   backend-integration before merge.
 
 ## Open decisions (Joe)
-- [ ] Sponsor revenue share % (default proposed 25% of ticket revenue)
-- [ ] Listing fee on refund (default proposed $0 v1)
-- [ ] Auto-approve bot-verified sponsors/campaigns, or manual review always (v1)
-- [ ] New-sponsor prize cap + campaigns/week limit values
-- [ ] Min/max prize value and campaign duration bounds
 - [ ] Broadcast announcements: marketing opt-in only (current) or ping everyone
 - [ ] Admin Settings still needed before real money: toman rate, payment
       instructions, support/terms URLs
