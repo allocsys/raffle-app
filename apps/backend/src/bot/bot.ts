@@ -89,9 +89,9 @@ export function createBot(env: Env) {
     }
     if (payload) await attributeReferral(sql, from.id, payload);
 
-    await ctx.reply("Welcome to Raffle! Tap below to browse items and enter to win.", {
+    await ctx.reply("Welcome to Spinlet! Tap below to browse items and enter to win.", {
       reply_markup: {
-        inline_keyboard: [[{ text: "Open Raffle", web_app: { url: env.MINIAPP_ORIGIN } }]],
+        inline_keyboard: [[{ text: "Open Spinlet", web_app: { url: env.MINIAPP_ORIGIN } }]],
       },
     });
   });

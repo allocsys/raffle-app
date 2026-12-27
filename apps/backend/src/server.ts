@@ -65,7 +65,7 @@ if (env.BOT_TOKEN && env.MINIAPP_ORIGIN.startsWith("https://")) {
     .setChatMenuButton({
       menu_button: {
         type: "web_app",
-        text: "Open Raffle",
+        text: "Open Spinlet",
         web_app: { url: env.MINIAPP_ORIGIN },
       },
     })
