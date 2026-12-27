@@ -43,34 +43,99 @@ export async function loadUserLimits(sql: Sql, userId: string | number): Promise
   };
 }
 
+/**
+ * Deposit + ticket-spend usage in ONE query (item 30): two index-backed
+ * aggregates as CTEs in a single round trip / snapshot, instead of two
+ * sequential queries.
+ */
 export async function loadDailyUsage(
   sql: Sql,
   userId: string | number,
   now: Date = new Date(),
 ): Promise<DailyUsage> {
   const { start, nextStart } = utcDayWindow(now);
-  const [deposits] = await sql<{ total: string }[]>`
-    select coalesce(sum(
-      coalesce(quoted_amount_usd, amount_usd,
-        case when method = 'manual' then requested_amount else 0 end)
-    ), 0) as total
-    from wallet_topup_requests
-    where user_id = ${userId}
-      and status in ('pending', 'confirmed')
-      and created_at >= ${start} and created_at < ${nextStart}
-  `;
-  const [spend] = await sql<{ total: string }[]>`
-    select coalesce(-sum(amount_usd), 0) as total
-    from wallet_transactions
-    where user_id = ${userId}
-      and type in ('ticket_purchase', 'refund')
-      and created_at >= ${start} and created_at < ${nextStart}
+  const [row] = await sql<{ deposit_total: string; spend_total: string }[]>`
+    with deposits as (
+      select coalesce(sum(
+        coalesce(quoted_amount_usd, amount_usd,
+          case when method = 'manual' then requested_amount else 0 end)
+      ), 0) as total
+      from wallet_topup_requests
+      where user_id = ${userId}
+        and status in ('pending', 'confirmed')
+        and created_at >= ${start} and created_at < ${nextStart}
+    ), spend as (
+      select coalesce(-sum(amount_usd), 0) as total
+      from wallet_transactions
+      where user_id = ${userId}
+        and type in ('ticket_purchase', 'refund')
+        and created_at >= ${start} and created_at < ${nextStart}
+    )
+    select deposits.total as deposit_total, spend.total as spend_total
+    from deposits, spend
   `;
   return {
-    depositUsedTodayUsd: roundUsd(Number(deposits?.total ?? 0)),
-    ticketSpendUsedTodayUsd: Math.max(0, roundUsd(Number(spend?.total ?? 0))),
+    depositUsedTodayUsd: roundUsd(Number(row?.deposit_total ?? 0)),
+    ticketSpendUsedTodayUsd: Math.max(0, roundUsd(Number(row?.spend_total ?? 0))),
     dayStartUtc: start.toISOString(),
     resetsAt: nextStart.toISOString(),
+  };
+}
+
+/**
+ * Limits + usage in one query for the enforcement checks: one round trip
+ * under the caller's user row lock, one snapshot for both figures.
+ */
+export async function loadLimitsAndUsage(
+  sql: Sql,
+  userId: string | number,
+  now: Date = new Date(),
+): Promise<{ limits: UserLimits; usage: DailyUsage }> {
+  const { start, nextStart } = utcDayWindow(now);
+  const [row] = await sql<
+    {
+      daily_deposit_limit_usd: string | null;
+      daily_ticket_spend_limit_usd: string | null;
+      deposit_total: string;
+      spend_total: string;
+    }[]
+  >`
+    with deposits as (
+      select coalesce(sum(
+        coalesce(quoted_amount_usd, amount_usd,
+          case when method = 'manual' then requested_amount else 0 end)
+      ), 0) as total
+      from wallet_topup_requests
+      where user_id = ${userId}
+        and status in ('pending', 'confirmed')
+        and created_at >= ${start} and created_at < ${nextStart}
+    ), spend as (
+      select coalesce(-sum(amount_usd), 0) as total
+      from wallet_transactions
+      where user_id = ${userId}
+        and type in ('ticket_purchase', 'refund')
+        and created_at >= ${start} and created_at < ${nextStart}
+    )
+    select u.daily_deposit_limit_usd, u.daily_ticket_spend_limit_usd,
+           deposits.total as deposit_total, spend.total as spend_total
+    from deposits, spend
+    left join users u on u.telegram_id = ${userId}
+  `;
+  return {
+    limits: {
+      dailyDepositLimitUsd:
+        row?.daily_deposit_limit_usd != null ? Number(row.daily_deposit_limit_usd) : null,
+      dailyTicketSpendLimitUsd:
+        row?.daily_ticket_spend_limit_usd != null
+          ? Number(row.daily_ticket_spend_limit_usd)
+          : null,
+    },
+    usage: {
+      depositUsedTodayUsd: roundUsd(Number(row?.deposit_total ?? 0)),
+      ticketSpendUsedTodayUsd: Math.max(0, roundUsd(Number(row?.spend_total ?? 0))),
+      dayStartUtc: start.toISOString(),
+      resetsAt: nextStart.toISOString(),
+    },
   };
 }
 
@@ -88,9 +153,8 @@ export async function checkDepositLimit(
   userId: string | number,
   amountUsd: number,
 ): Promise<LimitBreach | null> {
-  const limits = await loadUserLimits(sql, userId);
+  const { limits, usage } = await loadLimitsAndUsage(sql, userId);
   if (limits.dailyDepositLimitUsd === null) return null;
-  const usage = await loadDailyUsage(sql, userId);
   if (!exceedsDailyLimit(limits.dailyDepositLimitUsd, usage.depositUsedTodayUsd, amountUsd)) {
     return null;
   }
@@ -109,9 +173,8 @@ export async function checkTicketSpendLimit(
   userId: string | number,
   amountUsd: number,
 ): Promise<LimitBreach | null> {
-  const limits = await loadUserLimits(sql, userId);
+  const { limits, usage } = await loadLimitsAndUsage(sql, userId);
   if (limits.dailyTicketSpendLimitUsd === null) return null;
-  const usage = await loadDailyUsage(sql, userId);
   if (!exceedsDailyLimit(limits.dailyTicketSpendLimitUsd, usage.ticketSpendUsedTodayUsd, amountUsd)) {
     return null;
   }

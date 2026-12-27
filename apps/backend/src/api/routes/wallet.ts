@@ -23,11 +23,21 @@ import {
 } from "@/lib/payments/rial";
 import { isUuid, isValidIdempotencyKey, parseJsonBody } from "@/lib/http";
 import { roundUsd } from "@/lib/economics";
-import { dispatchOutbox, enqueueOutbox } from "@/lib/outbox";
+import { dispatchOutboxSoon, enqueueOutbox } from "@/lib/outbox";
 import { fetchActivity, parseActivityQuery, toActivityResponse } from "@/api/routes/activity";
 import { quoteStars } from "@/lib/gapfill";
 import { checkDepositLimit, type LimitBreach } from "@/lib/limits";
 import { isIsoDateString, pageResult, parsePageParams } from "@/lib/pagination";
+import { walletWriteLimiter } from "@/lib/auth/rateLimit";
+import { rateLimit } from "@/api/middleware/rateLimit";
+
+// Item 6: wallet writes bounded per user+IP (30/min) on top of row locks,
+// idempotency and persisted daily limits. 429 shape: see middleware/rateLimit.ts.
+const walletWriteLimit = rateLimit({
+  scope: "wallet-write",
+  limiter: walletWriteLimiter,
+  key: "userIp",
+});
 
 // Shared ?limit=&cursor= parsing for the wallet lists (default 50, max 100,
 // keyset on (created_at, id) desc). Invalid input -> 400, never a silent clamp.
@@ -48,12 +58,17 @@ walletRoute.get("/", requireAuth("read"), async (c) => {
   const parsed = parseActivityQuery((k) => c.req.query(k));
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   const sql = createDbClient(c.env);
-  const [balanceRow] = await sql<{ balance: string }[]>`
-    select coalesce(sum(amount_usd), 0) as balance
-    from wallet_transactions where user_id = ${telegramUser.id}
-    -- cache-bust: now()
-  `;
-  const { rows, nextCursor } = await fetchActivity(sql, telegramUser.id, parsed.value);
+  // Balance (ledger-derived, covering index, never cached) and the activity
+  // page are independent reads: fetch in parallel (item 30). They were
+  // separate snapshots when sequential too; no money decision uses this.
+  const [[balanceRow], { rows, nextCursor }] = await Promise.all([
+    sql<{ balance: string }[]>`
+      select coalesce(sum(amount_usd), 0) as balance
+      from wallet_transactions where user_id = ${telegramUser.id}
+      -- cache-bust: now()
+    `,
+    fetchActivity(sql, telegramUser.id, parsed.value),
+  ]);
   return c.json({
     balanceUsd: Number(balanceRow?.balance ?? 0),
     transactions: rows.map(toActivityResponse),
@@ -83,27 +98,30 @@ walletRoute.get("/", requireAuth("read"), async (c) => {
  * -> { quote: { amountStars, quotedAmountUsd, starsToUsdRate, indicative, expiresAt },
  *      amountStars, quotedAmountUsd, starsToUsdRate, indicative, expiresAt }
  */
-walletRoute.post("/topup/stars/quote", requireAuth("write"), async (c) => {
+walletRoute.post("/topup/stars/quote", requireAuth("write"), walletWriteLimit, async (c) => {
   const body = await parseJsonBody<Record<string, unknown>>(c.req);
   if (!body) return c.json({ error: "invalid_json" }, 400);
   const amount = validateStarsAmount(body.amountStars ?? body.requestedAmount);
   if (!amount.ok) return c.json({ error: amount.error }, 400);
   const sql = createDbClient(c.env);
-  const [quoter] = await sql<{ banned_at: Date | null }[]>`
-    select banned_at from users where telegram_id = ${c.var.telegramUser.id}
-    -- cache-bust: now()
-  `;
+  // Independent reads in parallel (item 30); check order preserved below.
+  const [[quoter], [rateRow]] = await Promise.all([
+    sql<{ banned_at: Date | null }[]>`
+      select banned_at from users where telegram_id = ${c.var.telegramUser.id}
+      -- cache-bust: now()
+    `,
+    sql<{ stars_to_usd_rate: string }[]>`
+      select stars_to_usd_rate from platform_settings where id = true
+      -- cache-bust: now()
+    `,
+  ]);
   if (quoter?.banned_at) return c.json({ error: "account_suspended" }, 403);
-  const [rateRow] = await sql<{ stars_to_usd_rate: string }[]>`
-    select stars_to_usd_rate from platform_settings where id = true
-    -- cache-bust: now()
-  `;
   if (!rateRow) return c.json({ error: "settings_not_seeded" }, 500);
   const quote = quoteStars(amount.stars, Number(rateRow.stars_to_usd_rate));
   return c.json({ quote, ...quote });
 });
 
-walletRoute.post("/topup", requireAuth("write"), async (c) => {
+walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => {
   const telegramUser = c.var.telegramUser;
   const body = await parseJsonBody<Record<string, unknown>>(c.req);
   if (!body) return c.json({ error: "invalid_json" }, 400);
@@ -166,7 +184,7 @@ walletRoute.post("/topup", requireAuth("write"), async (c) => {
     await sql.begin(async (tx) => {
       await enqueueOutbox(tx, { type: "poll_payment_confirmation", topupRequestId: row.id });
     });
-    await dispatchOutbox(sql, c.env).catch((err) => console.error("outbox dispatch", err));
+    dispatchOutboxSoon(sql, c.env);
 
     return c.json({
       requestId: row.id,
@@ -394,7 +412,7 @@ walletRoute.get("/topup/:id", requireAuth("read"), async (c) => {
  * withdrawn twice; admin then marks paid (no further ledger movement) or rejects
  * (exactly-one refund credit). See adminQueues.ts.
  */
-walletRoute.post("/withdrawals", requireAuth("write"), async (c) => {
+walletRoute.post("/withdrawals", requireAuth("write"), walletWriteLimit, async (c) => {
   const telegramUser = c.var.telegramUser;
   const body = await parseJsonBody<Record<string, unknown>>(c.req);
   if (!body) return c.json({ error: "invalid_json" }, 400);
@@ -574,29 +592,33 @@ walletRoute.get("/notifications", requireAuth("read"), async (c) => {
   if (!page) return c.json({ error: "invalid_pagination" }, 400);
   const k = page.cursor;
   const sql = createDbClient(c.env);
-  const rows = await sql<
-    {
-      id: string;
-      type: string;
-      title: string;
-      body: string;
-      status: string;
-      metadata: Record<string, unknown>;
-      read_at: Date | null;
-      created_at: Date;
-    }[]
-  >`
-    select id, type, title, body, status, metadata, read_at, created_at from notifications
-    where user_id = ${c.var.telegramUser.id}
-      ${k ? sql`and (created_at, id) < (${k[0] as string}::timestamptz, ${k[1] as string}::uuid)` : sql``}
-    order by created_at desc, id desc limit ${page.limit + 1}
-    -- cache-bust: now()
-  `;
-  const [unread] = await sql<{ count: string }[]>`
-    select count(*) as count from notifications
-    where user_id = ${c.var.telegramUser.id} and read_at is null
-    -- cache-bust: now()
-  `;
+  // Page + unread count are independent reads (item 30); notifications are
+  // never cached (plan.md NEVER-cache list).
+  const [rows, [unread]] = await Promise.all([
+    sql<
+      {
+        id: string;
+        type: string;
+        title: string;
+        body: string;
+        status: string;
+        metadata: Record<string, unknown>;
+        read_at: Date | null;
+        created_at: Date;
+      }[]
+    >`
+      select id, type, title, body, status, metadata, read_at, created_at from notifications
+      where user_id = ${c.var.telegramUser.id}
+        ${k ? sql`and (created_at, id) < (${k[0] as string}::timestamptz, ${k[1] as string}::uuid)` : sql``}
+      order by created_at desc, id desc limit ${page.limit + 1}
+      -- cache-bust: now()
+    `,
+    sql<{ count: string }[]>`
+      select count(*) as count from notifications
+      where user_id = ${c.var.telegramUser.id} and read_at is null
+      -- cache-bust: now()
+    `,
+  ]);
   const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
     new Date(r.created_at).toISOString(),
     r.id,

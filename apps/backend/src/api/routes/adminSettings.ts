@@ -5,6 +5,7 @@ import type { PlatformSettingsRow } from "@/lib/db/types";
 import { requireAdminAuth } from "@/api/middleware/adminAuth";
 import { parseJsonBody } from "@/lib/http";
 import { writeAdminAudit } from "@/lib/audit";
+import { invalidateSettingsDisplayCache } from "@/lib/displayCache";
 import {
   parsePaymentConfigUpdate,
   paymentConfigFromRow,
@@ -13,6 +14,14 @@ import {
 } from "@/lib/gapfill";
 
 export const adminSettingsRoute = new Hono<{ Bindings: Env }>();
+
+// Item 14: any successful settings/payment-config write invalidates the
+// display rate + payment-config caches immediately (TTL is only the
+// backstop). Money transactions never read those caches.
+adminSettingsRoute.use("*", async (c, next) => {
+  await next();
+  if (c.req.method !== "GET" && c.res.status < 400) invalidateSettingsDisplayCache();
+});
 
 // Unit note: default_margin_pct is stored as a fraction in Postgres (numeric(5,4), e.g. 0.15 --
 // same convention as items.margin_pct, migrations/0001_init.sql) but the admin panel's UI and

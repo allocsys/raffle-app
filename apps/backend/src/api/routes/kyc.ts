@@ -39,10 +39,8 @@ function toResponse(row: KycSubmissionRow) {
 
 kycRoute.get("/", requireAuth("read"), async (c) => {
   const sql = createDbClient(c.env);
-  const [user] = await sql<{ kyc_status: string }[]>`
-    select kyc_status from users where telegram_id = ${c.var.telegramUser.id}
-    -- cache-bust: now()
-  `;
+  // Request-context user row (item 14); KYC queue/status never TTL-cached.
+  const user = await c.var.loadUserRow();
   const [latest] = await sql<KycSubmissionRow[]>`
     select * from kyc_submissions where user_id = ${c.var.telegramUser.id}
     order by created_at desc limit 1

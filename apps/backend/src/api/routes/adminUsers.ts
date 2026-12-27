@@ -12,7 +12,7 @@ import {
   parseBan,
 } from "@/lib/adminControl";
 import { writeAdminAudit } from "@/lib/audit";
-import { dispatchOutbox, enqueueNotification } from "@/lib/outbox";
+import { dispatchOutboxSoon, enqueueNotification } from "@/lib/outbox";
 
 export const adminUsersRoute = new Hono<{ Bindings: Env }>();
 
@@ -33,13 +33,28 @@ interface AdminUserRow {
 }
 
 type Sql = ReturnType<typeof createDbClient>;
-const userSelect = (sql: Sql) => sql`
+// Balance/ticket/referral aggregates as LATERAL joins (item 13) over the
+// covering ledger index — balance is always ledger-derived at read time,
+// never cached. Callers page/filter users FIRST (see list route) so the
+// laterals only run for rows actually returned.
+const userColumns = (sql: Sql) => sql`
   u.telegram_id, u.username, u.first_name, u.last_name, u.language_code,
   u.kyc_status, u.referral_code, u.banned_at, u.ban_reason, u.created_at,
-  coalesce((select sum(amount_usd) from wallet_transactions w
-    where w.user_id = u.telegram_id), 0) as balance_usd,
-  (select count(*) from tickets t where t.user_id = u.telegram_id) as tickets_count,
-  (select count(*) from referrals r where r.referrer_id = u.telegram_id) as referred_count
+  coalesce(bal.balance_usd, 0) as balance_usd,
+  coalesce(tc.tickets_count, 0) as tickets_count,
+  coalesce(rc.referred_count, 0) as referred_count
+`;
+const userAggregates = (sql: Sql) => sql`
+  left join lateral (
+    select sum(amount_usd) as balance_usd
+    from wallet_transactions w where w.user_id = u.telegram_id
+  ) bal on true
+  left join lateral (
+    select count(*) as tickets_count from tickets t where t.user_id = u.telegram_id
+  ) tc on true
+  left join lateral (
+    select count(*) as referred_count from referrals r where r.referrer_id = u.telegram_id
+  ) rc on true
 `;
 
 function toAdminUser(r: AdminUserRow) {
@@ -86,20 +101,27 @@ adminUsersRoute.get("/", requireAdminAuth(), async (c) => {
   const pattern = q ? `%${escapeLike(q)}%` : null;
   const exactId = /^\d{1,19}$/.test(q) ? q : null;
   const rows = await sql<AdminUserRow[]>`
-    select ${userSelect(sql)} from users u
-    where true
-      ${kycStatus ? sql`and u.kyc_status = ${kycStatus}` : sql``}
-      ${
-        pattern
-          ? sql`and (u.username ilike ${pattern} escape '\\'
-                or u.first_name ilike ${pattern} escape '\\'
-                or u.last_name ilike ${pattern} escape '\\'
-                ${exactId ? sql`or u.telegram_id = ${exactId}::bigint` : sql``})`
-          : sql``
-      }
-      ${k ? sql`and (u.created_at, u.telegram_id) < (${k[0] as string}::timestamptz, ${k[1] as string}::bigint)` : sql``}
+    with page as (
+      select telegram_id, username, first_name, last_name, language_code,
+             kyc_status, referral_code, banned_at, ban_reason, created_at
+      from users u
+      where true
+        ${kycStatus ? sql`and u.kyc_status = ${kycStatus}` : sql``}
+        ${
+          pattern
+            ? sql`and (u.username ilike ${pattern} escape '\\'
+                  or u.first_name ilike ${pattern} escape '\\'
+                  or u.last_name ilike ${pattern} escape '\\'
+                  ${exactId ? sql`or u.telegram_id = ${exactId}::bigint` : sql``})`
+            : sql``
+        }
+        ${k ? sql`and (u.created_at, u.telegram_id) < (${k[0] as string}::timestamptz, ${k[1] as string}::bigint)` : sql``}
+      order by u.created_at desc, u.telegram_id desc
+      limit ${page.limit + 1}
+    )
+    select ${userColumns(sql)} from page u
+    ${userAggregates(sql)}
     order by u.created_at desc, u.telegram_id desc
-    limit ${page.limit + 1}
     -- cache-bust: now()
   `;
   const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
@@ -118,28 +140,44 @@ adminUsersRoute.get("/:telegramId", requireAdminAuth(), async (c) => {
   const id = c.req.param("telegramId");
   if (!/^\d{1,19}$/.test(id)) return c.json({ error: "invalid_id" }, 400);
   const sql = createDbClient(c.env);
-  const [row] = await sql<AdminUserRow[]>`
-    select ${userSelect(sql)} from users u where u.telegram_id = ${id}::bigint
+  const [row] = await sql<
+    (AdminUserRow & Record<string, string>)[]
+  >`
+    select ${userColumns(sql)},
+      coalesce(tu.pending_topups, 0) as pending_topups,
+      coalesce(tu.confirmed_topups, 0) as confirmed_topups,
+      coalesce(wd.pending_withdrawals, 0) as pending_withdrawals,
+      coalesce(wd.paid_withdrawals, 0) as paid_withdrawals,
+      coalesce(dw.wins, 0) as wins,
+      coalesce(led.referral_earned_usd, 0) as referral_earned_usd,
+      coalesce(led.ticket_spend_usd, 0) as ticket_spend_usd
+    from users u
+    ${userAggregates(sql)}
+    left join lateral (
+      select count(*) filter (where status = 'pending') as pending_topups,
+             count(*) filter (where status = 'confirmed') as confirmed_topups
+      from wallet_topup_requests where user_id = u.telegram_id
+    ) tu on true
+    left join lateral (
+      select count(*) filter (where status = 'pending') as pending_withdrawals,
+             count(*) filter (where status = 'paid') as paid_withdrawals
+      from withdrawal_requests where user_id = u.telegram_id
+    ) wd on true
+    left join lateral (
+      select count(*) as wins from draws where winner_user_id = u.telegram_id
+    ) dw on true
+    left join lateral (
+      select coalesce(sum(amount_usd) filter (where type = 'referral_bonus'), 0)
+               as referral_earned_usd,
+             coalesce(-sum(amount_usd) filter (where type = 'ticket_purchase'), 0)
+               as ticket_spend_usd
+      from wallet_transactions where user_id = u.telegram_id
+    ) led on true
+    where u.telegram_id = ${id}::bigint
     -- cache-bust: now()
   `;
   if (!row) return c.json({ error: "not_found" }, 404);
-  const [extra] = await sql<Record<string, string>[]>`
-    select
-      (select count(*) from wallet_topup_requests
-        where user_id = ${id}::bigint and status = 'pending') as pending_topups,
-      (select count(*) from wallet_topup_requests
-        where user_id = ${id}::bigint and status = 'confirmed') as confirmed_topups,
-      (select count(*) from withdrawal_requests
-        where user_id = ${id}::bigint and status = 'pending') as pending_withdrawals,
-      (select count(*) from withdrawal_requests
-        where user_id = ${id}::bigint and status = 'paid') as paid_withdrawals,
-      (select count(*) from draws where winner_user_id = ${id}::bigint) as wins,
-      (select coalesce(sum(amount_usd), 0) from wallet_transactions
-        where user_id = ${id}::bigint and type = 'referral_bonus') as referral_earned_usd,
-      (select coalesce(-sum(amount_usd), 0) from wallet_transactions
-        where user_id = ${id}::bigint and type = 'ticket_purchase') as ticket_spend_usd
-    -- cache-bust: now()
-  `;
+  const extra = row;
   const num = (key: string) => Number(extra?.[key] ?? 0);
   return c.json({
     user: {
@@ -255,7 +293,7 @@ adminUsersRoute.post("/:id/adjust-balance", requireAdminAuth(), async (c) => {
     );
   }
   if (!result.replay) {
-    await dispatchOutbox(sql, c.env).catch((err) => console.error("outbox dispatch", err));
+    dispatchOutboxSoon(sql, c.env);
   }
   return c.json({
     userId: result.userId,
@@ -328,7 +366,7 @@ adminUsersRoute.post("/:id/ban", requireAdminAuth(), async (c) => {
   });
   if ("error" in result) return c.json({ error: result.error }, result.status);
   if (result.changed) {
-    await dispatchOutbox(sql, c.env).catch((err) => console.error("outbox dispatch", err));
+    dispatchOutboxSoon(sql, c.env);
   }
   return c.json({
     userId: result.userId,

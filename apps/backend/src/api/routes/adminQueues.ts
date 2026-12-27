@@ -14,7 +14,11 @@ import {
   quoteRialTopup,
 } from "@/lib/payments/rial";
 import { writeAdminAudit } from "@/lib/audit";
-import { dispatchOutbox, enqueueNotification } from "@/lib/outbox";
+import { dispatchOutboxSoon, enqueueNotification } from "@/lib/outbox";
+import {
+  getAdminStatsCached,
+  getAdminStatsTimeseriesCached,
+} from "@/lib/adminStats";
 
 // Sub-routers so the same handlers mount at BOTH /admin/queues/<x> (existing admin app)
 // and /api/admin/<x> (Beta contract). See src/index.ts.
@@ -147,7 +151,7 @@ topupsQueueRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
         },
       });
     });
-    await dispatchOutbox(sql, c.env).catch((err) => console.error("outbox dispatch", err));
+    dispatchOutboxSoon(sql, c.env);
     return c.json({
       ok: true,
       status: "confirmed",
@@ -181,7 +185,7 @@ topupsQueueRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
       metadata: { amountUsd: roundUsd(amountUsd), userId: req.user_id },
     });
   });
-  await dispatchOutbox(sql, c.env).catch((err) => console.error("outbox dispatch", err));
+  dispatchOutboxSoon(sql, c.env);
   return c.json({ ok: true, status: "confirmed", amountUsd: roundUsd(amountUsd), currency: "USD" });
 });
 
@@ -221,7 +225,7 @@ topupsQueueRoute.post("/:id/reject", requireAdminAuth(), async (c) => {
     return { ok: true as const };
   });
   if ("error" in result) return c.json({ error: result.error }, result.status);
-  await dispatchOutbox(sql, c.env).catch((err) => console.error("outbox dispatch", err));
+  dispatchOutboxSoon(sql, c.env);
   return c.json({ ok: true, status: "rejected" });
 });
 
@@ -340,7 +344,7 @@ async function transitionWithdrawal(
     return { ok: true as const, req };
   });
   if ("error" in result) return c.json({ error: result.error }, result.status);
-  await dispatchOutbox(sql, c.env).catch((err) => console.error("outbox dispatch", err));
+  dispatchOutboxSoon(sql, c.env);
   const r = result.req;
   return c.json({
     ok: true,
@@ -440,72 +444,15 @@ async function transitionKyc(
     return { ok: true as const };
   });
   if ("error" in result) return c.json({ error: result.error }, result.status);
-  await dispatchOutbox(sql, c.env).catch((err) => console.error("outbox dispatch", err));
+  dispatchOutboxSoon(sql, c.env);
   return c.json({ ok: true, status: to });
 }
 
 // ---------- Real admin stats (replaces hardcoded mock Overview metrics) ----------
+// Single-pass aggregates behind a 45s TTL cache (item 12, lib/adminStats.ts).
 adminStatsRoute.get("/", requireAdminAuth(), async (c) => {
   const sql = createDbClient(c.env);
-  const [row] = await sql<Record<string, string>[]>`
-    select
-      (select count(*) from users) as total_users,
-      (select count(*) from items where status = 'open') as open_items,
-      (select count(*) from items) as total_items,
-      (select coalesce(sum(tickets_sold), 0) from items) as tickets_sold,
-      (select coalesce(sum(amount_usd), 0) from wallet_transactions
-        where type in ('topup_crypto','topup_stars','topup_irr','topup_manual')) as total_topups_usd,
-      (select coalesce(-sum(amount_usd), 0) from wallet_transactions
-        where type = 'ticket_purchase') as total_ticket_sales_usd,
-      (select coalesce(sum(amount_usd), 0) from wallet_transactions
-        where type = 'payout') as total_payouts_usd,
-      (select coalesce(sum(amount_usd), 0) from wallet_transactions
-        where type = 'refund') as total_refunds_usd,
-      (select coalesce(sum(amount_usd), 0) from wallet_transactions) as wallet_liability_usd,
-      (select count(*) from wallet_topup_requests where status = 'pending' and method = 'manual') as pending_topups,
-      (select count(*) from withdrawal_requests where status = 'pending') as pending_withdrawals,
-      (select coalesce(sum(amount_usd), 0) from withdrawal_requests where status = 'pending') as pending_withdrawals_usd,
-      (select count(*) from kyc_submissions where status = 'pending') as pending_kyc,
-      (select count(*) from referrals) as total_referrals,
-      (select coalesce(sum(amount_rial), 0) from wallet_topup_requests
-        where currency = 'IRR' and status = 'confirmed') as total_topups_rial,
-      (select coalesce(sum(quoted_amount_usd), 0) from wallet_topup_requests
-        where currency = 'IRR' and status = 'confirmed') as total_topups_rial_usd,
-      (select coalesce(sum(amount_rial), 0) from wallet_topup_requests
-        where currency = 'IRR' and status = 'pending') as pending_topups_rial,
-      (select coalesce(sum(amount_rial), 0) from withdrawal_requests
-        where currency = 'IRR' and status = 'paid') as total_withdrawals_paid_rial,
-      (select coalesce(sum(usd_held), 0) from withdrawal_requests
-        where currency = 'IRR' and status = 'paid') as total_withdrawals_paid_rial_usd_held,
-      (select coalesce(sum(amount_rial), 0) from withdrawal_requests
-        where currency = 'IRR' and status = 'pending') as pending_withdrawals_rial
-    -- cache-bust: now()
-  `;
-  const num = (k: string) => Number(row?.[k] ?? 0);
-  return c.json({
-    stats: {
-      totalUsers: num("total_users"),
-      openItems: num("open_items"),
-      totalItems: num("total_items"),
-      ticketsSold: num("tickets_sold"),
-      totalTopupsUsd: num("total_topups_usd"),
-      totalTicketSalesUsd: num("total_ticket_sales_usd"),
-      totalPayoutsUsd: num("total_payouts_usd"),
-      totalRefundsUsd: num("total_refunds_usd"),
-      walletLiabilityUsd: num("wallet_liability_usd"),
-      pendingTopups: num("pending_topups"),
-      pendingWithdrawals: num("pending_withdrawals"),
-      pendingWithdrawalsUsd: num("pending_withdrawals_usd"),
-      pendingKyc: num("pending_kyc"),
-      totalReferrals: num("total_referrals"),
-      totalTopupsRial: num("total_topups_rial"),
-      totalTopupsRialUsd: num("total_topups_rial_usd"),
-      pendingTopupsRial: num("pending_topups_rial"),
-      totalWithdrawalsPaidRial: num("total_withdrawals_paid_rial"),
-      totalWithdrawalsPaidRialUsdHeld: num("total_withdrawals_paid_rial_usd_held"),
-      pendingWithdrawalsRial: num("pending_withdrawals_rial"),
-    },
-  });
+  return c.json({ stats: await getAdminStatsCached(sql) });
 });
 
 // Recent admin audit log entries.
@@ -545,65 +492,5 @@ adminStatsRoute.get("/timeseries", requireAdminAuth(), async (c) => {
     return c.json({ error: "invalid_days" }, 400);
   }
   const sql = createDbClient(c.env);
-  const rows = await sql<Record<string, string>[]>`
-    with buckets as (
-      select generate_series(
-        (now() at time zone 'utc')::date - (${days}::int - 1),
-        (now() at time zone 'utc')::date,
-        interval '1 day'
-      )::date as day
-    )
-    select b.day::text as date,
-      (select count(*) from users u
-        where (u.created_at at time zone 'utc')::date = b.day) as new_users,
-      (select count(*) from items i
-        where (i.created_at at time zone 'utc')::date = b.day) as items_created,
-      (select count(*) from tickets t
-        where (t.created_at at time zone 'utc')::date = b.day) as tickets_sold,
-      (select coalesce(-sum(amount_usd), 0) from wallet_transactions w
-        where w.type = 'ticket_purchase'
-          and (w.created_at at time zone 'utc')::date = b.day) as ticket_sales_usd,
-      (select coalesce(sum(amount_usd), 0) from wallet_transactions w
-        where w.type in ('topup_crypto','topup_stars','topup_irr','topup_manual')
-          and (w.created_at at time zone 'utc')::date = b.day) as topups_usd,
-      (select coalesce(sum(amount_usd), 0) from wallet_transactions w
-        where w.type = 'payout'
-          and (w.created_at at time zone 'utc')::date = b.day) as payouts_usd,
-      (select coalesce(sum(amount_usd), 0) from wallet_transactions w
-        where w.type = 'refund'
-          and (w.created_at at time zone 'utc')::date = b.day) as refunds_usd,
-      (select coalesce(sum(amount_usd), 0) from withdrawal_requests wr
-        where wr.status = 'paid' and wr.reviewed_at is not null
-          and (wr.reviewed_at at time zone 'utc')::date = b.day) as withdrawals_paid_usd,
-      (select count(*) from draws d
-        where d.completed_at is not null
-          and (d.completed_at at time zone 'utc')::date = b.day) as draws_completed,
-      (select coalesce(sum(amount_rial), 0) from wallet_topup_requests t
-        where t.currency = 'IRR' and t.status = 'confirmed' and t.confirmed_at is not null
-          and (t.confirmed_at at time zone 'utc')::date = b.day) as topups_rial,
-      (select coalesce(sum(amount_rial), 0) from withdrawal_requests wr
-        where wr.currency = 'IRR' and wr.status = 'paid' and wr.reviewed_at is not null
-          and (wr.reviewed_at at time zone 'utc')::date = b.day) as withdrawals_paid_rial
-    from buckets b
-    order by b.day asc
-    -- cache-bust: now()
-  `;
-  const num = (r: Record<string, string>, k: string) => Number(r[k] ?? 0);
-  return c.json({
-    days,
-    series: rows.map((r) => ({
-      date: r.date,
-      newUsers: num(r, "new_users"),
-      itemsCreated: num(r, "items_created"),
-      ticketsSold: num(r, "tickets_sold"),
-      ticketSalesUsd: num(r, "ticket_sales_usd"),
-      topupsUsd: num(r, "topups_usd"),
-      payoutsUsd: num(r, "payouts_usd"),
-      refundsUsd: num(r, "refunds_usd"),
-      withdrawalsPaidUsd: num(r, "withdrawals_paid_usd"),
-      drawsCompleted: num(r, "draws_completed"),
-      topupsRial: num(r, "topups_rial"),
-      withdrawalsPaidRial: num(r, "withdrawals_paid_rial"),
-    })),
-  });
+  return c.json({ days, series: await getAdminStatsTimeseriesCached(sql, days) });
 });

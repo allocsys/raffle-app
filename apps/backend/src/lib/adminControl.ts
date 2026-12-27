@@ -235,3 +235,71 @@ export function csvMoney(value: string | number | null | undefined): string {
   const n = Number(value);
   return Number.isFinite(n) ? roundUsd(n).toFixed(2) : "";
 }
+
+/** Header line (with CRLF) for a streamed export; same escaping as toCsv. */
+export function csvHeaderLine(headers: string[]): string {
+  return headers.map(csvCell).join(",") + "\r\n";
+}
+
+/** One chunk of data lines (each CRLF-terminated); empty for no rows. */
+export function csvRowsChunk(rows: unknown[][]): string {
+  return rows.map((row) => row.map(csvCell).join(",") + "\r\n").join("");
+}
+
+export interface CsvExportPage {
+  rows: unknown[][];
+  /** Id of the last row emitted; the next page keysets strictly after it. */
+  lastKey: string | null;
+}
+
+/**
+ * Streamed CSV export (item 12): header first, then one keyset page per
+ * pull, so memory stays at one page instead of the whole export and the
+ * client starts receiving immediately. The row cap is enforced exactly:
+ * at most `rowCap` data rows are emitted (the route determines the
+ * X-Export-Truncated header with a capped count probe before streaming,
+ * since headers precede the body). A fetch failure errors the stream —
+ * a truncated download, never a silently short "complete" file.
+ */
+export function createCsvExportStream(options: {
+  headers: string[];
+  fetchPage: (cursor: string | null, limit: number) => Promise<CsvExportPage>;
+  rowCap: number;
+  batchSize: number;
+}): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  let cursor: string | null = null;
+  let emitted = 0;
+  let headerSent = false;
+  let finished = false;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (finished) {
+        controller.close();
+        return;
+      }
+      if (!headerSent) {
+        headerSent = true;
+        controller.enqueue(encoder.encode(csvHeaderLine(options.headers)));
+        return;
+      }
+      if (emitted >= options.rowCap) {
+        finished = true;
+        controller.close();
+        return;
+      }
+      const want = Math.min(options.batchSize, options.rowCap - emitted);
+      const { rows, lastKey } = await options.fetchPage(cursor, want);
+      if (rows.length > 0) {
+        emitted += rows.length;
+        controller.enqueue(encoder.encode(csvRowsChunk(rows)));
+      }
+      if (rows.length < want || !lastKey) {
+        finished = true;
+        controller.close();
+        return;
+      }
+      cursor = lastKey;
+    },
+  });
+}
