@@ -1,7 +1,7 @@
 import { notificationText } from "@/lib/i18n";
 import { Hono } from "hono";
 import type { Env } from "@/lib/env";
-import type { AppEnv } from "@/lib/appEnv";
+import type { AppEnv, Principal } from "@/lib/appEnv";
 import { db } from "@/lib/db/client";
 import type { ItemRow } from "@/lib/db/types";
 import { itemColumns } from "@/lib/db/columns";
@@ -11,7 +11,7 @@ import { generateDrawSeed, sha256Hex } from "@/lib/draw/fairness";
 import { isHttpsUrl, isUuid } from "@/lib/http";
 import { EMPTY_BODY_SCHEMA, parseSchemaBody, type Schema } from "@/lib/schema";
 import { cursorTimestamp, isCursorTimestamp, pageResult, parsePageParams } from "@/lib/pagination";
-import { writeAdminAudit } from "@/lib/audit";
+import { auditActor, writeAdminAudit } from "@/lib/audit";
 import { normalizeSlug, normalizeTags } from "@/lib/discovery";
 import { decideEnd, decidePause, decideResume } from "@/lib/adminControl";
 import { dispatchOutboxSoon, enqueueNotification, enqueueOutbox } from "@/lib/outbox";
@@ -342,7 +342,7 @@ adminItemsRoute.post("/", requireAdminAuth(), async (c) => {
     `;
     if (created) {
       await writeAdminAudit(tx, {
-        adminId: c.var.admin.sub,
+        ...auditActor(c.var.principal),
         action: "item.create",
         entityType: "item",
         entityId: created.id,
@@ -457,7 +457,7 @@ adminItemsRoute.put("/:id", requireAdminAuth(), async (c) => {
     `;
     if (!item) return { error: "not_found" as const, status: 404 as const };
     await writeAdminAudit(tx, {
-      adminId: c.var.admin.sub,
+      ...auditActor(c.var.principal),
       action: "item.update",
       entityType: "item",
       entityId: id,
@@ -491,7 +491,7 @@ adminItemsRoute.patch("/:id/pause", requireAdminAuth(), async (c) => {
     `;
     if (!item) return { error: "not_found" as const, status: 404 as const };
     await writeAdminAudit(tx, {
-      adminId: c.var.admin.sub,
+      ...auditActor(c.var.principal),
       action: item.is_paused ? "item.pause" : "item.resume",
       entityType: "item",
       entityId: id,
@@ -522,7 +522,7 @@ adminItemsRoute.delete("/:id", requireAdminAuth(), async (c) => {
     await tx`delete from watchlist_items where item_id = ${id}`;
     await tx`delete from items where id = ${id}`;
     await writeAdminAudit(tx, {
-      adminId: c.var.admin.sub,
+      ...auditActor(c.var.principal),
       action: "item.delete",
       entityType: "item",
       entityId: id,
@@ -561,7 +561,7 @@ adminItemsRoute.patch("/:id/featured", requireAdminAuth(), async (c) => {
     `;
     if (!item) return { error: "not_found" as const, status: 404 as const };
     await writeAdminAudit(tx, {
-      adminId: c.var.admin.sub,
+      ...auditActor(c.var.principal),
       action: isFeatured ? "item.feature" : "item.unfeature",
       entityType: "item",
       entityId: id,
@@ -646,7 +646,7 @@ adminItemsRoute.post("/:id/clone", requireAdminAuth(), async (c) => {
     `;
     if (created) {
       await writeAdminAudit(tx, {
-        adminId: c.var.admin.sub,
+        ...auditActor(c.var.principal),
         action: "item.clone",
         entityType: "item",
         entityId: created.id,
@@ -670,7 +670,7 @@ function pauseResumeHandler(action: "pause" | "resume") {
   return async (c: {
     req: { param: (k: string) => string; text: () => Promise<string> };
     env: Env;
-    var: { admin: { sub: string } };
+    var: { admin: { sub: string }; principal?: Principal };
     json: (body: unknown, status?: number) => Response;
   }) => {
     const id = c.req.param("id");
@@ -711,7 +711,7 @@ function pauseResumeHandler(action: "pause" | "resume") {
         }
       }
       await writeAdminAudit(tx, {
-        adminId: c.var.admin.sub,
+        ...auditActor(c.var.principal),
         action: action === "pause" ? "item.pause" : "item.resume",
         entityType: "item",
         entityId: id,
@@ -763,7 +763,7 @@ adminItemsRoute.post("/:id/end", requireAdminAuth(), async (c) => {
       await enqueueOutbox(tx, { type: "execute_draw", itemId: id });
     }
     await writeAdminAudit(tx, {
-      adminId: c.var.admin.sub,
+      ...auditActor(c.var.principal),
       action: "item.end",
       entityType: "item",
       entityId: id,

@@ -30,6 +30,7 @@ import { adminControlRoute } from "@/api/routes/adminControl";
 import { sponsorRoute } from "@/api/routes/sponsor";
 import { publicSponsorsRoute } from "@/api/routes/publicSponsors";
 import { adminSponsorsRoute, adminCampaignsRoute } from "@/api/routes/adminSponsors";
+import { adminAgentTokensRoute } from "@/api/routes/adminAgentTokens";
 import { healthRoute } from "@/api/routes/health";
 import { requestLogger } from "@/lib/logging";
 import { errorEnvelope } from "@/lib/errors";
@@ -118,6 +119,9 @@ app.route("/admin/sponsors", adminSponsorsRoute);
 app.route("/api/admin/sponsors", adminSponsorsRoute);
 app.route("/admin/campaigns", adminCampaignsRoute);
 app.route("/api/admin/campaigns", adminCampaignsRoute);
+// Scoped agent-token management (admin JWT only; agents get 403 here).
+app.route("/admin/agent-tokens", adminAgentTokensRoute);
+app.route("/api/admin/agent-tokens", adminAgentTokensRoute);
 
 app.get("/healthz", (c) => c.text("ok"));
 app.route("/readyz", healthRoute);

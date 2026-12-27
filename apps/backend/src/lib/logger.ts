@@ -46,6 +46,7 @@ export function scrubString(value: string): string {
   let out = value.replace(/([?&][^=\s&]+)=[^\s&]*/g, "$1=<redacted>");
   out = out.replace(/\b[A-Za-z0-9_-]{32,}\b/g, "<redacted>");
   out = out.replace(/\b\d{7,}:[A-Za-z0-9_-]{20,}\b/g, "<redacted>"); // bot-token shape
+  out = out.replace(/\brfa_[A-Za-z0-9_-]+/g, "<redacted>"); // agent-token shape
   return out.length > 500 ? `${out.slice(0, 500)}…` : out;
 }
 

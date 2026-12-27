@@ -14,6 +14,7 @@ import {
   IconSpeakerphone,
   IconSettings,
   IconTicket,
+  IconKey,
 } from "@tabler/icons-react";
 import { useAuth } from "@/lib/auth";
 import {
@@ -36,6 +37,7 @@ import { Settings } from "@/screens/Settings";
 
 const Sponsors = lazy(() => import("@/screens/Sponsors").then((m) => ({ default: m.Sponsors })));
 const Campaigns = lazy(() => import("@/screens/Campaigns").then((m) => ({ default: m.Campaigns })));
+const AgentTokens = lazy(() => import("@/screens/AgentTokens").then((m) => ({ default: m.AgentTokens })));
 
 export type MoreSection =
   | "sponsors"
@@ -44,7 +46,8 @@ export type MoreSection =
   | "activity"
   | "broadcast"
   | "failed"
-  | "export";
+  | "export"
+  | "agent-tokens";
 
 const SECTIONS: Array<{ key: MoreSection; label: string; icon: typeof IconSettings }> = [
   { key: "sponsors", label: "Sponsors", icon: IconSpeakerphone },
@@ -54,6 +57,7 @@ const SECTIONS: Array<{ key: MoreSection; label: string; icon: typeof IconSettin
   { key: "broadcast", label: "Broadcast", icon: IconSpeakerphone },
   { key: "failed", label: "Failed jobs", icon: IconAlertTriangle },
   { key: "export", label: "Export", icon: IconDownload },
+  { key: "agent-tokens", label: "Agent tokens", icon: IconKey },
 ];
 
 export function More({
@@ -129,6 +133,11 @@ export function More({
       {section === "broadcast" && <Broadcast />}
       {section === "failed" && <FailedJobs />}
       {section === "export" && <ExportData />}
+      {section === "agent-tokens" && (
+        <Suspense fallback={<div className="skeleton" style={{ height: 320 }} role="status" aria-label="Loading agent tokens" />}>
+          <AgentTokens />
+        </Suspense>
+      )}
     </div>
   );
 }
