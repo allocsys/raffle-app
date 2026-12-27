@@ -33,6 +33,8 @@ export interface ApplyTopupConfirmationInput {
   /** Rial only: admin-corrected rial amount. USD is recomputed with the SAME
    *  locked rate stored on the request, never the current settings rate. */
   correctedAmountRial?: bigint | null;
+  /** Runs in the crediting transaction (e.g. the admin audit row). */
+  onApplied?: (tx: postgres.TransactionSql) => Promise<void>;
 }
 
 /** Returns true if this call applied the credit, false if it was already resolved. */
@@ -44,7 +46,11 @@ export async function applyTopupConfirmation(
     const [req] = await tx<WalletTopupRequestRow[]>`
       select ${topupColumns(tx)} from wallet_topup_requests where id = ${input.requestId} for update
     `;
-    if (!req || req.status !== "pending") return false;
+    if (!req) return false;
+    // A Stars charge that lands after expiry has still been paid: credit it.
+    const paidLate =
+      req.method === "stars" && req.status === "expired" && Boolean(input.providerChargeId);
+    if (req.status !== "pending" && !paidLate) return false;
 
     // Rial: the credited USD is derived here from amount_rial (or the admin
     // correction) and the LOCKED rate on the row, floored to the cent. The
@@ -146,6 +152,7 @@ export async function applyTopupConfirmation(
         quotedAmountUsd: req.currency === "IRR" ? amountUsd : null,
       },
     });
+    await input.onApplied?.(tx);
     return true;
   });
 }

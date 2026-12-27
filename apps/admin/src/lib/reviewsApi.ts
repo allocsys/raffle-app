@@ -57,6 +57,7 @@ export interface ReviewItem {
   lockedRateTomanPerUsd?: number;
   method?: string;
   receiptReference?: string;
+  receiptUrl?: string;
   destination?: string;
   note?: string;
   userLabel?: string;
@@ -163,6 +164,7 @@ export function normalizeReviewItems(data: unknown, kind: ReviewKind): ReviewIte
           : undefined,
     method: str(raw.method),
     receiptReference: str(raw.receiptReference) ?? str(raw.receipt_reference) ?? str(raw.receiptRef),
+    receiptUrl: str(raw.receiptUrl) ?? str(raw.receipt_url),
     destination: str(raw.destination),
     note: str(raw.note),
     userLabel:

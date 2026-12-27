@@ -401,6 +401,18 @@ adminItemsRoute.put("/:id", requireAdminAuth(), async (c) => {
         message: "Value, ticket price, margin and ticket count are frozen after the first sale.",
       };
     }
+    // Buyers paid for the prize as described: no bait-and-switch after sales.
+    const prizeChanged =
+      existing.title !== fields.title ||
+      (existing.description ?? null) !== (fields.description ?? null) ||
+      (existing.image_url ?? null) !== (fields.imageUrl ?? null);
+    if (prizeChanged && existing.tickets_sold > 0) {
+      return {
+        error: "prize_frozen" as const,
+        status: 409 as const,
+        message: "Title, description and image are frozen after the first sale.",
+      };
+    }
     if (fields.ticketCount < existing.tickets_sold) {
       return {
         error: "ticket_count_below_sold" as const,

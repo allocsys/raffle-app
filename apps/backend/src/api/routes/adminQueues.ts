@@ -219,25 +219,24 @@ topupsQueueRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
       reviewedBy: c.var.admin.sub,
       reviewNote: note,
       correctedAmountRial,
+      onApplied: (tx) =>
+        writeAdminAudit(tx, {
+          adminId: c.var.admin.sub,
+          action: "topup.approve",
+          entityType: "wallet_topup_request",
+          entityId: id,
+          metadata: {
+            amountUsd: quote.usd,
+            currency: "IRR",
+            amountRial: Number(effectiveRial),
+            lockedRateTomanPerUsd: quote.lockedRateTomanPerUsd,
+            quotedAmountUsd: quote.usd,
+            corrected: correctedAmountRial !== null,
+            userId: req.user_id,
+          },
+        }),
     });
     if (!applied) return c.json({ error: "not_pending" }, 409);
-    await sql.begin(async (tx) => {
-      await writeAdminAudit(tx, {
-        adminId: c.var.admin.sub,
-        action: "topup.approve",
-        entityType: "wallet_topup_request",
-        entityId: id,
-        metadata: {
-          amountUsd: quote.usd,
-          currency: "IRR",
-          amountRial: Number(effectiveRial),
-          lockedRateTomanPerUsd: quote.lockedRateTomanPerUsd,
-          quotedAmountUsd: quote.usd,
-          corrected: correctedAmountRial !== null,
-          userId: req.user_id,
-        },
-      });
-    });
     dispatchOutboxSoon(sql, c.env);
     return c.json({
       ok: true,
@@ -263,17 +262,16 @@ topupsQueueRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
     amountUsd: roundUsd(amountUsd),
     reviewedBy: c.var.admin.sub,
     reviewNote: note,
+    onApplied: (tx) =>
+      writeAdminAudit(tx, {
+        adminId: c.var.admin.sub,
+        action: "topup.approve",
+        entityType: "wallet_topup_request",
+        entityId: id,
+        metadata: { amountUsd: roundUsd(amountUsd), userId: req.user_id },
+      }),
   });
   if (!applied) return c.json({ error: "not_pending" }, 409);
-  await sql.begin(async (tx) => {
-    await writeAdminAudit(tx, {
-      adminId: c.var.admin.sub,
-      action: "topup.approve",
-      entityType: "wallet_topup_request",
-      entityId: id,
-      metadata: { amountUsd: roundUsd(amountUsd), userId: req.user_id },
-    });
-  });
   dispatchOutboxSoon(sql, c.env);
   return c.json({ ok: true, status: "confirmed", amountUsd: roundUsd(amountUsd), currency: "USD" });
 });

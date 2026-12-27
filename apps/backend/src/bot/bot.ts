@@ -136,7 +136,8 @@ export function createBot(env: Env) {
       select ${topupColumns(sql)} from wallet_topup_requests
       where provider_ref = ${payment.invoice_payload} and method = 'stars'
     `;
-    if (!request || request.status !== "pending") return;
+    // "expired" still proceeds: Telegram has already taken the Stars.
+    if (!request || (request.status !== "pending" && request.status !== "expired")) return;
 
     // Bind payer / currency / amount to the request (audit P0-3). A mismatch means the
     // payment does not credit this wallet; it is logged for manual reconciliation
@@ -150,7 +151,7 @@ export function createBot(env: Env) {
       {
         userId: request.user_id,
         requestedStars: request.requested_amount ? Number(request.requested_amount) : null,
-        status: request.status,
+        status: "pending",
       },
     );
     if (!binding.ok) {
@@ -180,7 +181,10 @@ export function createBot(env: Env) {
     } catch (err) {
       // Unique charge-id violation = this charge already credited another request.
       reportError(err, { msg: "stars_confirmation_failed", topupRequestId: request.id }, env);
-      return;
+      // Duplicate charge id: already credited. Anything else must fail the
+      // webhook so Telegram redelivers the paid update.
+      if ((err as { code?: string })?.code === "23505") return;
+      throw err;
     }
     dispatchOutboxSoon(sql, env);
   });
