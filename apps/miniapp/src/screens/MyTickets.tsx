@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { IconTicket } from "@tabler/icons-react";
 import { ItemImage } from "@/components/ItemCard";
-import { EmptyState, ErrorState, SkeletonList } from "@/components/ui";
+import { EmptyState, ErrorState } from "@/components/ui";
 import { useLanguage, Num, Countdown } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
 import { normalizeMyTickets, type MyTicketEntry } from "@/lib/contracts";
@@ -18,15 +18,20 @@ interface MyTicketsProps {
 
 type LoadState = "loading" | "ready" | "error" | "unavailable";
 
+// Module-level cache: the tab unmounts on switch, so without this every open
+// replayed skeleton -> cards and the layout jumped. Cached entries render
+// instantly in place; the fetch refreshes silently behind them.
+let cachedEntries: MyTicketEntry[] | null = null;
+
 export function MyTickets({ onSelectItem, onNavigateToFeed }: MyTicketsProps) {
   const { strings } = useLanguage();
-  const [state, setState] = useState<LoadState>("loading");
-  const [entries, setEntries] = useState<MyTicketEntry[]>([]);
+  const [state, setState] = useState<LoadState>(cachedEntries ? "ready" : "loading");
+  const [entries, setEntries] = useState<MyTicketEntry[]>(cachedEntries ?? []);
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    setState("loading");
+    if (!cachedEntries) setState("loading");
     apiFetch("/api/me/tickets")
       .then(async (res) => {
         if (cancelled) return;
@@ -35,7 +40,9 @@ export function MyTickets({ onSelectItem, onNavigateToFeed }: MyTicketsProps) {
           return;
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        setEntries(normalizeMyTickets(await res.json().catch(() => null)));
+        const next = normalizeMyTickets(await res.json().catch(() => null));
+        cachedEntries = next;
+        setEntries(next);
         setState("ready");
       })
       .catch(() => {
@@ -73,7 +80,25 @@ export function MyTickets({ onSelectItem, onNavigateToFeed }: MyTicketsProps) {
         <p style={{ fontSize: 13, color: "var(--text-2)", margin: "4px 0 0" }}>{strings.myTickets.subtitle}</p>
       </div>
 
-      {state === "loading" && <SkeletonList count={2} />}
+      {state === "loading" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }} role="status" aria-label="Loading">
+          {[0, 1].map((i) => (
+            <div key={i} className="stub" aria-hidden="true" style={{ cursor: "default", minHeight: 148 }}>
+              <div className="skeleton" style={{ width: 104, borderRadius: 0 }} />
+              <div className="stub-perf" />
+              <div className="stub-info" style={{ gap: 10 }}>
+                <div className="skeleton" style={{ height: 16, width: "70%" }} />
+                <div className="skeleton" style={{ height: 14, width: "45%" }} />
+                <div style={{ display: "flex", gap: 6 }}>
+                  <div className="skeleton" style={{ height: 24, width: 44, borderRadius: 8 }} />
+                  <div className="skeleton" style={{ height: 24, width: 44, borderRadius: 8 }} />
+                  <div className="skeleton" style={{ height: 24, width: 44, borderRadius: 8 }} />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
       {state === "error" && (
         <ErrorState message={strings.myTickets.loadError} onRetry={() => setReloadKey((k) => k + 1)} />
       )}
@@ -115,7 +140,7 @@ export function MyTickets({ onSelectItem, onNavigateToFeed }: MyTicketsProps) {
                   onSelectItem?.(entry.itemId);
                 }
               }}
-              className="stub screen-enter"
+              className="stub"
             >
               <div className="stub-photo">
                 <ItemImage imageUrl={entry.imageUrl} title={entry.itemTitle} />
