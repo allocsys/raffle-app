@@ -19,6 +19,8 @@ import type { LimitBreach } from "@/lib/limits";
 /** Every error code the API can return. Add new codes here first. */
 export const ERROR_CODES = [
   "account_suspended",
+  "agent_scope_denied",
+  "agent_token_not_found",
   "admin_already_exists",
   "admin_disabled_or_deleted",
   "already_attributed",
@@ -82,6 +84,9 @@ export const ERROR_CODES = [
   "invalid_featured",
   "invalid_from",
   "invalid_full_name",
+  "invalid_agent_token_expiry",
+  "invalid_agent_token_name",
+  "invalid_agent_token_scopes",
   "invalid_id",
   "invalid_idempotency_key",
   "invalid_image_url",
@@ -199,6 +204,8 @@ export const ERROR_MESSAGES: Partial<Record<ErrorCode, string>> = {
   invalid_or_expired_session: "Session is invalid or expired.",
   insufficient_balance: "Insufficient balance.",
   account_suspended: "This account is suspended.",
+  agent_scope_denied: "This agent token does not have the required scope.",
+  agent_token_not_found: "Agent token not found.",
   item_not_found: "Item not found.",
   item_not_open: "This item is not open for ticket purchases.",
   item_paused: "This item is paused.",

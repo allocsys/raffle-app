@@ -234,6 +234,42 @@ details,createdAt}],nextCursor}`.
   capped). No KYC document data, password hashes, session tokens, or provider
   charge IDs; withdrawal destinations included (admin-queue parity).
 
+Scoped agent tokens (migration `0021`, additive + idempotent): a
+long-lived, narrowly-scoped credential for an automated agent, presented
+as `Authorization: Bearer rfa_...` (the `rfa_` prefix distinguishes it
+from an admin JWT; it never satisfies admin-JWT auth elsewhere). Only the
+SHA-256 hash is stored; the raw token is shown exactly once at creation.
+Admin JWT only (agents get `403 agent_scope_denied` here):
+
+- `POST /api/admin/agent-tokens {name, scopes, expiresInDays?}` ->
+  `201 {id,name,scopes,expiresAt,createdAt,lastUsedAt,revokedAt,createdBy,token}`.
+  Name 1-80 chars; scopes a non-empty subset of the four below;
+  `expiresInDays` integer 1-365 or omitted/null for no expiry.
+- `GET /api/admin/agent-tokens` -> `{tokens:[...]}` (never token/hash).
+- `DELETE /api/admin/agent-tokens/:id` -> revoke, idempotent.
+
+Scopes (explicit method+path allowlist, default deny
+`403 agent_scope_denied` with `requiredScope` when the route exists for
+another scope; unknown/revoked/expired token = `401
+invalid_or_expired_token`; 120 req/min/token then `429 rate_limited` +
+`Retry-After`):
+
+- `items:write` — item list/detail, create, edit, pause/resume/end,
+  clone, featured. (Item delete stays admin-only.)
+- `settings:write` — read/write platform settings, payment-config,
+  sponsor-economics.
+- `reports:read` — stats, timeseries, CSV exports, audit log, outbox
+  read. (Outbox requeue stays admin-only.)
+- `queues:read` — read-only topups/withdrawals/KYC/sponsors/campaigns/
+  users lists + details.
+
+Never agent-reachable, whatever the scopes: topup/withdrawal/KYC
+approve/reject, escrow confirm/reject/void/release-share, campaign/
+sponsor approve/reject/ban/unban, adjust-balance, user ban, broadcast,
+token management, admin auth. Agent actions audit-log with
+`actorType:"agent"`, `actorId` = token id, `actorName` = token name
+(`adminId` null); audit reads expose those fields additively.
+
 ## Observability / errors / env (wave-2 group A, items 15/20/21/27)
 
 - **Logger** (`src/lib/logger.ts`): one structured JSON line per event

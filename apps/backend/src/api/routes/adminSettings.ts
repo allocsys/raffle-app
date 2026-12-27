@@ -6,7 +6,7 @@ import type { PlatformSettingsRow } from "@/lib/db/types";
 import { platformSettingsColumns } from "@/lib/db/columns";
 import { requireAdminAuth } from "@/api/middleware/adminAuth";
 import { parseSchemaBody } from "@/lib/schema";
-import { writeAdminAudit } from "@/lib/audit";
+import { actorAdminId, auditActor, writeAdminAudit } from "@/lib/audit";
 import { invalidateSettingsDisplayCache } from "@/lib/displayCache";
 import { sponsorEconomicsFromSettings } from "@/lib/campaigns";
 import type { SponsorEconomicsSettings } from "@/lib/sponsor";
@@ -142,7 +142,6 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
   }
 
   const sql = db(c);
-  const admin = c.var.admin;
   // Optional payment/support config fields ride along with the settings save when
   // the admin UI sends them; the dedicated PUT /payment-config does partial updates.
   let paymentConfig: PaymentConfig | null = null;
@@ -187,13 +186,14 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
           support_url = case when ${paymentConfig !== null} then ${paymentConfig?.supportUrl ?? null} else support_url end,
           support_username = case when ${paymentConfig !== null} then ${paymentConfig?.supportUsername ?? null} else support_username end,
           terms_url = case when ${paymentConfig !== null} then ${paymentConfig?.termsUrl ?? null} else terms_url end,
-          updated_by = ${admin.sub},
+          updated_by = ${actorAdminId(c.var.principal)},
           updated_at = now()
       where id = true
     `;
-    if (sponsorEconomics) await applySponsorEconomics(tx, sponsorEconomics, admin.sub);
+    if (sponsorEconomics)
+      await applySponsorEconomics(tx, sponsorEconomics, actorAdminId(c.var.principal));
     await writeAdminAudit(tx, {
-      adminId: admin.sub,
+      ...auditActor(c.var.principal),
       action: "settings.update",
       entityType: "platform_settings",
       metadata: {
@@ -239,7 +239,6 @@ adminSettingsRoute.put("/payment-config", requireAdminAuth(), async (c) => {
   if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
   const body = parsedBody.body;
   const sql = db(c);
-  const admin = c.var.admin;
   const current = await loadSettingsWithUpdaterName(sql);
   if (!current) return c.json({ error: "settings_not_seeded" }, 500);
   const parsed = parsePaymentConfigUpdate(body, paymentConfigFromRow(current));
@@ -252,12 +251,12 @@ adminSettingsRoute.put("/payment-config", requireAdminAuth(), async (c) => {
           support_url = ${config.supportUrl},
           support_username = ${config.supportUsername},
           terms_url = ${config.termsUrl},
-          updated_by = ${admin.sub},
+          updated_by = ${actorAdminId(c.var.principal)},
           updated_at = now()
       where id = true
     `;
     await writeAdminAudit(tx, {
-      adminId: admin.sub,
+      ...auditActor(c.var.principal),
       action: "settings.payment_config_update",
       entityType: "platform_settings",
       metadata: { changedFields: parsed.changedFields },
@@ -335,7 +334,7 @@ export function parseSponsorEconomicsUpdate(
 async function applySponsorEconomics(
   tx: postgres.TransactionSql,
   economics: SponsorEconomicsSettings,
-  adminId: string,
+  adminId: string | null,
 ): Promise<void> {
   await tx`
     update platform_settings set
@@ -386,9 +385,9 @@ adminSettingsRoute.put("/sponsor-economics", requireAdminAuth(), async (c) => {
   );
   if (!parsed.ok) return c.json({ error: "invalid_sponsor_economics" }, 400);
   await sql.begin(async (tx) => {
-    await applySponsorEconomics(tx, parsed.value, c.var.admin.sub);
+    await applySponsorEconomics(tx, parsed.value, actorAdminId(c.var.principal));
     await writeAdminAudit(tx, {
-      adminId: c.var.admin.sub,
+      ...auditActor(c.var.principal),
       action: "settings.sponsor_economics_update",
       entityType: "platform_settings",
       metadata: { changedFields: parsed.changedFields, sponsorEconomics: parsed.value },

@@ -14,7 +14,7 @@ import {
   type ExportKind,
 } from "@/lib/adminControl";
 import { runBroadcast } from "@/lib/broadcast";
-import { writeAdminAudit } from "@/lib/audit";
+import { auditActor, writeAdminAudit } from "@/lib/audit";
 import { dispatchOutboxSoon } from "@/lib/outbox";
 
 // Mounted at both /api/admin (Beta contract) and /admin (existing admin app):
@@ -45,6 +45,9 @@ adminControlRoute.get("/audit", requireAdminAuth(), async (c) => {
     {
       id: string;
       admin_id: string | null;
+      actor_type: string | null;
+      actor_id: string | null;
+      actor_name: string | null;
       action: string;
       entity_type: string;
       entity_id: string | null;
@@ -53,7 +56,7 @@ adminControlRoute.get("/audit", requireAdminAuth(), async (c) => {
       cursor_ts: string;
     }[]
   >`
-    select id, admin_id, action, entity_type, entity_id, metadata, created_at,
+    select id, admin_id, actor_type, actor_id, actor_name, action, entity_type, entity_id, metadata, created_at,
            to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
     from admin_audit_log
     ${k ? sql`where (created_at, id) < (${k[0] as string}::timestamptz, ${k[1] as string}::uuid)` : sql``}
@@ -68,6 +71,9 @@ adminControlRoute.get("/audit", requireAdminAuth(), async (c) => {
     entries: pageRows.map((r) => ({
       id: r.id,
       adminId: r.admin_id,
+      actorType: r.actor_type,
+      actorId: r.actor_id,
+      actorName: r.actor_name,
       action: r.action,
       targetType: r.entity_type,
       targetId: r.entity_id,
@@ -613,7 +619,7 @@ adminControlRoute.get("/export/:file", requireAdminAuth(), async (c) => {
   const sql = db(c);
   await sql.begin(async (tx) => {
     await writeAdminAudit(tx, {
-      adminId: c.var.admin.sub,
+      ...auditActor(c.var.principal),
       action: "admin.export",
       entityType: "export",
       entityId: kind,

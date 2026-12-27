@@ -628,10 +628,14 @@ adminStatsRoute.get("/audit-log", requireAdminAuth(), async (c) => {
       metadata: unknown;
       created_at: Date;
       username: string | null;
+      actor_type: string | null;
+      actor_id: string | null;
+      actor_name: string | null;
       cursor_ts: string;
     }[]
   >`
     select a.id, a.action, a.entity_type, a.entity_id, a.metadata, a.created_at, ad.username,
+           a.actor_type, a.actor_id, a.actor_name,
            to_char(a.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
     from admin_audit_log a left join admins ad on ad.id = a.admin_id
     ${k ? sql`where (a.created_at, a.id) < (${k[0] as string}::timestamptz, ${k[1] as string}::uuid)` : sql``}
@@ -646,6 +650,9 @@ adminStatsRoute.get("/audit-log", requireAdminAuth(), async (c) => {
     entries: pageRows.map((r) => ({
       id: r.id,
       adminUsername: r.username,
+      actorType: r.actor_type,
+      actorId: r.actor_id,
+      actorName: r.actor_name,
       action: r.action,
       entityType: r.entity_type,
       entityId: r.entity_id,
