@@ -98,7 +98,12 @@ export const TELEGRAM_FETCH_TIMEOUT_MS = 10_000;
  */
 export const telegramFetch: typeof fetch = (input, init) => {
   const timeout = AbortSignal.timeout(TELEGRAM_FETCH_TIMEOUT_MS);
-  const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  // grammY may pass a shim signal that AbortSignal.any rejects
+  // ("signals[0] is not of type AbortSignal") — that sync throw crashed
+  // the process at boot via setChatMenuButton. Only combine real signals.
+  const caller = init?.signal;
+  const signal =
+    caller && caller instanceof AbortSignal ? AbortSignal.any([caller, timeout]) : timeout;
   return fetch(input, { ...init, signal });
 };
 
