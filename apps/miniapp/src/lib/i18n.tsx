@@ -30,6 +30,7 @@ export interface Strings {
   tabs: { feed: string; watchlist: string; tickets: string; wallet: string; profile: string };
   feed: {
     brand: string;
+      tagline: string;
     liveNow: string;
     winnerWall: string;
     wonBadge: string;
@@ -625,6 +626,7 @@ const en: Strings = {
   tabs: { feed: "Feed", watchlist: "Watchlist", tickets: "My tickets", wallet: "Wallet", profile: "Profile" },
   feed: {
     brand: "Spinlet",
+      tagline: "Win prizes from channels you love",
     liveNow: "Live now",
     winnerWall: "Winner wall",
     wonBadge: "won",
@@ -1225,6 +1227,7 @@ const fa: Strings = {
   tabs: { feed: "فید", watchlist: "علاقه‌مندی‌ها", tickets: "بلیت‌های من", wallet: "کیف پول", profile: "پروفایل" },
   feed: {
     brand: "اسپینلت",
+      tagline: "از کانال‌های مورد علاقه‌تان جایزه ببرید",
     liveNow: "در حال برگزاری",
     winnerWall: "دیوار برندگان",
     wonBadge: "برنده",
