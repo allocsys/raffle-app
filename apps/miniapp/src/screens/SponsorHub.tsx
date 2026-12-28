@@ -59,6 +59,17 @@ type SponsorStrings = Strings["sponsor"];
 // the last load instead of flashing skeletons / shifting layout.
 let hubCache: { sponsor: Sponsor | null; campaigns: SponsorCampaign[] } | null = null;
 
+/** Statuses a campaign can only reach after admin approval. */
+const APPROVED_STATUSES: CampaignStatus[] = [
+  "awaiting_escrow",
+  "live",
+  "paused",
+  "completed",
+  "refunded",
+  "cancelled",
+  "expired",
+];
+
 export function SponsorHub({ onBack }: { onBack?: () => void }) {
   const { strings, dir } = useLanguage();
   const t = strings.sponsor;
@@ -133,6 +144,8 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
     void load();
   }, [load, reloadKey]);
 
+  // The earnings dashboard opens once any campaign request has been approved.
+  const dashboardUnlocked = campaigns.some((c) => APPROVED_STATUSES.includes(c.status));
   const needsBalance = campaigns.some((c) => c.status === "awaiting_escrow");
   useEffect(() => {
     if (!needsBalance) return;
@@ -256,12 +269,11 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
           )}
           {(sponsor.status === "approved" || sponsor.status === "banned" || campaigns.length > 0) && (
             <section style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              {(campaigns.length > 0 ||
-                sponsor.totalEarnedUsd != null ||
-                sponsor.escrowLockedUsd != null ||
-                sponsor.pendingShareUsd != null) && (
+              {dashboardUnlocked ? (
                 <EarningsSummary t={t} sponsor={sponsor} campaigns={campaigns} />
-              )}
+              ) : campaigns.length > 0 ? (
+                <p style={mutedStyle}>{t.dashboardLocked}</p>
+              ) : null}
               <SectionHeader>{t.myCampaigns}</SectionHeader>
               {campaignsError && campaigns.length === 0 ? (
                 <ErrorState message={t.campaignsLoadError} onRetry={() => setReloadKey((k) => k + 1)} />

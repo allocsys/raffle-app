@@ -215,3 +215,26 @@ describe("sponsored feed card", () => {
     expect(screen.queryByText("Prize escrowed")).not.toBeInTheDocument();
   });
 });
+
+describe("SponsorHub dashboard gate", () => {
+  it.each([
+    ["pending_review", false],
+    ["rejected", false],
+    ["awaiting_escrow", true],
+  ])("campaign %s -> dashboard shown: %s", async (status, shown) => {
+    mockFetch((url) => {
+      if (url.endsWith("/api/sponsor/me")) {
+        return jsonResponse({ sponsor: { status: "approved", channelUsername: "mychannel" } });
+      }
+      if (url.endsWith("/api/sponsor/campaigns")) {
+        return jsonResponse({ campaigns: [{ id: "c1", title: "Phone draw", prizeValueUsd: 100, status }] });
+      }
+      return jsonResponse({}, 404);
+    });
+    renderHub();
+
+    expect(await screen.findByText("Phone draw")).toBeInTheDocument();
+    expect(screen.queryByText("Earnings summary") != null).toBe(shown);
+    expect(screen.queryByText(/dashboard opens after/) != null).toBe(!shown);
+  });
+});

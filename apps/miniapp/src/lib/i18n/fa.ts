@@ -493,6 +493,7 @@ const strings: Strings = {
     prizesPaidWord: "جایزه پرداخت‌شده",
     viewChannel: "مشاهده کانال",
     newCampaign: "کمپین جدید",
+    dashboardLocked: "داشبورد درآمد پس از تأیید اولین کمپین شما باز می‌شود.",
     myCampaigns: "کمپین‌های من",
     noCampaigns: "هنوز کمپینی ندارید",
     noCampaignsBody: "اولین قرعه‌کشی اسپانسری خود را از بالا درخواست دهید.",

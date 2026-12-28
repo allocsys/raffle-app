@@ -486,6 +486,7 @@ const strings: Strings = {
     prizesPaidWord: "prizes paid",
     viewChannel: "View channel",
     newCampaign: "New campaign",
+    dashboardLocked: "Your earnings dashboard opens after your first campaign is approved.",
     myCampaigns: "My campaigns",
     noCampaigns: "No campaigns yet",
     noCampaignsBody: "Request your first sponsored raffle above.",

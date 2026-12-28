@@ -491,6 +491,7 @@ export interface Strings {
     prizesPaidWord: string;
     viewChannel: string;
     newCampaign: string;
+    dashboardLocked: string;
     myCampaigns: string;
     noCampaigns: string;
     noCampaignsBody: string;
