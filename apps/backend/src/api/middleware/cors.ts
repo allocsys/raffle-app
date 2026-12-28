@@ -20,7 +20,7 @@ export function miniappCors(): MiddlewareHandler<AppEnv> {
     const middleware = cors({
       origin: [...new Set([c.env.MINIAPP_ORIGIN, c.env.ADMIN_ORIGIN, ...KNOWN_APP_ORIGINS])],
       allowHeaders: ["Content-Type", "Authorization", "Idempotency-Key"],
-      allowMethods: ["GET", "POST", "DELETE"],
+      allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     });
     return middleware(c, next);
   };
