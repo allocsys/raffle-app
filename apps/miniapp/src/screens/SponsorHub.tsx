@@ -463,6 +463,44 @@ function ApplyForm({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  // Set to the channel another account holds, to offer moving it here.
+  const [claimedChannel, setClaimedChannel] = useState<string | null>(null);
+  const [confirmMove, setConfirmMove] = useState(false);
+
+  async function moveChannel() {
+    if (!claimedChannel) return;
+    if (!confirmMove) {
+      setConfirmMove(true);
+      return;
+    }
+    setError(null);
+    setSubmitting(true);
+    try {
+      const res = await apiFetch("/api/sponsor/claim-channel", {
+        method: "POST",
+        body: { channel: claimedChannel },
+      });
+      if (!res.ok) {
+        const body = (await res.clone().json().catch(() => null)) as { error?: string } | null;
+        const known: Record<string, string> = {
+          channel_proof_required: t.channelProofRequired,
+          channel_not_owner: t.moveNotOwner,
+          channel_move_blocked: t.moveBlocked,
+        };
+        haptic("warning");
+        setError((body?.error && known[body.error]) || (await errorMessage(res, t, t.moveFailed)));
+        return;
+      }
+      haptic("success");
+      setClaimedChannel(null);
+      onApplied(normalizeSponsor(await res.json().catch(() => null)));
+    } catch {
+      setError(t.moveFailed);
+    } finally {
+      setConfirmMove(false);
+      setSubmitting(false);
+    }
+  }
 
   async function submit() {
     const parsed = parseChannelUsername(username);
@@ -472,6 +510,8 @@ function ApplyForm({
       return;
     }
     setError(null);
+    setClaimedChannel(null);
+    setConfirmMove(false);
     setSubmitting(true);
     try {
       const res = await apiFetch("/api/sponsor/apply", {
@@ -491,6 +531,8 @@ function ApplyForm({
         }
       }
       if (!res.ok) {
+        const body = (await res.clone().json().catch(() => null)) as { error?: string } | null;
+        if (body?.error === "channel_already_claimed") setClaimedChannel(parsed);
         setError(await errorMessage(res, t, t.applyFailed));
         return;
       }
@@ -533,6 +575,14 @@ function ApplyForm({
       <button type="submit" className="btn-gold" disabled={submitting} style={{ width: "100%", fontSize: 15 }}>
         {submitting ? t.applying : (cta ?? t.applyCta)}
       </button>
+      {claimedChannel && (
+        <>
+          <p style={mutedStyle}>{t.moveHint}</p>
+          <button type="button" disabled={submitting} onClick={() => void moveChannel()} style={inputStyle}>
+            {confirmMove ? t.tapToConfirm : t.moveCta}
+          </button>
+        </>
+      )}
     </form>
   );
 }

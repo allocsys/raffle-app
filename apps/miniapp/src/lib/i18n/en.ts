@@ -606,6 +606,12 @@ const strings: Strings = {
     receiptUnderReview: "Your receipt is under review. Don't pay again.",
     errRateLimit: "Too many attempts. Try again later.",
     errClaimed: "Another account already claimed this channel.",
+    moveHint:
+      "Applied from the wrong account? If you own this channel, move it here. Its approval and past campaigns come with it. Wallet balance and tickets stay on the old account.",
+    moveCta: "Move my channel to this account",
+    moveNotOwner: "Only the channel owner can move it.",
+    moveBlocked: "This channel can't be moved right now. Contact support.",
+    moveFailed: "Couldn't move the channel. Try again.",
     errOtherChannel: "This account already sponsors a different channel.",
     errReverify: "Your channel needs to be verified again. Contact support.",
     errLocked: "This campaign has changed. Refresh and try again.",

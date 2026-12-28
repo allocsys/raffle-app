@@ -54,6 +54,7 @@ export interface NotificationTemplateParams {
   campaign_escrow_rejected: { title: string; note: string };
   campaign_voided: { title: string; note: string };
   campaign_cancelled: TitleParams;
+  sponsor_channel_moved: { channel: string };
   campaign_paused: TitleParams;
   campaign_resumed: TitleParams;
   campaign_live: { title: string; escrowUsd: number };

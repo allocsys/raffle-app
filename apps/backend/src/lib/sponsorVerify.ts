@@ -22,6 +22,8 @@ import { telegramFetch } from "@/lib/telegramDelivery";
 export interface ChannelVerificationResult {
   /** True only when BOTH requester-admin and bot-admin are proven. */
   botVerified: boolean;
+  /** True when the requester is the channel owner (creator), not just an admin. */
+  requesterIsOwner?: boolean;
   channelId: number | null;
   channelTitle: string | null;
   subscriberCount: number | null;
@@ -134,6 +136,7 @@ export async function verifyChannelAdmin(input: {
   );
   return {
     botVerified: true,
+    requesterIsOwner: requester.status === "creator",
     channelId: chat.id,
     channelTitle: chat.title ?? null,
     subscriberCount: typeof subscriberCount === "number" ? subscriberCount : null,
