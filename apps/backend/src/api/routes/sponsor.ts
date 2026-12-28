@@ -590,9 +590,9 @@ sponsorRoute.post(
         }
         // A submitted receipt blocks both methods, so escrow is never paid twice.
         if (campaign.escrow_status === "pending_review") {
-            throw new RouteError(409, "escrow_not_awaiting", undefined, {
-              message: "A receipt is already under review for this campaign.",
-            });
+          throw new RouteError(409, "escrow_not_awaiting", undefined, {
+            message: "A receipt is already under review for this campaign.",
+          });
         }
         if (method === "manual") {
           const [dup] = await tx<{ id: string }[]>`
