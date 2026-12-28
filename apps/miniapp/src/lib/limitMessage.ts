@@ -1,3 +1,4 @@
+import { LANGUAGES } from "./i18n/languages";
 // Shared daily-limit error copy (moved out of TopUpDetail so lazy screen
 // chunks do not pull each other in for one helper -- item 19).
 import type { LimitExceeded } from "@/lib/contracts";
@@ -24,7 +25,7 @@ export function limitExceededMessage(
           : limit.resetsAt
         : Date.parse(limit.resetsAt);
     if (Number.isFinite(ms)) {
-      parts.push(`${strings.wallet.limitResetsWord}: ${new Date(ms).toLocaleString(language === "fa" ? "fa-IR" : "en-US")}`);
+      parts.push(`${strings.wallet.limitResetsWord}: ${new Date(ms).toLocaleString(LANGUAGES[language].locale)}`);
     }
   }
   return parts.join(" · ");

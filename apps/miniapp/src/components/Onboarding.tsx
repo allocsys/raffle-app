@@ -3,7 +3,7 @@
 // replayable from Profile. Ticket-stub/gold identity, inline SVG scenes (no
 // plain emoji), EN+FA, RTL-mirrored swipe/dots, animations always on.
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { useLanguage, toPersianDigits } from "@/lib/i18n";
+import { useLanguage, LANGUAGES, LANGUAGE_LIST, type Language } from "@/lib/i18n";
 import { haptic } from "@/lib/telegram";
 import {
   ONBOARDING_CARD_COUNT,
@@ -102,7 +102,7 @@ export function Onboarding({ onClose }: OnboardingProps) {
     }
   }
 
-  const num = (n: number) => (language === "fa" ? toPersianDigits(n) : String(n));
+  const num = (n: number) => LANGUAGES[language].digits(n);
   const stepLabel = t.stepLabel
     .replace("{current}", num(index + 1))
     .replace("{total}", num(ONBOARDING_CARD_COUNT));
@@ -120,6 +120,9 @@ export function Onboarding({ onClose }: OnboardingProps) {
           <span className="ob-brand" aria-hidden="true">
             <img src="/logo.png" alt="" width="34" height="34" style={{ borderRadius: 9 }} />
           </span>
+          <button type="button" className="ob-back" disabled={index === 0} onClick={() => goTo(prevCardIndex(index))}>
+            {t.back}
+          </button>
           <button type="button" className="ob-skip" onClick={skip}>
             {t.skip}
           </button>
@@ -144,9 +147,10 @@ export function Onboarding({ onClose }: OnboardingProps) {
                 key={card.title}
                 className="ob-card"
                 aria-hidden={i !== index}
+                inert={i !== index}
                 aria-label={`${num(i + 1)}. ${card.title}`}
               >
-                <div className="ob-art" aria-hidden="true">
+                <div className="ob-art" aria-hidden={i === 0 ? undefined : true}>
                   {card.art}
                 </div>
                 <h2 className="ob-title">{card.title}</h2>
@@ -371,25 +375,28 @@ function ChannelArt() {
   );
 }
 
-function LanguageArt({ language, onPick }: { language: string; onPick: (l: "en" | "fa") => void }) {
-  const btn = (active: boolean): React.CSSProperties => ({
-    flex: 1, minHeight: 92, borderRadius: 18, cursor: "pointer",
-    border: active ? "2px solid var(--gold)" : "1.5px solid var(--hairline)",
-    background: active ? "var(--bg-accent)" : "var(--card)",
-    color: "var(--text-1)", fontWeight: 800, fontSize: 20,
-    transition: "transform .18s ease, border-color .18s ease, background .18s ease",
-    transform: active ? "scale(1.04)" : "scale(1)",
-  });
+function LanguageArt({ language, onPick }: { language: Language; onPick: (l: Language) => void }) {
   return (
-    <div style={{ display: "flex", gap: 14, width: "100%", padding: "28px 6px" }}>
-      <button type="button" style={btn(language === "en")} onClick={() => onPick("en")} aria-pressed={language === "en"}>
-        English
-        <div style={{ fontSize: 12, fontWeight: 500, color: "var(--text-2)", marginTop: 6 }}>Continue in English</div>
-      </button>
-      <button type="button" style={{ ...btn(language === "fa"), fontFamily: "'Vazirmatn', sans-serif" }} onClick={() => onPick("fa")} aria-pressed={language === "fa"}>
-        فارسی
-        <div style={{ fontSize: 12, fontWeight: 500, color: "var(--text-2)", marginTop: 6 }}>ادامه به فارسی</div>
-      </button>
+    <div className="ob-langs" role="group">
+      {LANGUAGE_LIST.map((l) => (
+        <button
+          key={l.code}
+          type="button"
+          className="ob-lang"
+          data-active={language === l.code}
+          aria-pressed={language === l.code}
+          lang={l.code}
+          dir={l.dir}
+          style={{ fontFamily: l.fontFamily }}
+          onClick={() => onPick(l.code)}
+        >
+          <span>
+            <strong>{l.nativeName}</strong>
+            <small>{l.continueLabel}</small>
+          </span>
+          <span className="ob-lang-mark" aria-hidden="true">{language === l.code ? "✓" : ""}</span>
+        </button>
+      ))}
     </div>
   );
 }

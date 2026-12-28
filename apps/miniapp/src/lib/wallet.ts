@@ -1,3 +1,5 @@
+import { LANGUAGES } from "./i18n/languages";
+import type { Language } from "./i18n/types";
 // Pure wallet helpers (27 Dec 2026 Wallet redesign): pending-request
 // surfacing, flow validation, and toman conversion. Kept free of React/API
 // imports beyond payload types so the rules are unit-testable.
@@ -205,8 +207,8 @@ export function parseAmountInput(raw: string): number {
 }
 
 /** Grouped amount: Persian digits + grouping under fa, Latin under en. */
-export function formatGrouped(value: number, language: "en" | "fa"): string {
-  return new Intl.NumberFormat(language === "fa" ? "fa-IR" : "en-US", {
+export function formatGrouped(value: number, language: Language): string {
+  return new Intl.NumberFormat(LANGUAGES[language].locale, {
     maximumFractionDigits: 0,
   }).format(value);
 }

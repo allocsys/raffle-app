@@ -4,12 +4,28 @@ import { ENDING_SOON_WINDOW_MS, type WatchlistAlertKind } from "@/lib/gapfill";
 import { notificationCategory } from "@/lib/notificationPrefs";
 import { priorityForMessage } from "@/lib/outbox";
 import { notificationExpiresAt } from "@/lib/notificationStaleness";
-import type { LocalizedNotification } from "@/lib/i18n";
+import {
+  LANGUAGES,
+  LANGUAGE_CODES,
+  notificationText,
+  type Language,
+  type LocalizedNotification,
+  type RefundText,
+} from "@/lib/i18n";
 
 // Persian digit glyphs for counts spliced in SQL (fa recipients). Amounts
 // and counts are exact; only digit glyphs change.
-const FA_DIGIT_FROM = "0123456789";
-const FA_DIGIT_TO = "۰۱۲۳۴۵۶۷۸۹";
+const LATIN_DIGITS = "0123456789";
+
+type Fragment = ReturnType<Sql>;
+
+/** CASE over users.language; unset or unknown values get English. */
+function byLanguage(tx: Sql, value: (language: Language) => Fragment) {
+  return LANGUAGE_CODES.filter((l) => l !== "en").reduce<Fragment>(
+    (rest, l) => tx`case when u.language = ${l} then ${value(l)} else ${rest} end`,
+    value("en"),
+  );
+}
 
 // Set-based notification fan-out (best-practices items 4/5). Replaces the
 // per-participant enqueueNotification loops (and their silent 1000-row cap)
@@ -97,8 +113,8 @@ export async function fanOutDrawResultNotifications(
       ), inserted as (
         insert into notifications (user_id, type, title, body, metadata, status, expires_at)
         select c.user_id, ${input.type},
-               case when u.language = 'fa' then ${input.text.fa.title} else ${input.text.en.title} end,
-               case when u.language = 'fa' then ${input.text.fa.body} else ${input.text.en.body} end,
+               ${byLanguage(tx, (l) => tx`${input.text[l].title}::text`)},
+               ${byLanguage(tx, (l) => tx`${input.text[l].body}::text`)},
                ${tx.json(JSON.parse(JSON.stringify(input.metadata)))},
                case when ${deliverableExpr(tx, input.type)} then 'pending' else 'skipped' end,
                ${notificationExpiresAt(input.type)}
@@ -131,10 +147,7 @@ export interface RefundFanoutInput {
   itemId: string;
   /** Body is bodyPrefix + buyer's ticket count + bodySuffix, per buyer
    *  and per recipient language (fa count in Persian digits). */
-  text: {
-    en: { title: string; bodyPrefix: string; bodySuffix: string };
-    fa: { title: string; bodyPrefix: string; bodySuffix: string };
-  };
+  text: Record<Language, RefundText>;
   metadata: Record<string, unknown>;
   chunkSize?: number;
 }
@@ -164,13 +177,13 @@ export async function fanOutRefundNotifications(
       ), inserted as (
         insert into notifications (user_id, type, title, body, metadata, status, expires_at)
         select c.user_id, ${type},
-               case when u.language = 'fa' then ${input.text.fa.title} else ${input.text.en.title} end,
-               case when u.language = 'fa'
-                 then ${input.text.fa.bodyPrefix}
-                      || translate(c.tickets::text, ${FA_DIGIT_FROM}, ${FA_DIGIT_TO})
-                      || ${input.text.fa.bodySuffix}
-                 else ${input.text.en.bodyPrefix} || c.tickets::text || ${input.text.en.bodySuffix}
-               end,
+               ${byLanguage(tx, (l) => tx`${input.text[l].title}::text`)},
+               ${byLanguage(
+                 tx,
+                 (l) => tx`${input.text[l].bodyPrefix}::text
+                   || translate(c.tickets::text, ${LATIN_DIGITS}, ${LANGUAGES[l].digits})
+                   || ${input.text[l].bodySuffix}::text`,
+               )},
                ${tx.json(JSON.parse(JSON.stringify(input.metadata)))},
                case when ${deliverableExpr(tx, type)} then 'pending' else 'skipped' end,
                ${notificationExpiresAt(type)}
@@ -235,6 +248,15 @@ export async function fanOutWatchlistAlerts(
   let claimedTotal = 0;
 
   for (const kind of WATCHLIST_KINDS) {
+    // Templates rendered with placeholders; SQL fills them per row.
+    const watchlist =
+      kind === "ending_soon"
+        ? notificationText("watchlist_ending_soon", { title: "{title}" })
+        : notificationText("watchlist_almost_full", {
+            title: "{title}",
+            ticketsSold: "{sold}" as unknown as number,
+            rerollThreshold: "{needed}" as unknown as number,
+          });
     const type = kind === "ending_soon" ? "watchlist_ending_soon" : "watchlist_almost_full";
     const priority = priorityForMessage({ type: "send_notification", notificationId: "" }, type);
     for (let chunk = 0; chunk < maxChunks; chunk++) {
@@ -268,27 +290,16 @@ export async function fanOutWatchlistAlerts(
           ), inserted as (
             insert into notifications (user_id, type, title, body, metadata, status, expires_at)
             select c.user_id, ${type},
-                   case when u.language = 'fa'
-                     then ${kind === "ending_soon" ? "به‌زودی تمام می‌شود" : "ظرفیت رو به تکمیل است"}
-                     else ${kind === "ending_soon" ? "Ending soon" : "Almost full"}
-                   end,
-                   ${
+                   ${byLanguage(tx, (l) => tx`${watchlist[l].title}::text`)},
+                   ${byLanguage(tx, (l) =>
+                     // {title} is replaced last so an item title can't inject placeholders.
                      kind === "ending_soon"
-                       ? tx`case when u.language = 'fa'
-                               then 'قرعه‌کشی «' || c.title || '» در فهرست پیگیری شما کمتر از یک ساعت دیگر تمام می‌شود.'
-                               else '"' || c.title || '" on your watchlist ends within the hour.'
-                             end`
-                       : tx`case when u.language = 'fa'
-                               then 'ظرفیت قرعه‌کشی «' || c.title || '» در فهرست پیگیری شما رو به تکمیل است ('
-                                    || translate(c.tickets_sold::text, ${FA_DIGIT_FROM}, ${FA_DIGIT_TO})
-                                    || ' از '
-                                    || translate(c.reroll_threshold::text, ${FA_DIGIT_FROM}, ${FA_DIGIT_TO})
-                                    || ' بلیت لازم).'
-                               else '"' || c.title || '" on your watchlist is almost full ('
-                                    || c.tickets_sold::text || '/' || c.reroll_threshold::text
-                                    || ' tickets needed).'
-                             end`
-                   },
+                       ? tx`replace(${watchlist[l].body}::text, '{title}', c.title)`
+                       : tx`replace(replace(replace(${watchlist[l].body}::text,
+                           '{sold}', translate(c.tickets_sold::text, ${LATIN_DIGITS}, ${LANGUAGES[l].digits})),
+                           '{needed}', translate(c.reroll_threshold::text, ${LATIN_DIGITS}, ${LANGUAGES[l].digits})),
+                           '{title}', c.title)`,
+                   )},
                    ${
                      kind === "ending_soon"
                        ? tx`jsonb_build_object('itemId', c.item_id::text, 'kind', ${kind}::text)`
