@@ -54,7 +54,10 @@ export interface NotificationTemplateParams {
   campaign_escrow_rejected: { title: string; note: string };
   campaign_voided: { title: string; note: string };
   campaign_cancelled: TitleParams;
-  sponsor_channel_moved: { channel: string };
+  sponsor_claim_request: { channel: string; requester: string };
+  sponsor_claim_buttons: Record<string, never>;
+  sponsor_claim_decided: { channel: string; approved: boolean };
+  sponsor_claim_result: { result: "approved" | "declined" | "gone" | "blocked" };
   campaign_paused: TitleParams;
   campaign_resumed: TitleParams;
   campaign_live: { title: string; escrowUsd: number };

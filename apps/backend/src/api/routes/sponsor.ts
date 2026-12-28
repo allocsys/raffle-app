@@ -4,7 +4,7 @@
 // auto-approves. Economics/caps are settings-driven; the snapshot locks
 // at campaign approval (see lib/campaigns.ts).
 import { notificationText } from "@/lib/i18n";
-import { writeAdminAudit } from "@/lib/audit";
+import { requestChannelMove } from "@/lib/sponsorClaim";
 import { Hono } from "hono";
 import type { AppEnv } from "@/lib/appEnv";
 import { db } from "@/lib/db/client";
@@ -226,10 +226,8 @@ sponsorRoute.post(
 /**
  * POST /api/sponsor/claim-channel { channel }
  * For someone who applied with the wrong Telegram account: the channel
- * OWNER moves the sponsor profile (approval and past campaigns) to the
- * calling account. Refused while either side is banned or the old profile
- * has a campaign with money in flight. Wallet and tickets do not move.
- * -> { sponsor }
+ * OWNER asks to move the sponsor profile here. The account holding it must
+ * Approve in the bot; see lib/sponsorClaim.ts. -> 202 { pending, expiresAt }
  */
 sponsorRoute.post(
   "/claim-channel",
@@ -246,103 +244,13 @@ sponsorRoute.post(
     const sql = db(c);
     try {
       await assertNotBanned(sql, userId);
-      // Ownership can only be proven through Telegram, so there is no fallback.
-      const proof = sponsorVerificationApiEnabled(c.env)
-        ? await verifyChannelAdmin({
-            botToken: c.env.BOT_TOKEN,
-            channelUsername: channel.username,
-            requesterTelegramId: userId,
-          })
-        : null;
-      if (!proof?.botVerified) {
-        throw new RouteError(403, "channel_proof_required", undefined, {
-          reason: proof?.reason ?? "verification_api_disabled",
-        });
-      }
-      if (!proof.requesterIsOwner) throw new RouteError(403, "channel_not_owner");
-
-      const sponsor = await sql.begin(async (tx) => {
-        const findHolder = () => tx<SponsorRow[]>`
-          select ${sponsorColumns(tx)} from sponsors
-          where lower(channel_username) = lower(${channel.username})
-            and user_id <> ${userId}
-            and (status in ('verified', 'banned')
-              or (status = 'pending' and bot_verified_at is not null))
-        `;
-        const [peek] = await findHolder();
-        if (!peek) throw new RouteError(404, "sponsor_not_found");
-        const oldUserId = Number(peek.user_id);
-        // Lock order: user rows first (money invariant), lowest id first.
-        const users = await tx<{ telegram_id: string; banned_at: Date | null }[]>`
-          select telegram_id, banned_at from users
-          where telegram_id in (${oldUserId}, ${userId})
-          order by telegram_id for update
-        `;
-        await tx`
-          select id from sponsors where user_id in (${oldUserId}, ${userId}) for update
-        `;
-        const [old] = await findHolder();
-        if (!old || Number(old.user_id) !== oldUserId) {
-          throw new RouteError(409, "conflict");
-        }
-        const blocked = (reason: string) =>
-          new RouteError(409, "channel_move_blocked", undefined, { reason });
-        if (old.status === "banned" || users.some((u) => u.banned_at)) throw blocked("banned");
-        // The username may now point at a different channel than the one approved.
-        if (old.channel_id != null && Number(old.channel_id) !== proof.channelId) {
-          throw blocked("channel_changed");
-        }
-        const [busy] = await tx<{ id: string }[]>`
-          select id from campaigns
-          where sponsor_id = ${old.id}
-            and (status in ('awaiting_escrow', 'live')
-              or escrow_status in ('pending_review', 'locked', 'held')
-              or settlement_status = 'held')
-          limit 1
-        `;
-        if (busy) throw blocked("active_campaign");
-
-        // The caller may hold an unused application of their own; it makes way.
-        const own = await loadOwnSponsor(tx as unknown as ReturnType<typeof db>, userId);
-        if (own) {
-          if (own.status === "banned") throw new RouteError(403, "sponsor_banned");
-          const [history] = await tx<{ id: string }[]>`
-            select id from campaigns where sponsor_id = ${own.id} limit 1
-          `;
-          if (own.status === "verified" || history) {
-            throw new RouteError(409, "sponsor_already_applied");
-          }
-          await tx`delete from sponsors where id = ${own.id}`;
-        }
-        const [moved] = await tx<SponsorRow[]>`
-          update sponsors set user_id = ${userId}, channel_id = ${proof.channelId},
-            bot_verified_at = now(), reverify_required = false,
-            verification_code = null, verification_code_expires_at = null,
-            updated_at = now()
-          where id = ${old.id}
-          returning ${sponsorColumns(tx)}
-        `;
-        await writeAdminAudit(tx, {
-          adminId: null,
-          actorType: "system",
-          actorName: `user:${userId}`,
-          action: "sponsor.channel_moved",
-          entityType: "sponsor",
-          entityId: old.id,
-          metadata: { fromUserId: oldUserId, toUserId: userId, channel: channel.username },
-        });
-        await enqueueNotification(tx, {
-          userId: oldUserId,
-          type: "sponsor_channel_moved",
-          text: notificationText("sponsor_channel_moved", { channel: channel.username }),
-          metadata: { sponsorId: old.id },
-        });
-        return moved ?? null;
+      const { expiresAt } = await requestChannelMove(sql, c.env, {
+        channel: channel.username,
+        toUserId: userId,
+        toUsername: c.var.telegramUser.username,
       });
-      if (!sponsor) return c.json({ error: "internal_error" }, 500);
       dispatchOutboxSoon(sql, c.env);
-      const stats = await loadSponsorStats(sql, sponsor.id);
-      return c.json({ sponsor: toSponsorResponse(sponsor, stats) });
+      return c.json({ pending: true, expiresAt: expiresAt.getTime() }, 202);
     } catch (err) {
       if (err instanceof RouteError) return routeErrorResponse(c, err);
       throw err;

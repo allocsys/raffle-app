@@ -176,7 +176,11 @@ async function sendNotification(notificationId: string, env: Env): Promise<void>
     const res = await telegramFetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: n.user_id, text: `${n.title}\n${n.body}` }),
+      body: JSON.stringify({
+        chat_id: n.user_id,
+        text: `${n.title}\n${n.body}`,
+        ...claimKeyboard(n.type, n.metadata),
+      }),
     });
     const data = (await res.json().catch(() => null)) as {
       ok: boolean;
@@ -232,6 +236,22 @@ async function sendNotification(notificationId: string, env: Env): Promise<void>
     `;
     if (attempts < MAX_NOTIFICATION_ATTEMPTS) throw classified; // outbox retry with backoff
   }
+}
+
+/** Approve / Decline buttons for a channel move request (bot.ts handles the tap). */
+function claimKeyboard(type: string, metadata: Record<string, unknown>) {
+  if (type !== "sponsor_claim_request") return {};
+  const id = String(metadata.claimRequestId);
+  return {
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: String(metadata.approveLabel), callback_data: `claim:a:${id}` },
+          { text: String(metadata.declineLabel), callback_data: `claim:d:${id}` },
+        ],
+      ],
+    },
+  };
 }
 
 /**

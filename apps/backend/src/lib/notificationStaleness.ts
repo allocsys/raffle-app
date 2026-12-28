@@ -21,6 +21,8 @@ export const NOTIFICATION_TTL_MS: Record<string, number> = {
   item_ending: 1 * HOUR,
   watchlist_almost_full: 6 * HOUR,
   item_started: 6 * HOUR,
+  // Matches the request's own lifetime (lib/sponsorClaim.ts).
+  sponsor_claim_request: 48 * HOUR,
   // Broadcasts/marketing: stale after a day.
   announcement: 1 * DAY,
   // Draw outcomes stay true and important for a week.

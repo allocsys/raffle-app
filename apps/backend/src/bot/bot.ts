@@ -1,4 +1,5 @@
-import { notificationText } from "@/lib/i18n";
+import { effectiveLanguage, notificationText, pickLocalized } from "@/lib/i18n";
+import { decideChannelMove } from "@/lib/sponsorClaim";
 import { Bot, webhookCallback } from "grammy";
 import { logger, reportError } from "@/lib/logger";
 import type { Env } from "@/lib/env";
@@ -186,6 +187,28 @@ export function createBot(env: Env) {
       if ((err as { code?: string })?.code === "23505") return;
       throw err;
     }
+    dispatchOutboxSoon(sql, env);
+  });
+
+  // Approve / Decline on a request to move this account's channel.
+  bot.callbackQuery(/^claim:([ad]):([0-9a-f-]{36})$/, async (ctx) => {
+    const [, action, requestId] = ctx.match as RegExpMatchArray;
+    const sql = createDbClient(env);
+    const result = await decideChannelMove(sql, env, {
+      requestId: requestId as string,
+      userId: ctx.from.id,
+      approve: action === "a",
+    });
+    const [user] = await sql<{ language: string | null }[]>`
+      select language from users where telegram_id = ${ctx.from.id}
+    `;
+    const reply = pickLocalized(
+      notificationText("sponsor_claim_result", { result }),
+      effectiveLanguage(user?.language),
+    );
+    await ctx.answerCallbackQuery({ text: reply.body, show_alert: true });
+    // A blocked approval keeps its buttons so it can be retried.
+    if (result !== "blocked") await ctx.editMessageReplyMarkup();
     dispatchOutboxSoon(sql, env);
   });
 

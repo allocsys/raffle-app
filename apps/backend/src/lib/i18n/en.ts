@@ -127,9 +127,25 @@ export const en: LanguagePack = {
       title: "Campaign voided",
       body: `"${p.title}" was voided by the platform (${p.note}). Buyers were refunded; escrow is held pending review.`,
     }),
-    sponsor_channel_moved: (p) => ({
-      title: "Channel moved",
-      body: `The owner of @${p.channel} moved it to another account. This account no longer sponsors it. If this wasn't you, contact support.`,
+    sponsor_claim_request: (p) => ({
+      title: "Move your channel?",
+      body: `${p.requester}, the owner of @${p.channel}, wants to move its sponsor profile to their account. If you approve, this account stops sponsoring it. Your wallet and tickets stay. Expires in 48 hours.`,
+    }),
+    sponsor_claim_buttons: () => ({ title: "✅ Approve", body: "❌ Decline" }),
+    sponsor_claim_decided: (p) => ({
+      title: p.approved ? "Channel moved" : "Move declined",
+      body: p.approved
+        ? `@${p.channel} now belongs to this account.`
+        : `The account holding @${p.channel} declined the move.`,
+    }),
+    sponsor_claim_result: (p) => ({
+      title: "Channel move",
+      body: {
+        approved: "Approved. The channel has moved.",
+        declined: "Declined. Nothing changed.",
+        gone: "This request is no longer open.",
+        blocked: "It can't be moved right now. Nothing changed; contact support.",
+      }[p.result],
     }),
     campaign_cancelled: (p) => ({
       title: "Campaign cancelled",

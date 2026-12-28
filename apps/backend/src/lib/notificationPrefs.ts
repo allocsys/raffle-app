@@ -33,6 +33,8 @@ export function notificationCategory(type: string): NotificationCategory {
 }
 
 export function shouldDeliver(type: string, prefs: NotificationPreferences): boolean {
+  // A security question about the account itself: muting cannot hide it.
+  if (type === "sponsor_claim_request") return true;
   return prefs[notificationCategory(type)];
 }
 
