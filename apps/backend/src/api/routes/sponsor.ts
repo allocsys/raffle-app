@@ -270,10 +270,20 @@ sponsorRoute.get("/me", requireAuth("read"), async (c) => {
   const economics = sponsorEconomicsFromSettings(settings);
   const caps = sponsorCaps(economics, sponsor?.first_successful_draw_at != null);
   const stats = sponsor ? await loadSponsorStats(sql, sponsor.id) : undefined;
+  // Same window and statuses the approval route uses for the weekly cap.
+  const [week] = sponsor
+    ? await sql<{ n: string }[]>`
+        select count(*) as n from campaigns
+        where sponsor_id = ${sponsor.id}
+          and status in ('awaiting_escrow','live','settled','refunded','voided')
+          and approved_at >= now() - interval '7 days'
+      `
+    : [];
   return c.json({
     sponsor: sponsor ? toSponsorResponse(sponsor, stats) : null,
     economics: { ...economics, ticketPriceUsd: Number(settings.default_ticket_price_usd) },
     caps,
+    weeklyApproved: Number(week?.n ?? 0),
   });
 });
 

@@ -20,7 +20,8 @@ export interface FeedQuery {
   sort: FeedSort;
 }
 
-const SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+// Any script (e.g. Persian); \u200c is the zero-width non-joiner Persian words use.
+const SLUG_RE = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_\u200c-]{0,63}$/u;
 
 /** Normalise a category/tag slug: lowercase, spaces -> -, strip other punctuation. */
 export function normalizeSlug(raw: unknown): string | null {
@@ -29,9 +30,9 @@ export function normalizeSlug(raw: unknown): string | null {
     .trim()
     .toLowerCase()
     .replace(/\s+/g, "-")
-    .replace(/[^a-z0-9_-]/g, "")
+    .replace(/[^\p{L}\p{M}\p{N}_\u200c-]/gu, "")
     .replace(/-{2,}/g, "-")
-    .replace(/^[-_]+|[-_]+$/g, "");
+    .replace(/^[-_\u200c]+|[-_\u200c]+$/g, "");
   return SLUG_RE.test(slug) ? slug : null;
 }
 

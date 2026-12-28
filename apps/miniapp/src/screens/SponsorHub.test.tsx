@@ -238,3 +238,31 @@ describe("SponsorHub dashboard gate", () => {
     expect(screen.queryByText(/dashboard opens after/) != null).toBe(!shown);
   });
 });
+
+describe("SponsorHub campaign form", () => {
+  it("uses admin limits and explains a rejected request", async () => {
+    mockFetch((url, init) => {
+      if (url.endsWith("/api/sponsor/me")) {
+        return jsonResponse({
+          sponsor: { status: "approved", channelUsername: "mychannel" },
+          economics: { minPrizeUsd: 20, maxPrizeUsd: 500, escrowExpiryHours: 48 },
+          caps: { maxPrizeUsd: 300, weeklyCap: 2 },
+          weeklyApproved: 2,
+        });
+      }
+      if (url.endsWith("/api/sponsor/campaigns")) {
+        if (init?.method === "POST") return jsonResponse({ error: "invalid_category" }, 400);
+        return jsonResponse({ campaigns: [] });
+      }
+      return jsonResponse({}, 404);
+    });
+    renderHub();
+
+    fireEvent.click(await screen.findByRole("button", { name: "New campaign" }));
+    expect(screen.getByText(/within 48 hours/)).toBeInTheDocument();
+    expect(screen.getByText(/Weekly limit reached \(2 of 2\)/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Prize title"), { target: { value: "Phone" } });
+    fireEvent.click(screen.getByRole("button", { name: "Request campaign" }));
+    expect(await screen.findByText(/for the category/)).toBeInTheDocument();
+  });
+});

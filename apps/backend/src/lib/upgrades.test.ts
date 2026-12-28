@@ -55,6 +55,8 @@ describe("discovery parsing", () => {
   it("slug/tag normalisation", () => {
     expect(normalizeSlug("  Phones & Tablets ")).toBe("phones-tablets");
     expect(normalizeSlug("")).toBeNull();
+    expect(normalizeSlug("گوشی موبایل")).toBe("گوشی-موبایل");
+    expect(normalizeSlug("کتاب\u200cها")).toBe("کتاب\u200cها");
     expect(normalizeSlug(42)).toBeNull();
     expect(normalizeTags(["Hot", "hot", "New Arrival"])).toEqual(["hot", "new-arrival"]);
     expect(normalizeTags(Array(11).fill("a"))).toBeNull();

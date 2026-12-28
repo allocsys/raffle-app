@@ -20,7 +20,7 @@ import {
 import { AmountSlider } from "@/components/AmountSlider";
 import { EmptyState, ErrorState, SectionHeader } from "@/components/ui";
 import { apiFetch, newIdempotencyKey } from "@/lib/api";
-import { useLanguage, Countdown, Ltr, Num, type Strings, LANGUAGE_LIST, type Language } from "@/lib/i18n";
+import { useLanguage, Countdown, Ltr, Num, type Strings, LANGUAGE_LIST, type Language, LANGUAGES } from "@/lib/i18n";
 import { formatGrouped } from "@/lib/wallet";
 import {
   campaignSalesProgress,
@@ -39,16 +39,15 @@ import {
   sponsorPrizeCapUsd,
   validateCampaignForm,
   validateManualEscrow,
-  DURATION_MAX_DAYS,
-  DURATION_MIN_DAYS,
-  PRIZE_MAX_USD,
-  PRIZE_MIN_USD,
   type CampaignFormError,
   type CampaignStatus,
   type ShareVariantKind,
   type Sponsor,
   type SponsorCampaign,
   type SponsorQuote,
+  DEFAULT_LIMITS,
+  parseSponsorLimits,
+  type SponsorLimits,
 } from "@/lib/sponsor";
 import { haptic } from "@/lib/telegram";
 import { useNow } from "@/lib/ticker";
@@ -57,6 +56,7 @@ type SponsorStrings = Strings["sponsor"];
 
 // Module cache (Wallet pattern): revisiting the hub renders instantly from
 // the last load instead of flashing skeletons / shifting layout.
+let cachedLimits: SponsorLimits = DEFAULT_LIMITS;
 let hubCache: { sponsor: Sponsor | null; campaigns: SponsorCampaign[] } | null = null;
 
 /** Statuses a campaign can only reach after admin approval. */
@@ -79,6 +79,7 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
   const [loadError, setLoadError] = useState(false);
   const [campaignsError, setCampaignsError] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
+  const [limits, setLimits] = useState<SponsorLimits>(cachedLimits);
   const [balanceUsd, setBalanceUsd] = useState<number | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const mountedRef = useRef(true);
@@ -106,7 +107,10 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
         return;
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const me = normalizeSponsor(await res.json().catch(() => null));
+      const body: unknown = await res.json().catch(() => null);
+      const me = normalizeSponsor(body);
+      cachedLimits = parseSponsorLimits(body);
+      if (mountedRef.current) setLimits(cachedLimits);
       let list: SponsorCampaign[] = hubCache?.campaigns ?? [];
       let listError = false;
       if (me) {
@@ -164,7 +168,10 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
     };
   }, [needsBalance, reloadKey]);
 
-  const capUsd = useMemo(() => sponsorPrizeCapUsd(sponsor, campaigns), [sponsor, campaigns]);
+  const capUsd = useMemo(
+    () => limits.capUsd ?? sponsorPrizeCapUsd(sponsor, campaigns),
+    [limits, sponsor, campaigns],
+  );
 
   function handleApplied(next: Sponsor | null) {
     if (next) {
@@ -233,7 +240,7 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
         <ErrorState message={t.loadError} onRetry={() => setReloadKey((k) => k + 1)} />
       ) : !sponsor ? (
         <>
-          <IntroCard t={t} />
+          <IntroCard t={t} limits={limits} />
           <ApplyForm t={t} onApplied={handleApplied} onUnavailable={() => setUnavailable(true)} />
           <VerificationBox t={t} />
         </>
@@ -263,6 +270,7 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
             <CampaignForm
               t={t}
               capUsd={capUsd}
+              limits={limits}
               onCreated={handleCampaignCreated}
               onUnavailable={() => setUnavailable(true)}
             />
@@ -286,6 +294,7 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
               ) : (
                 campaigns.map((campaign) => (
                   <CampaignCard
+                    escrowHours={limits.escrowHours}
                     key={campaign.id || campaign.title}
                     t={t}
                     campaign={campaign}
@@ -376,7 +385,9 @@ function CopyButton({ text, label, copiedLabel }: { text: string; label: string;
   );
 }
 
-function IntroCard({ t }: { t: SponsorStrings }) {
+function IntroCard({ t, limits }: { t: SponsorStrings; limits: SponsorLimits }) {
+  const { language } = useLanguage();
+  const sharePct = LANGUAGES[language].digits(limits.shareBps / 100);
   return (
     <div style={{ ...cardStyle, background: "var(--gradient-hero)", display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -401,7 +412,7 @@ function IntroCard({ t }: { t: SponsorStrings }) {
         </h3>
       </div>
       <p style={mutedStyle}>{t.introBody}</p>
-      {[t.introEscrow, t.introShare, t.introRefund].map((line) => (
+      {[t.introEscrow, t.introShare.replace("{pct}", sharePct), t.introRefund].map((line) => (
         <p key={line} style={{ ...mutedStyle, display: "flex", gap: 8 }}>
           <IconShieldCheck size={16} stroke={1.75} color="var(--teal-text)" style={{ flexShrink: 0, marginTop: 2 }} />
           <span>{line}</span>
@@ -676,14 +687,18 @@ function SponsorHeader({ t, sponsor }: { t: SponsorStrings; sponsor: Sponsor }) 
 function CampaignForm({
   t,
   capUsd,
+  limits,
   onCreated,
   onUnavailable,
 }: {
   t: SponsorStrings;
   capUsd: number;
+  limits: SponsorLimits;
   onCreated: (campaign: SponsorCampaign | null) => void;
   onUnavailable: () => void;
 }) {
+  const { language } = useLanguage();
+  const num = LANGUAGES[language].digits;
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -698,16 +713,24 @@ function CampaignForm({
 
   const prizeUsd = Number(prizeInput);
   const quote = useMemo(
-    () => quoteCampaign(Number.isFinite(prizeUsd) ? prizeUsd : 0),
-    [prizeUsd],
+    () =>
+      quoteCampaign(
+        Number.isFinite(prizeUsd) ? prizeUsd : 0,
+        limits.ticketPriceUsd,
+        limits.marginPct,
+        limits.shareBps,
+      ),
+    [prizeUsd, limits],
   );
 
   const errorText: Record<CampaignFormError, string> = {
     title: t.errTitle,
     description: t.errDescription,
-    prizeRange: t.errPrizeRange,
+    prizeRange: t.errPrizeRange
+      .replace("{min}", num(limits.minPrizeUsd))
+      .replace("{max}", num(limits.maxPrizeUsd)),
     prizeCap: t.errPrizeCap,
-    duration: t.errDuration,
+    duration: t.errDuration.replace("{min}", num(limits.minDays)).replace("{max}", num(limits.maxDays)),
     category: t.errCategory,
     tags: t.errTags,
   };
@@ -720,6 +743,7 @@ function CampaignForm({
     const result = validateCampaignForm(
       { title, description, prizeUsd, durationDays, category, tagsRaw },
       capUsd,
+      limits,
     );
     if (!result.ok) {
       setErrors(new Set(result.errors));
@@ -746,7 +770,25 @@ function CampaignForm({
         onUnavailable();
         return;
       }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        const messages: Record<string, string> = {
+          sponsor_prize_cap_exceeded: t.errPrizeCap,
+          invalid_prize_value: errorText.prizeRange,
+          invalid_duration: errorText.duration,
+          invalid_title: t.errTitle,
+          invalid_description: t.errDescription,
+          invalid_category: t.errCategory,
+          invalid_tags: t.errTags,
+          sponsor_reverify_required: t.errReverify,
+          sponsor_banned: t.bannedBody,
+          account_suspended: t.bannedBody,
+          sponsor_not_verified: t.errNotVerified,
+        };
+        haptic("warning");
+        setSubmitError(res.status === 429 ? t.errRateLimit : (messages[data?.error ?? ""] ?? t.campaignFailed));
+        return;
+      }
       haptic("success");
       setSubmitted(true);
       onCreated(normalizeCampaign(await res.json().catch(() => null)));
@@ -787,7 +829,7 @@ function CampaignForm({
     >
       <SectionHeader>{t.newCampaign}</SectionHeader>
       <Field id="campaign-title" label={t.formTitle} error={fieldError("title")}>
-        <input id="campaign-title" value={title} maxLength={120} aria-invalid={errors.has("title")} onChange={(e) => setTitle(e.target.value)} style={inputStyle} />
+        <input id="campaign-title" value={title} maxLength={100} placeholder={t.formTitlePlaceholder} aria-invalid={errors.has("title")} onChange={(e) => setTitle(e.target.value)} style={inputStyle} />
       </Field>
       <Field id="campaign-description" label={`${t.formDescription} (${t.optionalWord})`} error={fieldError("description")}>
         <textarea
@@ -803,8 +845,8 @@ function CampaignForm({
           id="campaign-prize"
           type="number"
           inputMode="decimal"
-          min={PRIZE_MIN_USD}
-          max={PRIZE_MAX_USD}
+          min={limits.minPrizeUsd}
+          max={limits.maxPrizeUsd}
           step="1"
           value={prizeInput}
           aria-invalid={errors.has("prizeRange") || errors.has("prizeCap")}
@@ -813,22 +855,22 @@ function CampaignForm({
         />
         <AmountSlider
           value={prizeUsd}
-          min={PRIZE_MIN_USD}
-          max={PRIZE_MAX_USD}
+          min={limits.minPrizeUsd}
+          max={limits.maxPrizeUsd}
           step={5}
           log
           format={(n) => `$${n}`}
           ariaLabel={t.formPrize}
           onChange={(n) => setPrizeInput(String(n))}
         />
-        {capUsd < PRIZE_MAX_USD && <span style={{ fontSize: 11, color: "var(--text-3)", lineHeight: 1.45 }}>{t.capNote}</span>}
+        {capUsd < limits.maxPrizeUsd && <span style={{ fontSize: 11, color: "var(--text-3)", lineHeight: 1.45 }}>{t.capNote.replace("{cap}", num(capUsd))}</span>}
       </Field>
 
       <Field id="campaign-duration" label={`${t.formDuration}: ${durationDays} ${t.daysWord}`} error={fieldError("duration")}>
         <AmountSlider
           value={durationDays}
-          min={DURATION_MIN_DAYS}
-          max={DURATION_MAX_DAYS}
+          min={limits.minDays}
+          max={limits.maxDays}
           step={1}
           format={(n) => `${n}`}
           ariaLabel={t.formDuration}
@@ -861,7 +903,18 @@ function CampaignForm({
         </div>
       </div>
 
-      <QuotePanel t={t} quote={quote} />
+      <p style={mutedStyle}>{t.imageHint}</p>
+
+      <QuotePanel t={t} quote={quote} sharePct={num(limits.shareBps / 100)} />
+
+      {limits.weeklyCap != null && (
+        <p style={limits.weeklyApproved >= limits.weeklyCap ? errorStyle : mutedStyle}>
+          {(limits.weeklyApproved >= limits.weeklyCap ? t.weeklyFull : t.weeklyNote)
+            .replace("{used}", num(limits.weeklyApproved))
+            .replace("{cap}", num(limits.weeklyCap))}
+        </p>
+      )}
+      <p style={mutedStyle}>{t.nextSteps.replace("{hours}", num(limits.escrowHours))}</p>
 
       {submitError && (
         <p role="alert" style={errorStyle}>
@@ -917,7 +970,7 @@ function OutcomeBlock({
   );
 }
 
-function QuotePanel({ t, quote }: { t: SponsorStrings; quote: SponsorQuote }) {
+function QuotePanel({ t, quote, sharePct }: { t: SponsorStrings; quote: SponsorQuote; sharePct: string }) {
   const usd = (n: number) => <Num>${n.toFixed(2)}</Num>;
   return (
     <div
@@ -946,7 +999,7 @@ function QuotePanel({ t, quote }: { t: SponsorStrings; quote: SponsorQuote }) {
         </QuoteRow>
       </div>
 
-      <OutcomeBlock title={t.outcomeSellout} body={t.outcomeSelloutBody}>
+      <OutcomeBlock title={t.outcomeSellout} body={t.outcomeSelloutBody.replace("{pct}", sharePct)}>
         <QuoteRow label={t.youReceiveWord} strong>
           {usd(quote.selloutSponsorTotalUsd)} ({t.netWord} {usd(quote.selloutSponsorNetUsd)})
         </QuoteRow>
@@ -1182,13 +1235,16 @@ function CampaignCard({
   balanceUsd,
   onEscrowDone,
   onUnavailable,
+  escrowHours,
 }: {
   t: SponsorStrings;
+  escrowHours: number;
   campaign: SponsorCampaign;
   balanceUsd: number | null;
   onEscrowDone: () => void;
   onUnavailable: () => void;
 }) {
+  const { language } = useLanguage();
   const { strings } = useLanguage();
   const now = useNow(30_000);
   const share = projectedShareUsd(campaign);
@@ -1288,7 +1344,7 @@ function CampaignCard({
               />
             </p>
           ) : (
-            <p style={{ ...mutedStyle, fontSize: 12 }}>{t.escrowWindowNote}</p>
+            <p style={{ ...mutedStyle, fontSize: 12 }}>{t.escrowWindowNote.replace("{hours}", LANGUAGES[language].digits(escrowHours))}</p>
           )}
           <EscrowPanel
             t={t}

@@ -525,6 +525,14 @@ export interface Strings {
     submittingCampaign: string;
     campaignSubmitted: string;
     campaignFailed: string;
+    formTitlePlaceholder: string;
+    imageHint: string;
+    nextSteps: string;
+    weeklyNote: string;
+    weeklyFull: string;
+    errReverify: string;
+    errNotVerified: string;
+    errRateLimit: string;
     errTitle: string;
     errDescription: string;
     errPrizeRange: string;

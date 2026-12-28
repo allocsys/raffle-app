@@ -102,10 +102,10 @@ const toCents = (usd: number) => Math.round(usd * 100);
 const toUsd = (cents: number) => cents / 100;
 
 /** Split revenue: reimburse escrow up to prize first, surplus 50/50. */
-function splitRevenue(revenueCents: number, prizeCents: number) {
+function splitRevenue(revenueCents: number, prizeCents: number, shareBps: number = 5000) {
   const reimbursement = Math.min(revenueCents, prizeCents);
   const surplus = Math.max(0, revenueCents - prizeCents);
-  const sponsorShare = Math.floor(surplus / 2); // floor cent for the sponsor
+  const sponsorShare = Math.floor((surplus * shareBps) / 10_000); // floor cent for the sponsor
   const platformShare = surplus - sponsorShare;
   return { reimbursement, surplus, sponsorShare, platformShare };
 }
@@ -113,25 +113,27 @@ function splitRevenue(revenueCents: number, prizeCents: number) {
 export function quoteCampaign(
   prizeUsd: number,
   ticketPriceUsd: number = TICKET_PRICE_USD,
+  marginPct: number = SPONSOR_MARGIN_PCT,
+  shareBps: number = 5000,
 ): SponsorQuote {
   const prizeCents = Math.max(0, toCents(Number.isFinite(prizeUsd) ? prizeUsd : 0));
   const priceCents = Math.max(1, toCents(ticketPriceUsd > 0 ? ticketPriceUsd : TICKET_PRICE_USD));
   // Integer-cent arithmetic so $100 x 1.3 is exactly 130 tickets, never 131
   // from a floating-point 130.00000000000003.
-  const ticketCount = Math.ceil((prizeCents * (100 + SPONSOR_MARGIN_PCT)) / (100 * priceCents));
+  const ticketCount = Math.ceil((prizeCents * (100 + marginPct)) / (100 * priceCents));
   const threshold = Math.ceil(prizeCents / priceCents);
 
   const selloutRevenue = ticketCount * priceCents;
-  const sellout = splitRevenue(selloutRevenue, prizeCents);
+  const sellout = splitRevenue(selloutRevenue, prizeCents, shareBps);
   const thresholdRevenue = threshold * priceCents;
-  const atThreshold = splitRevenue(thresholdRevenue, prizeCents);
+  const atThreshold = splitRevenue(thresholdRevenue, prizeCents, shareBps);
   const selloutSponsorTotal = sellout.reimbursement + sellout.sponsorShare;
   const thresholdSponsorTotal = atThreshold.reimbursement + atThreshold.sponsorShare;
 
   return {
     prizeUsd: toUsd(prizeCents),
     ticketPriceUsd: toUsd(priceCents),
-    marginPct: SPONSOR_MARGIN_PCT,
+    marginPct,
     ticketCount,
     threshold,
     escrowDueUsd: toUsd(prizeCents),
@@ -586,20 +588,21 @@ export function parseTags(tagsRaw: string): string[] {
 export function validateCampaignForm(
   input: CampaignFormInput,
   capUsd: number,
+  limits: SponsorLimits = DEFAULT_LIMITS,
 ): { ok: true; tags: string[] } | { ok: false; errors: CampaignFormError[] } {
   const errors: CampaignFormError[] = [];
   const title = input.title.trim();
   if (title.length < 3 || title.length > 100) errors.push("title");
   if (input.description.trim().length > 1000) errors.push("description");
-  if (!Number.isFinite(input.prizeUsd) || input.prizeUsd < PRIZE_MIN_USD || input.prizeUsd > PRIZE_MAX_USD) {
+  if (!Number.isFinite(input.prizeUsd) || input.prizeUsd < limits.minPrizeUsd || input.prizeUsd > limits.maxPrizeUsd) {
     errors.push("prizeRange");
   } else if (input.prizeUsd > capUsd) {
     errors.push("prizeCap");
   }
   if (
     !Number.isInteger(input.durationDays) ||
-    input.durationDays < DURATION_MIN_DAYS ||
-    input.durationDays > DURATION_MAX_DAYS
+    input.durationDays < limits.minDays ||
+    input.durationDays > limits.maxDays
   ) {
     errors.push("duration");
   }
@@ -889,4 +892,55 @@ export function channelPostVariants(
     { kind: "prize", text: posts.prize(post) },
     { kind: "deadline", text: posts.deadline(post) },
   ];
+}
+
+// ---- Admin-configured limits --------------------------------------------
+
+export interface SponsorLimits {
+  minPrizeUsd: number;
+  maxPrizeUsd: number;
+  /** This sponsor's cap; undefined when the server didn't say. */
+  capUsd?: number;
+  minDays: number;
+  maxDays: number;
+  marginPct: number;
+  shareBps: number;
+  ticketPriceUsd: number;
+  escrowHours: number;
+  weeklyCap?: number;
+  weeklyApproved: number;
+}
+
+export const DEFAULT_LIMITS: SponsorLimits = {
+  minPrizeUsd: PRIZE_MIN_USD,
+  maxPrizeUsd: PRIZE_MAX_USD,
+  minDays: DURATION_MIN_DAYS,
+  maxDays: DURATION_MAX_DAYS,
+  marginPct: SPONSOR_MARGIN_PCT,
+  shareBps: 5000,
+  ticketPriceUsd: TICKET_PRICE_USD,
+  escrowHours: 72,
+  weeklyApproved: 0,
+};
+
+/** Reads economics/caps from GET /api/sponsor/me, falling back to defaults. */
+export function parseSponsorLimits(raw: unknown): SponsorLimits {
+  const body = (raw ?? {}) as Record<string, Record<string, unknown> | undefined>;
+  const e = body.economics ?? {};
+  const caps = body.caps ?? {};
+  const num = <T>(v: unknown, fallback: T) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
+  const d = DEFAULT_LIMITS;
+  return {
+    minPrizeUsd: num(e.minPrizeUsd, d.minPrizeUsd),
+    maxPrizeUsd: num(e.maxPrizeUsd, d.maxPrizeUsd),
+    capUsd: num(caps.maxPrizeUsd, undefined),
+    minDays: num(e.minDurationDays, d.minDays),
+    maxDays: num(e.maxDurationDays, d.maxDays),
+    marginPct: num(e.marginPct, d.marginPct),
+    shareBps: num(e.shareBps, d.shareBps),
+    ticketPriceUsd: num(e.ticketPriceUsd, d.ticketPriceUsd),
+    escrowHours: num(e.escrowExpiryHours, d.escrowHours),
+    weeklyCap: num(caps.weeklyCap, undefined),
+    weeklyApproved: num((raw as { weeklyApproved?: unknown } | null)?.weeklyApproved, 0),
+  };
 }
