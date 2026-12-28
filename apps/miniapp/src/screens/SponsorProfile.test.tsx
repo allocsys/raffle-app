@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { SponsorProfile, clearSponsorProfileCacheForTests } from "./SponsorProfile";
 import { Feed } from "./Feed";
 import type { Item } from "@/components/ItemCard";
@@ -141,24 +141,32 @@ describe("Feed sponsored chip", () => {
     );
   }
 
+  const openFilters = () => fireEvent.click(screen.getByRole("button", { name: "Sort and filter" }));
+
   it("Sponsored chip filters, composes with category, aria-pressed tracks state", () => {
     renderFeed([base, sponsored]);
+    openFilters();
     const chip = screen.getByRole("button", { name: "Sponsored" });
     expect(chip).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(chip);
     expect(chip).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText("Channel prize")).toBeInTheDocument();
     expect(screen.queryByText("Platform prize")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show results" }));
     // Category with no sponsored match -> empty state, clear restores all.
     fireEvent.click(screen.getByRole("button", { name: "Tech" }));
     expect(screen.getByText("Channel prize")).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole("button", { name: "All" })[0]); // source-group All
+    openFilters();
+    const sourceGroup = screen.getByRole("group", { name: "Filter by sponsor" });
+    fireEvent.click(within(sourceGroup).getByRole("button", { name: "All" }));
     expect(screen.getByText("Platform prize")).toBeInTheDocument();
   });
 
   it("empty state when no sponsored raffles exist", () => {
     renderFeed([base]);
+    openFilters();
     fireEvent.click(screen.getByRole("button", { name: "Sponsored" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show results" }));
     expect(screen.getByText("No sponsored raffles right now")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(screen.getByText("Platform prize")).toBeInTheDocument();
