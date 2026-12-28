@@ -153,7 +153,7 @@ const TEMPLATES: { [K in NotificationTemplateKey]: Template<K> } = {
       body: `The draw for "${p.title}" is complete. Winning ticket: #${p.ticketNumber}.`,
     },
     fa: {
-      title: "قرعه‌کشی انجام شد (استخر قرعه‌کشی مجدد)",
+      title: "قرعه‌کشی با بلیت کمتر انجام شد",
       body: `قرعه‌کشی «${p.title}» انجام شد. بلیت برنده: شمارهٔ ${faDigits(String(p.ticketNumber))}.`,
     },
   }),
