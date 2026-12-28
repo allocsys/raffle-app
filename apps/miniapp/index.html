@@ -23,9 +23,15 @@
       #splash .glow{position:absolute;width:360px;height:360px;border-radius:50%;background:radial-gradient(circle,rgba(168,85,247,.32),transparent 65%);animation:splash-pulse 2.6s ease-in-out infinite}
       @keyframes splash-pulse{0%,100%{transform:scale(1);opacity:.7}50%{transform:scale(1.16);opacity:1}}
       #splash .mark{width:220px;height:220px;z-index:2;object-fit:contain;mix-blend-mode:screen}
-      #splash .brand{font-size:34px;font-weight:800;letter-spacing:-.5px;z-index:2;animation:splash-rise .7s .25s ease both}
+      #splash .brand{font-size:34px;font-weight:800;letter-spacing:-.5px;line-height:44px;height:44px;display:flex;z-index:2}
       #splash .brand em{font-style:normal;color:#A855F7}
-      @keyframes splash-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+      #splash .reel{position:relative;height:44px;overflow:hidden}
+      #splash .reel>b{visibility:hidden;font-weight:inherit}
+      #splash .reel>span{position:absolute;left:0;right:0;top:0;text-align:center;animation:splash-reel var(--d) .25s cubic-bezier(.3,.1,.25,1) both}
+      #splash .reel i{display:block;height:44px;font-style:normal}
+      #splash .reel i+i{opacity:.55}
+      #splash .reel i:first-child{opacity:1}
+      @keyframes splash-reel{from{transform:translateY(var(--from))}90%{transform:translateY(5px)}to{transform:translateY(0)}}
       #splash .bar{width:180px;height:6px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden;z-index:2}
       #splash .bar i{display:block;height:100%;width:40%;border-radius:99px;background:linear-gradient(90deg,#D8B4FE,#A855F7,#7C3AED);animation:splash-slide 1.2s ease-in-out infinite}
       @keyframes splash-slide{0%{transform:translateX(-110%)}100%{transform:translateX(430%)}}
@@ -34,7 +40,7 @@
     <div id="splash" role="status" aria-label="Loading">
       <div class="glow"></div>
       <video class="mark" src="/splash-ribbon.mp4" poster="/splash-ribbon.jpg" autoplay muted playsinline preload="auto" aria-hidden="true"></video>
-      <div class="brand">Spin<em>Let</em></div>
+      <div class="brand" dir="ltr" role="img" aria-label="SpinLet">Spin<em>Let</em></div>
       <div class="bar"><i></i></div>
       <div class="status" id="splash-status">Shuffling the tickets…</div>
     </div>
@@ -44,6 +50,21 @@
         var stage=document.getElementById("splash");
         var v=stage.querySelector("video");
         if(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches){v.removeAttribute("autoplay");v.removeAttribute("src");v.load();}
+        // Slot-machine wordmark: each letter is a reel that lands left to right.
+        // With reduced motion the plain wordmark above stays as it is.
+        if(!(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches)){
+          var brand=stage.querySelector(".brand"),pool="ABCDEFGHKLMNPRSTXYZ";
+          brand.textContent="";
+          "SpinLet".split("").forEach(function(c,i){
+            var reel=document.createElement(i>3?"em":"span"),n=10+i*3,h="<i>"+c+"</i>";
+            for(var j=0;j<n;j++)h+="<i>"+pool.charAt(Math.random()*pool.length|0)+"</i>";
+            reel.className="reel";
+            reel.innerHTML="<b>"+c+"</b><span>"+h+"</span>";
+            reel.lastChild.style.setProperty("--d",(0.9+i*0.2)+"s");
+            reel.lastChild.style.setProperty("--from",(-n*44)+"px");
+            brand.appendChild(reel);
+          });
+        }
         var stored=null; try{stored=localStorage.getItem("raffle-language");}catch(e){}
         var all=__SPLASH_STRINGS__;
         var code=stored||(navigator.language||"").toLowerCase().split("-")[0];
