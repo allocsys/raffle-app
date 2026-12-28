@@ -19,7 +19,7 @@ interface OnboardingProps {
 }
 
 export function Onboarding({ onClose }: OnboardingProps) {
-  const { language, dir, strings } = useLanguage();
+  const { language, dir, strings, setLanguage } = useLanguage();
   const t = strings.onboarding;
   const [index, setIndex] = useState(0);
   const [dragX, setDragX] = useState(0);
@@ -28,6 +28,7 @@ export function Onboarding({ onClose }: OnboardingProps) {
   const nextButtonRef = useRef<HTMLButtonElement>(null);
 
   const cards = [
+    { title: t.langTitle, body: t.langBody, art: <LanguageArt language={language} onPick={setLanguage} /> },
     { title: t.card1Title, body: t.card1Body, art: <PrizeArt /> },
     { title: t.card2Title, body: t.card2Body, art: <EscrowArt badge={strings.itemCard.escrowed} /> },
     { title: t.card3Title, body: t.card3Body, art: <DrawArt /> },
@@ -367,5 +368,28 @@ function ChannelArt() {
       <rect x="96" y="192" width="128" height="30" rx="15" fill="none" stroke={GOLD} strokeWidth="1.5" />
       <path d="M118 207h84" stroke={GOLD} strokeWidth="5" strokeLinecap="round" />
     </svg>
+  );
+}
+
+function LanguageArt({ language, onPick }: { language: string; onPick: (l: "en" | "fa") => void }) {
+  const btn = (active: boolean): React.CSSProperties => ({
+    flex: 1, minHeight: 92, borderRadius: 18, cursor: "pointer",
+    border: active ? "2px solid var(--gold)" : "1.5px solid var(--hairline)",
+    background: active ? "var(--bg-accent)" : "var(--card)",
+    color: "var(--text-1)", fontWeight: 800, fontSize: 20,
+    transition: "transform .18s ease, border-color .18s ease, background .18s ease",
+    transform: active ? "scale(1.04)" : "scale(1)",
+  });
+  return (
+    <div style={{ display: "flex", gap: 14, width: "100%", padding: "28px 6px" }}>
+      <button type="button" style={btn(language === "en")} onClick={() => onPick("en")} aria-pressed={language === "en"}>
+        English
+        <div style={{ fontSize: 12, fontWeight: 500, color: "var(--text-2)", marginTop: 6 }}>Continue in English</div>
+      </button>
+      <button type="button" style={{ ...btn(language === "fa"), fontFamily: "'Vazirmatn', sans-serif" }} onClick={() => onPick("fa")} aria-pressed={language === "fa"}>
+        فارسی
+        <div style={{ fontSize: 12, fontWeight: 500, color: "var(--text-2)", marginTop: 6 }}>ادامه به فارسی</div>
+      </button>
+    </div>
   );
 }

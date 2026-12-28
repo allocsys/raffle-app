@@ -63,13 +63,13 @@ describe("shouldShowOnboarding", () => {
 });
 
 describe("card navigation", () => {
-  it("has 5 cards and clamps at both ends", () => {
-    expect(ONBOARDING_CARD_COUNT).toBe(5);
+  it("has 6 cards and clamps at both ends", () => {
+    expect(ONBOARDING_CARD_COUNT).toBe(6);
     expect(nextCardIndex(0)).toBe(1);
-    expect(nextCardIndex(4)).toBe(4);
-    expect(prevCardIndex(4)).toBe(3);
+    expect(nextCardIndex(5)).toBe(5);
+    expect(prevCardIndex(5)).toBe(4);
     expect(prevCardIndex(0)).toBe(0);
-    expect(clampCardIndex(99)).toBe(4);
+    expect(clampCardIndex(99)).toBe(5);
     expect(clampCardIndex(-2)).toBe(0);
   });
 });
