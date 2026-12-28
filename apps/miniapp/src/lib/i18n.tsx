@@ -1835,7 +1835,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     }
     void apiFetch("/api/me/language", {
       method: "PUT",
-      body: JSON.stringify({ language }),
+      body: { language },
     }).catch(() => undefined);
   }, [language, dir]);
 
