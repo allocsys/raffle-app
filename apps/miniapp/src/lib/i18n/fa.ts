@@ -487,7 +487,7 @@ const strings: Strings = {
     rejectedBody: "درخواست شما تأیید نشد. می‌توانید مشکل را برطرف و دوباره درخواست دهید.",
     bannedBody: "حساب اسپانسری شما تعلیق شده و کمپین جدید ممکن نیست. سپرده کمپین‌های فعال همچنان محافظت می‌شود.",
     noteLabel: "یادداشت بررسی‌کننده",
-    reapplyCta: "کمپین جدید",
+    reapplyCta: "درخواست دوباره",
     subscribersWord: "مشترک",
     campaignsRunWord: "کمپین برگزار‌شده",
     prizesPaidWord: "جایزه پرداخت‌شده",
