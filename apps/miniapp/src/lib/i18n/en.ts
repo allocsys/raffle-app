@@ -460,7 +460,7 @@ const strings: Strings = {
     channelLabel: "Your channel username or link",
     channelPlaceholder: "@yourchannel or t.me/yourchannel",
     channelInvalid: "Enter a valid channel username (letters, digits, underscores).",
-    applyCta: "Apply as a sponsor",
+    applyCta: "New campaign",
     applying: "Submitting...",
     applyFailed: "Couldn't submit your application. Try again shortly.",
     channelProofRequired: "Add our bot as an admin of your channel, then apply again. You must be an admin of the channel yourself.",

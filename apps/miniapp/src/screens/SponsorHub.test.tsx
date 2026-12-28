@@ -59,12 +59,12 @@ describe("SponsorHub apply flow", () => {
 
     const input = screen.getByLabelText(/Your channel username/);
     fireEvent.change(input, { target: { value: "bad name!" } });
-    fireEvent.click(screen.getByRole("button", { name: "Apply as a sponsor" }));
+    fireEvent.click(screen.getByRole("button", { name: "New campaign" }));
     expect(await screen.findByText(/valid channel username/)).toBeInTheDocument();
     expect(posts).toHaveLength(0);
 
     fireEvent.change(input, { target: { value: "https://t.me/@mychannel" } });
-    fireEvent.click(screen.getByRole("button", { name: "Apply as a sponsor" }));
+    fireEvent.click(screen.getByRole("button", { name: "New campaign" }));
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0].body).toEqual({ channel: "mychannel" });
 
@@ -81,7 +81,7 @@ describe("SponsorHub apply flow", () => {
     fireEvent.change(screen.getByLabelText(/Your channel username/), {
       target: { value: "@mychannel" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Apply as a sponsor" }));
+    fireEvent.click(screen.getByRole("button", { name: "New campaign" }));
     expect(await screen.findByText(/aren't available yet/)).toBeInTheDocument();
   });
 });
