@@ -18,8 +18,7 @@ export async function runCleanup(token: string, sections: string[], password: st
   const res = await apiFetch("/api/admin/cleanup", {
     method: "POST",
     token,
-    body: JSON.stringify({ sections, password, confirm: "DELETE" }),
-    headers: { "Content-Type": "application/json" },
+    body: { sections, password, confirm: "DELETE" },
     timeoutMs: 120_000,
   });
   if (!res.ok) {
