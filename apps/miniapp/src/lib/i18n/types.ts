@@ -616,6 +616,7 @@ export interface Strings {
     moveNotOwner: string;
     moveBlocked: string;
     moveFailed: string;
+    moveRequested: string;
     errOtherChannel: string;
     errReverify: string;
     errLocked: string;

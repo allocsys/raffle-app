@@ -607,11 +607,13 @@ const strings: Strings = {
     errRateLimit: "Too many attempts. Try again later.",
     errClaimed: "Another account already claimed this channel.",
     moveHint:
-      "Applied from the wrong account? If you own this channel, move it here. Its approval and past campaigns come with it. Wallet balance and tickets stay on the old account.",
-    moveCta: "Move my channel to this account",
+      "Applied from the wrong account? If you own this channel, ask to move it here. The other account must approve. Approval and past campaigns move; wallet and tickets don't.",
+    moveCta: "Ask to move my channel here",
     moveNotOwner: "Only the channel owner can move it.",
     moveBlocked: "This channel can't be moved right now. Contact support.",
-    moveFailed: "Couldn't move the channel. Try again.",
+    moveFailed: "Couldn't send the request. Try again.",
+    moveRequested:
+      "Request sent. Open the bot on your other account and tap Approve within 48 hours. No message? Start the bot there, then ask again.",
     errOtherChannel: "This account already sponsors a different channel.",
     errReverify: "Your channel needs to be verified again. Contact support.",
     errLocked: "This campaign has changed. Refresh and try again.",

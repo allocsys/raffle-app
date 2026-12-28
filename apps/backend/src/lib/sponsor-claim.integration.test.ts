@@ -1,6 +1,7 @@
 // The channel owner can move a sponsor profile made with the wrong account.
 import { afterAll, describe, expect, it, vi } from "vitest";
 import postgres from "postgres";
+import { decideChannelMove } from "@/lib/sponsorClaim";
 import { makeTestEnv, request, jsonInit, sessionHeaders } from "@/test/routeHarness";
 
 const owners = new Set<number>();
@@ -43,7 +44,7 @@ suite("sponsor channel move (Postgres integration)", () => {
     await sql.end();
   });
 
-  it("refuses non-owners and live money, then moves the profile and campaigns", async () => {
+  it("moves only after the holding account approves", async () => {
     await sql`insert into users (telegram_id) values (${wrong}), (${main})`;
     const [sponsor] = await sql<{ id: string }[]>`
       insert into sponsors (user_id, channel_username, status, verified_at)
@@ -51,15 +52,39 @@ suite("sponsor channel move (Postgres integration)", () => {
     const [campaign] = await sql<{ id: string }[]>`
       insert into campaigns (sponsor_id, title, prize_value_usd, duration_days, status)
       values (${sponsor!.id}, 'Prize', 10, 3, 'awaiting_escrow') returning id`;
+    const holder = async () => {
+      const [row] = await sql<{ user_id: string }[]>`
+        select user_id from sponsors where id = ${sponsor!.id}`;
+      return Number(row!.user_id);
+    };
+    const pending = async () => {
+      const [row] = await sql<{ id: string }[]>`
+        select id from sponsor_claim_requests
+        where sponsor_id = ${sponsor!.id} and status = 'pending'`;
+      return row!.id;
+    };
+    const decide = (requestId: string, userId: number, approve: boolean) =>
+      decideChannelMove(sql, env, { requestId, userId, approve });
 
     expect((await claim()).json.error).toBe("channel_not_owner");
     owners.add(main);
     expect((await claim()).json.error).toBe("channel_move_blocked");
-
     await sql`update campaigns set status = 'cancelled' where id = ${campaign!.id}`;
-    expect((await claim()).status).toBe(200);
-    const [row] = await sql<{ user_id: string }[]>`
-      select user_id from sponsors where id = ${sponsor!.id}`;
-    expect(Number(row!.user_id)).toBe(main);
+
+    expect((await claim()).status).toBe(202);
+    expect(await holder()).toBe(wrong);
+    const first = await pending();
+    expect(await decide(first, main, true)).toBe("gone"); // requester cannot self-approve
+    expect(await decide(first, wrong, false)).toBe("declined");
+    expect(await decide(first, wrong, true)).toBe("gone");
+    expect(await holder()).toBe(wrong);
+
+    expect((await claim()).status).toBe(202);
+    const second = await pending();
+    owners.delete(main);
+    expect(await decide(second, wrong, true)).toBe("blocked");
+    owners.add(main);
+    expect(await decide(second, wrong, true)).toBe("approved");
+    expect(await holder()).toBe(main);
   });
 });

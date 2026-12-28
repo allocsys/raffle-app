@@ -34,7 +34,7 @@ export const CLEANUP_SECTIONS: Record<string, Section> = {
   sponsors: {
     label: "Sponsors",
     description: "Sponsor applications and channels",
-    tables: ["sponsors"],
+    tables: ["sponsors", "sponsor_claim_requests"],
     requires: ["listings"],
   },
   kyc: {

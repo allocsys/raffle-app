@@ -466,6 +466,7 @@ function ApplyForm({
   // Set to the channel another account holds, to offer moving it here.
   const [claimedChannel, setClaimedChannel] = useState<string | null>(null);
   const [confirmMove, setConfirmMove] = useState(false);
+  const [moveRequested, setMoveRequested] = useState(false);
 
   async function moveChannel() {
     if (!claimedChannel) return;
@@ -492,8 +493,7 @@ function ApplyForm({
         return;
       }
       haptic("success");
-      setClaimedChannel(null);
-      onApplied(normalizeSponsor(await res.json().catch(() => null)));
+      setMoveRequested(true);
     } catch {
       setError(t.moveFailed);
     } finally {
@@ -512,6 +512,7 @@ function ApplyForm({
     setError(null);
     setClaimedChannel(null);
     setConfirmMove(false);
+    setMoveRequested(false);
     setSubmitting(true);
     try {
       const res = await apiFetch("/api/sponsor/apply", {
@@ -575,6 +576,11 @@ function ApplyForm({
       <button type="submit" className="btn-gold" disabled={submitting} style={{ width: "100%", fontSize: 15 }}>
         {submitting ? t.applying : (cta ?? t.applyCta)}
       </button>
+      {moveRequested && (
+        <p role="status" style={mutedStyle}>
+          {t.moveRequested}
+        </p>
+      )}
       {claimedChannel && (
         <>
           <p style={mutedStyle}>{t.moveHint}</p>
