@@ -326,3 +326,7 @@ body {
 .ob-dot span { transition: width 0.3s ease, background 0.3s ease; }
 .ob-channel { width: 100%; min-height: 48px; margin-top: 8px; border-radius: var(--radius-sm); border: 1.5px solid var(--gold); background: transparent; color: var(--gold-text); font-weight: 700; font-size: 15px; cursor: pointer; }
 .ob-channel:active { transform: scale(0.98); }
+
+/* Persian typography (persian-writing skill): Vazirmatn for FA, looser leading */
+[dir="rtl"] body, [lang="fa"] { font-family: 'Vazirmatn', 'Inter', system-ui, sans-serif; }
+[dir="rtl"] { line-height: 1.7; }
