@@ -2,7 +2,7 @@
 // intro splash settles; replayable from Profile. Pure logic lives here so the
 // flag/navigation/swipe rules are unit-testable without rendering.
 
-export const ONBOARDING_CARD_COUNT = 5;
+export const ONBOARDING_CARD_COUNT = 6;
 /** Versioned so a future tutorial revision can re-show by bumping to :v2. */
 export const ONBOARDING_STORAGE_KEY = "raffle-onboarding:v2";
 /** Horizontal drag distance (px) that counts as a swipe rather than a tap. */
