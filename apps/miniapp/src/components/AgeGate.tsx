@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { AGE_REQUIRED_EVENT, apiFetch } from "@/lib/api";
-import { useLanguage } from "@/lib/i18n";
+import { LANGUAGES, useLanguage } from "@/lib/i18n";
 
 /** Opens when the API refuses a purchase/withdrawal for lack of an 18+ declaration. */
 export function AgeGate() {
@@ -17,24 +17,7 @@ export function AgeGate() {
   }, []);
 
   if (!open) return null;
-  const t =
-    language === "fa"
-      ? {
-          title: "تأیید سن",
-          label: "تأیید می‌کنم که ۱۸ سال یا بیشتر دارم.",
-          body: "پس از تأیید، دوباره امتحان کنید.",
-          ok: "تأیید",
-          cancel: "انصراف",
-          error: "ثبت نشد. دوباره امتحان کنید.",
-        }
-      : {
-          title: "Confirm your age",
-          label: "I confirm that I am 18 or older.",
-          body: "After confirming, try again.",
-          ok: "Confirm",
-          cancel: "Cancel",
-          error: "Couldn't save. Try again.",
-        };
+  const t = LANGUAGES[language].ageGate;
 
   async function confirm() {
     setBusy(true);

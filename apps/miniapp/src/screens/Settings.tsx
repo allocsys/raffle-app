@@ -10,7 +10,7 @@ import {
   IconBell, IconChevronRight, IconFileText, IconHeadset, IconLanguage,
   IconPlayerPlay, IconShieldCheck, IconSpeakerphone, IconUsers, IconWallet,
 } from "@tabler/icons-react";
-import { useLanguage, Num } from "@/lib/i18n";
+import { useLanguage, Num, LANGUAGES, LANGUAGE_LIST } from "@/lib/i18n";
 import { getTelegramUser, haptic } from "@/lib/telegram";
 import { apiFetch } from "@/lib/api";
 import { normalizeKycStatus, type KycStatus } from "@/screens/Kyc";
@@ -168,7 +168,7 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTut
           {memberSince != null && (
             <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
               {strings.settings.memberSince}{" "}
-              <Num>{new Date(memberSince).toLocaleDateString(language === "fa" ? "fa-IR" : "en-US", { year: "numeric", month: "short" })}</Num>
+              <Num>{new Date(memberSince).toLocaleDateString(LANGUAGES[language].locale, { year: "numeric", month: "short" })}</Num>
             </span>
           )}
         </div>
@@ -248,8 +248,9 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTut
           </div>
           <div role="group" aria-label={strings.settings.language}
             style={{ marginTop: 10, display: "flex", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", overflow: "hidden" }}>
-            <LanguagePillButton active={language === "en"} onClick={() => { haptic("select"); setLanguage("en"); }} label={strings.settings.english} />
-            <LanguagePillButton active={language === "fa"} onClick={() => { haptic("select"); setLanguage("fa"); }} label={strings.settings.persian} />
+            {LANGUAGE_LIST.map((l) => (
+              <LanguagePillButton key={l.code} active={language === l.code} onClick={() => { haptic("select"); setLanguage(l.code); }} label={l.nativeName} />
+            ))}
           </div>
         </div>
         <NotificationsRow chevron={chevron} />
@@ -593,7 +594,7 @@ function LimitsSection() {
                       ? limits.resetsAt * 1000
                       : limits.resetsAt
                     : Date.parse(limits.resetsAt),
-                ).toLocaleString(language === "fa" ? "fa-IR" : "en-US")}
+                ).toLocaleString(LANGUAGES[language].locale)}
               </Num>
             </p>
           )}
@@ -678,8 +679,8 @@ function LimitField({
       />
       {pending && (
         <span role="status" style={{ fontSize: 12, color: "var(--gold-text)" }}>
-          {language === "fa" ? "از تاریخ " : "From "}
-          <Num>{new Date(pending.effectiveAt).toLocaleString(language === "fa" ? "fa-IR" : "en-US")}</Num>
+          {strings.settings.fromWord}{" "}
+          <Num>{new Date(pending.effectiveAt).toLocaleString(LANGUAGES[language].locale)}</Num>
           {": "}
           {pending.valueUsd == null ? strings.settings.noLimitWord : <Num>${pending.valueUsd.toFixed(2)}</Num>}
         </span>

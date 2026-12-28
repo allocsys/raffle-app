@@ -1,3 +1,5 @@
+import { LANGUAGES } from "./i18n/languages";
+import type { Language, PostCampaign } from "./i18n/types";
 // Raffle Hub P2 -- sponsor (channel admin) domain logic: quote economics,
 // payload normalizers, and form validation. Pure functions only; the hub
 // screen (screens/SponsorHub.tsx) owns fetching/rendering.
@@ -640,32 +642,16 @@ export function campaignDeepLink(campaign: Pick<SponsorCampaign, "shareLink" | "
 }
 
 /**
- * Ready-to-post channel announcement in both languages (the share kit
- * offers EN and FA copy buttons regardless of UI language, so both texts
- * are built here rather than from the per-language dictionary).
+ * Ready-to-post channel announcement. The share kit offers every language
+ * regardless of UI language; the texts live in each language file.
  */
 export function channelPostText(
-  lang: "en" | "fa",
+  lang: Language,
   campaign: { title: string; prizeValueUsd?: number },
   link: string,
 ): string {
   const prize = campaign.prizeValueUsd != null ? `$${campaign.prizeValueUsd.toFixed(2)}` : "";
-  if (lang === "fa") {
-    return [
-      `🎟 قرعه‌کشی جدید: ${campaign.title}`,
-      prize ? `جایزه: ${prize} — مبلغ جایزه از قبل نزد پلتفرم سپرده شده است.` : "مبلغ جایزه از قبل نزد پلتفرم سپرده شده است.",
-      "بلیت شما فقط ۱ دلار است و برنده با قرعه‌کشی شفاف و قابل بررسی انتخاب می‌شود.",
-      `شرکت کنید: ${link}`,
-    ].join("\n");
-  }
-  return [
-    `🎟 New raffle: ${campaign.title}`,
-    prize
-      ? `Prize: ${prize} — the prize money is already held in escrow by the platform.`
-      : "The prize money is already held in escrow by the platform.",
-    "Tickets are $1 and the winner is picked in a verifiable draw.",
-    `Enter here: ${link}`,
-  ].join("\n");
+  return LANGUAGES[lang].posts.prize({ title: campaign.title, prize, link });
 }
 
 /** Projected sponsor share at the campaign's current sales (dashboard). */
@@ -878,7 +864,7 @@ export interface ShareVariant {
  * variant stays honest ("before it closes", no invented date).
  */
 export function channelPostVariants(
-  lang: "en" | "fa",
+  lang: Language,
   campaign: {
     title: string;
     prizeValueUsd?: number;
@@ -888,57 +874,19 @@ export function channelPostVariants(
   link: string,
   now: number = Date.now(),
 ): ShareVariant[] {
-  const prize = campaign.prizeValueUsd != null ? `$${campaign.prizeValueUsd.toFixed(2)}` : "";
   const sold = campaign.stats?.ticketsSold;
   const total = campaign.stats?.ticketsTotal;
-  const left = sold != null && total != null ? Math.max(0, total - sold) : undefined;
-  const daysLeft =
-    campaign.endsAt != null ? Math.ceil((campaign.endsAt - now) / 86_400_000) : undefined;
-  const faNum = (n: number) => String(n).replace(/[0-9]/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
-
-  if (lang === "fa") {
-    const short = [
-      `🎟 ${campaign.title}${prize ? ` — جایزه ${prize}` : ""}`,
-      `بلیت ۱ دلاری، جایزه سپرده‌شده نزد پلتفرم: ${link}`,
-    ].join("\n");
-    const deadlineLines = [
-      daysLeft != null && daysLeft <= 0
-        ? `⏳ آخرین فرصت: ${campaign.title} امروز تمام می‌شود!`
-        : daysLeft === 1
-          ? `⏳ فقط ۱ روز مانده: ${campaign.title}`
-          : daysLeft != null
-            ? `⏳ فقط ${faNum(daysLeft)} روز مانده: ${campaign.title}`
-            : `⏳ پیش از پایان شرکت کنید: ${campaign.title}`,
-    ];
-    if (prize) deadlineLines.push(`جایزه ${prize} از قبل نزد پلتفرم سپرده شده است.`);
-    if (left != null && left > 0) deadlineLines.push(`فقط ${faNum(left)} بلیت باقی مانده است.`);
-    deadlineLines.push(`همین حالا بلیت بگیرید: ${link}`);
-    return [
-      { kind: "short", text: short },
-      { kind: "prize", text: channelPostText("fa", campaign, link) },
-      { kind: "deadline", text: deadlineLines.join("\n") },
-    ];
-  }
-
-  const short = [
-    `🎟 ${campaign.title}${prize ? ` — ${prize} prize` : ""}`,
-    `$1 tickets, prize held in escrow: ${link}`,
-  ].join("\n");
-  const deadlineLines = [
-    daysLeft != null && daysLeft <= 0
-      ? `⏳ Last chance: ${campaign.title} ends today!`
-      : daysLeft === 1
-        ? `⏳ Only 1 day left: ${campaign.title}`
-        : daysLeft != null
-          ? `⏳ Only ${daysLeft} days left: ${campaign.title}`
-          : `⏳ Enter before it closes: ${campaign.title}`,
-  ];
-  if (prize) deadlineLines.push(`The ${prize} prize is already held in escrow by the platform.`);
-  if (left != null && left > 0) deadlineLines.push(`Only ${left} tickets left.`);
-  deadlineLines.push(`Grab your $1 ticket now: ${link}`);
+  const post: PostCampaign = {
+    title: campaign.title,
+    prize: campaign.prizeValueUsd != null ? `$${campaign.prizeValueUsd.toFixed(2)}` : "",
+    link,
+    ticketsLeft: sold != null && total != null ? Math.max(0, total - sold) : undefined,
+    daysLeft: campaign.endsAt != null ? Math.ceil((campaign.endsAt - now) / 86_400_000) : undefined,
+  };
+  const { posts } = LANGUAGES[lang];
   return [
-    { kind: "short", text: short },
-    { kind: "prize", text: channelPostText("en", campaign, link) },
-    { kind: "deadline", text: deadlineLines.join("\n") },
+    { kind: "short", text: posts.short(post) },
+    { kind: "prize", text: posts.prize(post) },
+    { kind: "deadline", text: posts.deadline(post) },
   ];
 }

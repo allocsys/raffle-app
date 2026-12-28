@@ -44,12 +44,14 @@
         var start=Date.now(),done=false;
         var stage=document.getElementById("splash");
         var stored=null; try{stored=localStorage.getItem("raffle-language");}catch(e){}
-        var fa=stored?stored==="fa":(navigator.language||"").toLowerCase().indexOf("fa")===0;
-        if(fa){document.documentElement.lang="fa";document.title="اسپینلت — مینی‌اپ تلگرام";
-          stage.setAttribute("aria-label","در حال بارگذاری");
-          var st=document.getElementById("splash-status"); if(st)st.setAttribute("dir","rtl");}
-        var msgs=fa?["در حال آماده‌سازی بلیت‌ها…","در حال بیدار کردن سرور…","تقریباً آماده است…"]:["Shuffling the tickets…","Waking the server…","Almost there…"];
-        var el=document.getElementById("splash-status"); if(el)el.textContent=msgs[0];
+        var all=__SPLASH_STRINGS__;
+        var code=stored||(navigator.language||"").toLowerCase().split("-")[0];
+        if(!all[code])code="en";
+        var t=all[code];
+        document.documentElement.lang=code; if(t.title)document.title=t.title;
+        stage.setAttribute("aria-label",t.loading);
+        var msgs=t.messages;
+        var el=document.getElementById("splash-status"); if(el){el.setAttribute("dir","auto");el.textContent=msgs[0];}
         var k=0,timer=setInterval(function(){k=Math.min(k+1,msgs.length-1);if(el)el.textContent=msgs[k];},6000);
         try{fetch("%VITE_API_BASE_URL%/healthz",{mode:"no-cors",cache:"no-store"}).catch(function(){});}catch(e){}
         function hide(){if(done)return;done=true;clearInterval(timer);var s=document.getElementById("splash");if(!s)return;s.classList.add("hide");setTimeout(function(){s.remove();},500);}

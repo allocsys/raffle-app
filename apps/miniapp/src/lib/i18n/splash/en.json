@@ -1,0 +1,9 @@
+{
+  "loading": "Loading",
+  "title": null,
+  "messages": [
+    "Shuffling the tickets…",
+    "Waking the server…",
+    "Almost there…"
+  ]
+}

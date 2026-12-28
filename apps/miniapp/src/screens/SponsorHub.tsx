@@ -20,7 +20,7 @@ import {
 import { AmountSlider } from "@/components/AmountSlider";
 import { EmptyState, ErrorState, SectionHeader } from "@/components/ui";
 import { apiFetch, newIdempotencyKey } from "@/lib/api";
-import { useLanguage, Countdown, Ltr, Num, type Strings } from "@/lib/i18n";
+import { useLanguage, Countdown, Ltr, Num, type Strings, LANGUAGE_LIST, type Language } from "@/lib/i18n";
 import { formatGrouped } from "@/lib/wallet";
 import {
   campaignSalesProgress,
@@ -1480,11 +1480,10 @@ function ShareKit({ t, campaign }: { t: SponsorStrings; campaign: SponsorCampaig
   const { language } = useLanguage();
   const [variant, setVariant] = useState<ShareVariantKind>("prize");
   const link = campaignDeepLink(campaign);
-  const variantsEn = channelPostVariants("en", campaign, link);
-  const variantsFa = channelPostVariants("fa", campaign, link);
-  const postEn = variantsEn.find((v) => v.kind === variant)?.text ?? channelPostText("en", campaign, link);
-  const postFa = variantsFa.find((v) => v.kind === variant)?.text ?? channelPostText("fa", campaign, link);
-  const preview = language === "fa" ? postFa : postEn;
+  const postFor = (lang: Language) =>
+    channelPostVariants(lang, campaign, link).find((v) => v.kind === variant)?.text ??
+    channelPostText(lang, campaign, link);
+  const preview = postFor(language);
   const variantLabels: Record<ShareVariantKind, string> = {
     short: t.shareVariantShort,
     prize: t.shareVariantPrize,
@@ -1566,8 +1565,9 @@ function ShareKit({ t, campaign }: { t: SponsorStrings; campaign: SponsorCampaig
       </p>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <CopyButton text={link} label={t.copyLink} copiedLabel={t.copied} />
-        <CopyButton text={postEn} label={t.copyPostEn} copiedLabel={t.copied} />
-        <CopyButton text={postFa} label={t.copyPostFa} copiedLabel={t.copied} />
+        {LANGUAGE_LIST.map((l) => (
+          <CopyButton key={l.code} text={postFor(l.code)} label={t.copyPost[l.code]} copiedLabel={t.copied} />
+        ))}
         <button
           type="button"
           className="btn-ghost"
