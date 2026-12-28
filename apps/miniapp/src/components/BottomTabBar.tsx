@@ -30,12 +30,12 @@ export function BottomTabBar({ active, onChange }: BottomTabBarProps) {
           <button
             key={key}
             type="button"
-            className={styles.tab}
+            className={key === "tickets" ? `${styles.tab} ${styles.center}` : styles.tab}
             data-active={isActive}
             onClick={() => { haptic("select"); onChange(key); }}
             aria-current={isActive ? "page" : undefined}
           >
-            <Icon size={22} stroke={1.75} />
+            {key === "tickets" ? (<span className={styles.bubble}><Icon size={24} stroke={1.75} /></span>) : (<span className={styles.icon}><Icon size={22} stroke={1.75} /></span>)}
             <span className={styles.label}>{strings.tabs[key]}</span>
           </button>
         );

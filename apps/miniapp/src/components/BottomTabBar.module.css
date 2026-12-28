@@ -1,33 +1,50 @@
 .bar {
   position: fixed;
-  inset-inline: 0;
-  bottom: 0;
+  inset-inline: 12px;
+  bottom: calc(10px + env(safe-area-inset-bottom, 0));
   display: flex;
-  background: var(--card);
-  border-top: 1px solid var(--hairline);
-  padding-bottom: env(safe-area-inset-bottom, 0);
+  align-items: flex-end;
+  background: color-mix(in srgb, var(--card) 92%, transparent);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--hairline);
+  border-radius: 22px;
+  padding: 10px 6px 8px;
+  z-index: 30;
 }
-
 .tab {
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  padding: 8px 0 6px;
+  padding: 2px 0 0;
   background: none;
   border: none;
   color: var(--text-3);
   cursor: pointer;
+  min-height: 44px;
+  transition: color 0.15s ease;
 }
-
-.tab[data-active="true"] {
-  color: var(--gold);
-}
-
-.label {
-  font-size: 11px;
-}
-.bar { background: color-mix(in srgb, var(--card) 92%, transparent); backdrop-filter: blur(14px); z-index: 30; }
-.tab { min-height: 52px; transition: color 0.15s ease; }
+.tab[data-active="true"] { color: var(--gold); }
 .tab[data-active="true"] .label { font-weight: 700; }
+.label { font-size: 10px; }
+.icon { display: inline-flex; }
+.tab[data-active="false"]:not(.center) .icon { animation: navWave 2.2s ease-in-out infinite; }
+.bar .tab:nth-child(2) .icon { animation-delay: 0.35s; }
+.bar .tab:nth-child(4) .icon { animation-delay: 0.35s; }
+.bar .tab:nth-child(5) .icon { animation-delay: 0.7s; }
+@keyframes navWave { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+.center .bubble {
+  width: 54px; height: 54px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  margin-top: -34px;
+  background: color-mix(in srgb, var(--gold) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent);
+  backdrop-filter: blur(8px);
+  color: var(--gold);
+  animation: navSlowPulse 3.6s ease-in-out infinite;
+}
+@keyframes navSlowPulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 color-mix(in srgb, var(--gold) 35%, transparent); }
+  50% { transform: scale(1.08); box-shadow: 0 0 0 10px transparent; }
+}
