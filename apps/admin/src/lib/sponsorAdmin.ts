@@ -319,6 +319,8 @@ const ESCROW_STATUS_ALIASES: Record<string, EscrowStatus> = {
   pending: "awaiting",
   awaiting_escrow: "awaiting",
   submitted: "submitted",
+  // What the backend sends once the sponsor submits a receipt.
+  pending_review: "submitted",
   receipt_submitted: "submitted",
   under_review: "submitted",
   locked: "locked",

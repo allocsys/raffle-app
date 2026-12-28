@@ -82,7 +82,10 @@ export function Campaigns() {
     [campaigns, filter, search],
   );
   const reviewCount = (campaigns ?? []).filter((c) => c.status === "pending_review").length;
-  const escrowCount = (campaigns ?? []).filter((c) => c.status === "awaiting_escrow").length;
+  // Only submitted receipts need an admin; unpaid ones are the sponsor's turn.
+  const escrowCount = (campaigns ?? []).filter(
+    (c) => c.status === "awaiting_escrow" && c.escrowStatus === "submitted",
+  ).length;
   const pendingCount = reviewCount + escrowCount;
 
   async function runPending(note?: string) {
@@ -364,6 +367,9 @@ export function Campaigns() {
                         )}
                         {campaign.escrowReceiptRef && <div>Receipt: {campaign.escrowReceiptRef}</div>}
                         {campaign.reviewNote && <div>Note: {campaign.reviewNote}</div>}
+                        {campaign.status === "awaiting_escrow" && campaign.escrowStatus === "awaiting" && (
+                          <div>Waiting for the sponsor to pay and submit a receipt.</div>
+                        )}
                       </div>
                       {(campaign.status === "pending_review" || campaign.status === "awaiting_escrow") && (
                         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -377,7 +383,7 @@ export function Campaigns() {
                               <IconCheck size={16} aria-hidden="true" /> Approve
                             </button>
                           )}
-                          {campaign.status === "awaiting_escrow" && campaign.escrowStatus !== "locked" && (
+                          {campaign.status === "awaiting_escrow" && campaign.escrowStatus === "submitted" && (
                             <button
                               className="btn btn-gold"
                               disabled={busy}
