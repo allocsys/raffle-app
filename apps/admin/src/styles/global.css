@@ -363,3 +363,7 @@ input:focus, select:focus, textarea:focus {
 }
 @keyframes icon-spin { to { transform: rotate(360deg); } }
 .icon-spin { animation: icon-spin 0.9s linear infinite; }
+
+/* Persian typography (persian-writing skill): Vazirmatn for FA, looser leading */
+[dir="rtl"] body, [lang="fa"] { font-family: 'Vazirmatn', 'Inter', system-ui, sans-serif; }
+[dir="rtl"] { line-height: 1.7; }
