@@ -611,6 +611,11 @@ export interface Strings {
     receiptUnderReview: string;
     errRateLimit: string;
     errClaimed: string;
+    moveHint: string;
+    moveCta: string;
+    moveNotOwner: string;
+    moveBlocked: string;
+    moveFailed: string;
     errOtherChannel: string;
     errReverify: string;
     errLocked: string;

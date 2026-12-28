@@ -127,6 +127,10 @@ export const en: LanguagePack = {
       title: "Campaign voided",
       body: `"${p.title}" was voided by the platform (${p.note}). Buyers were refunded; escrow is held pending review.`,
     }),
+    sponsor_channel_moved: (p) => ({
+      title: "Channel moved",
+      body: `The owner of @${p.channel} moved it to another account. This account no longer sponsors it. If this wasn't you, contact support.`,
+    }),
     campaign_cancelled: (p) => ({
       title: "Campaign cancelled",
       body: `"${p.title}" was cancelled before launch and your escrow was released in full.`,

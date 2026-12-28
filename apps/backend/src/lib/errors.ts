@@ -37,6 +37,8 @@ export const ERROR_CODES = [
   "cannot_pause_non_open_item",
   "cannot_resume_non_open_item",
   "channel_already_claimed",
+  "channel_move_blocked",
+  "channel_not_owner",
   "channel_proof_required",
   "conflict",
   "age_confirmation_required",
