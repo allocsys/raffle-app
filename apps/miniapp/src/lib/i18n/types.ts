@@ -48,6 +48,10 @@ export interface Strings {
     categoryGroup: string;
     sourceGroup: string;
     sponsoredOnly: string;
+    filters: string;
+    closeFilters: string;
+    showResults: string;
+    categoryNames: Record<string, string>;
     noSponsored: string;
     noSponsoredBody: string;
     salesProgress: string;

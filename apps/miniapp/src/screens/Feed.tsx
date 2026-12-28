@@ -1,7 +1,19 @@
-import { useMemo, useRef, useState, useEffect } from "react";
-import { IconRefresh, IconSearch, IconTrophy } from "@tabler/icons-react";
+import { useCallback, useMemo, useRef, useState, useEffect } from "react";
+import { createPortal } from "react-dom";
+import {
+  IconAdjustmentsHorizontal,
+  IconArrowsSort,
+  IconCash,
+  IconCheck,
+  IconDeviceGamepad2,
+  IconDeviceMobile,
+  IconRefresh,
+  IconSearch,
+  IconTrophy,
+  type Icon,
+} from "@tabler/icons-react";
 import { ItemCard, ItemImage, SponsorAvatar, type Item } from "@/components/ItemCard";
-import { EmptyState, ErrorState, ProgressBar, ProgressRing, SectionHeader, SkeletonList } from "@/components/ui";
+import { BottomSheet, EmptyState, ErrorState, ProgressBar, ProgressRing, SectionHeader, SkeletonList } from "@/components/ui";
 import { useLanguage, Num, OddsText, Countdown } from "@/lib/i18n";
 import { formatGrouped } from "@/lib/wallet";
 import { apiFetch } from "@/lib/api";
@@ -290,6 +302,12 @@ export function isPurchasable(item: Item, now: number = Date.now()): boolean {
 }
 
 const SORTS: FeedSort[] = ["ending", "popular", "odds", "priceAsc", "priceDesc"];
+const SOURCES: FeedSourceFilter[] = ["all", "sponsored"];
+const CATEGORY_ICONS: Record<string, Icon> = {
+  cash: IconCash,
+  electronics: IconDeviceMobile,
+  gaming: IconDeviceGamepad2,
+};
 
 export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem, onRefresh }: FeedProps) {
   const { strings } = useLanguage();
@@ -297,6 +315,9 @@ export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem, o
   const [sort, setSort] = useState<FeedSort>("ending");
   const [category, setCategory] = useState<string | null>(null);
   const [source, setSource] = useState<FeedSourceFilter>("all");
+  const [sheetOpen, setSheetOpen] = useState(false);
+  // Stable: the sheet re-runs its focus handling whenever onClose changes.
+  const closeSheet = useCallback(() => setSheetOpen(false), []);
   const [pullY, setPullY] = useState(0);
   const touchStartY = useRef<number | null>(null);
 
@@ -377,64 +398,37 @@ export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem, o
         )}
       </div>
 
-      <label style={{ position: "relative", display: "block" }}>
-        <IconSearch
-          size={18}
-          style={{ position: "absolute", insetInlineStart: 16, top: "50%", transform: "translateY(-50%)", color: "var(--text-3)" }}
-        />
-        <input
-          className="search-input"
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={strings.feed.searchPlaceholder}
-          aria-label={strings.feed.searchPlaceholder}
-          style={{ paddingInlineStart: 44 }}
-        />
-      </label>
-
-      <div className="no-scrollbar" style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 2 }} role="group" aria-label={strings.feed.sortGroup}>
-        {SORTS.map((key) => (
-          <button
-            type="button"
-            key={key}
-            className="chip"
-            data-active={sort === key}
-            aria-pressed={sort === key}
-            onClick={() => {
-              haptic("select");
-              setSort(key);
-            }}
-          >
-            {sortLabel[key]}
-          </button>
-        ))}
-      </div>
-
-      <div className="no-scrollbar" style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 2 }} role="group" aria-label={strings.feed.sourceGroup}>
+      <div style={{ display: "flex", gap: 8 }}>
+        <label style={{ position: "relative", display: "block", flex: 1, minWidth: 0 }}>
+          <IconSearch
+            size={18}
+            style={{ position: "absolute", insetInlineStart: 16, top: "50%", transform: "translateY(-50%)", color: "var(--text-3)" }}
+          />
+          <input
+            className="search-input"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={strings.feed.searchPlaceholder}
+            aria-label={strings.feed.searchPlaceholder}
+            style={{ paddingInlineStart: 44, minHeight: 46 }}
+          />
+        </label>
         <button
           type="button"
-          className="chip"
-          data-active={source === "all"}
-          aria-pressed={source === "all"}
+          className="btn-ghost"
+          aria-label={strings.feed.filters}
+          aria-haspopup="dialog"
           onClick={() => {
-            haptic("select");
-            setSource("all");
+            haptic("tap");
+            setSheetOpen(true);
           }}
+          style={{ position: "relative", width: 46, minHeight: 46, padding: 0, flexShrink: 0, borderRadius: 14, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--gold-2)" }}
         >
-          {strings.feed.allCategories}
-        </button>
-        <button
-          type="button"
-          className="chip"
-          data-active={source === "sponsored"}
-          aria-pressed={source === "sponsored"}
-          onClick={() => {
-            haptic("select");
-            setSource("sponsored");
-          }}
-        >
-          {strings.feed.sponsoredOnly}
+          <IconAdjustmentsHorizontal size={20} />
+          {(sort !== "ending" || source !== "all") && (
+            <span aria-hidden="true" style={{ position: "absolute", top: 8, insetInlineEnd: 8, width: 7, height: 7, borderRadius: "50%", background: "var(--gold)" }} />
+          )}
         </button>
       </div>
 
@@ -449,22 +443,88 @@ export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem, o
           >
             {strings.feed.allCategories}
           </button>
-          {categories.map((cat) => (
-            <button
-              type="button"
-              key={cat}
-              className="chip"
-              data-active={category === cat}
-              aria-pressed={category === cat}
-              onClick={() => {
-                haptic("select");
-                setCategory(category === cat ? null : cat);
-              }}
-            >
-              {cat}
-            </button>
-          ))}
+          {categories.map((cat) => {
+            const key = cat.toLowerCase();
+            const CategoryIcon = CATEGORY_ICONS[key];
+            return (
+              <button
+                type="button"
+                key={cat}
+                className="chip"
+                data-active={category === cat}
+                aria-pressed={category === cat}
+                onClick={() => {
+                  haptic("select");
+                  setCategory(category === cat ? null : cat);
+                }}
+                style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+              >
+                {CategoryIcon && <CategoryIcon size={16} aria-hidden="true" />}
+                {strings.feed.categoryNames[key] ?? cat}
+              </button>
+            );
+          })}
         </div>
+      )}
+
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--text-3)" }}>
+        <span>
+          <Num>{visible.length}</Num> {strings.feed.resultsWord}
+        </span>
+        <button
+          type="button"
+          onClick={() => setSheetOpen(true)}
+          style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "none", border: 0, padding: "6px 0", color: "var(--gold-2)", fontSize: 12, cursor: "pointer" }}
+        >
+          <IconArrowsSort size={14} aria-hidden="true" />
+          {source === "sponsored" ? `${strings.feed.sponsoredOnly} · ` : ""}
+          {sortLabel[sort]}
+        </button>
+      </div>
+
+      {/* Portalled: the screen's entry transform would trap a fixed overlay under the tab bar. */}
+      {sheetOpen && createPortal(
+        <BottomSheet title={strings.feed.filters} closeLabel={strings.feed.closeFilters} onClose={closeSheet}>
+          <div role="group" aria-label={strings.feed.sortGroup} style={{ display: "flex", flexDirection: "column" }}>
+            {SORTS.map((key) => (
+              <button
+                type="button"
+                key={key}
+                aria-pressed={sort === key}
+                onClick={() => {
+                  haptic("select");
+                  setSort(key);
+                }}
+                style={{ display: "flex", justifyContent: "space-between", alignItems: "center", minHeight: 46, padding: 0, background: "none", border: 0, borderBottom: "1px solid var(--hairline)", color: sort === key ? "var(--gold-2)" : "var(--text-1)", fontSize: 14, fontWeight: sort === key ? 700 : 400, cursor: "pointer" }}
+              >
+                {sortLabel[key]}
+                {sort === key && <IconCheck size={18} aria-hidden="true" />}
+              </button>
+            ))}
+          </div>
+          <div role="group" aria-label={strings.feed.sourceGroup} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            {SOURCES.map((key) => (
+              <button
+                type="button"
+                key={key}
+                className="chip"
+                data-active={source === key}
+                aria-pressed={source === key}
+                onClick={() => {
+                  haptic("select");
+                  setSource(key);
+                }}
+                style={{ minHeight: 44 }}
+              >
+                {key === "all" ? strings.feed.allCategories : strings.feed.sponsoredOnly}
+              </button>
+            ))}
+          </div>
+          <button type="button" className="btn-gold" onClick={closeSheet}>
+            {strings.feed.showResults}
+          </button>
+        </BottomSheet>,
+        document.body,
       )}
 
       {loading && <SkeletonList count={3} />}
@@ -487,15 +547,7 @@ export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem, o
       {!loading && !error && visible.length > 0 && (
         <>
           {featured && <div className="fold-in"><HeroCard item={featured} onSelect={onSelectItem} /></div>}
-          <SectionHeader
-            action={
-              <span style={{ fontSize: 12, color: "var(--text-3)" }}>
-                <Num>{visible.length}</Num> {strings.feed.resultsWord}
-              </span>
-            }
-          >
-            {strings.feed.liveNow}
-          </SectionHeader>
+          <SectionHeader>{strings.feed.liveNow}</SectionHeader>
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             {restItems.map((item, i) => (
               <div key={item.id} className="fold-in" style={{ animationDelay: `${Math.min(i, 6) * 70}ms` }}>
