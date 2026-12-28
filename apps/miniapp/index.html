@@ -49,10 +49,9 @@
         var start=Date.now(),done=false;
         var stage=document.getElementById("splash");
         var v=stage.querySelector("video");
-        if(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches){v.removeAttribute("autoplay");v.removeAttribute("src");v.load();}
+        // Animations always on (Joe): no reduced-motion kill switch, same as global.css.
         // Slot-machine wordmark: each letter is a reel that lands left to right.
-        // With reduced motion the plain wordmark above stays as it is.
-        if(!(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches)){
+        {
           var brand=stage.querySelector(".brand"),pool="ABCDEFGHKLMNPRSTXYZ";
           brand.textContent="";
           "SpinLet".split("").forEach(function(c,i){
