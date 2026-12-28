@@ -598,6 +598,22 @@ export interface Strings {
     shareVariantShort: string;
     shareVariantPrize: string;
     shareVariantDeadline: string;
+    stepsNote: string;
+    editCampaign: string;
+    saveChanges: string;
+    cancelCampaign: string;
+    resubmitCampaign: string;
+    requestEnd: string;
+    endRequested: string;
+    tapToConfirm: string;
+    keepCampaign: string;
+    actionFailed: string;
+    receiptUnderReview: string;
+    errRateLimit: string;
+    errClaimed: string;
+    errOtherChannel: string;
+    errReverify: string;
+    errLocked: string;
   };
 }
 

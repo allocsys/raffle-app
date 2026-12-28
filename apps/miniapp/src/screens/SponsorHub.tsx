@@ -30,6 +30,9 @@ import {
   channelPostVariants,
   channelUrl,
   normalizeCampaign,
+  normalizeEconomics,
+  DEFAULT_ECONOMICS,
+  type SponsorEconomics,
   normalizeCampaigns,
   normalizeSponsor,
   parseChannelUsername,
@@ -39,10 +42,6 @@ import {
   sponsorPrizeCapUsd,
   validateCampaignForm,
   validateManualEscrow,
-  DURATION_MAX_DAYS,
-  DURATION_MIN_DAYS,
-  PRIZE_MAX_USD,
-  PRIZE_MIN_USD,
   type CampaignFormError,
   type CampaignStatus,
   type ShareVariantKind,
@@ -81,6 +80,7 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
   const [unavailable, setUnavailable] = useState(false);
   const [balanceUsd, setBalanceUsd] = useState<number | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [economics, setEconomics] = useState<SponsorEconomics | null>(null);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -106,7 +106,9 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
         return;
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const me = normalizeSponsor(await res.json().catch(() => null));
+      const payload = await res.json().catch(() => null);
+      const me = normalizeSponsor(payload);
+      if (mountedRef.current) setEconomics(normalizeEconomics(payload));
       let list: SponsorCampaign[] = hubCache?.campaigns ?? [];
       let listError = false;
       if (me) {
@@ -164,7 +166,11 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
     };
   }, [needsBalance, reloadKey]);
 
-  const capUsd = useMemo(() => sponsorPrizeCapUsd(sponsor, campaigns), [sponsor, campaigns]);
+  const capUsd = useMemo(
+    () => economics?.capUsd ?? sponsorPrizeCapUsd(sponsor, campaigns),
+    [economics, sponsor, campaigns],
+  );
+  const limits = economics ?? { ...DEFAULT_ECONOMICS, capUsd };
 
   function handleApplied(next: Sponsor | null) {
     if (next) {
@@ -234,21 +240,19 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
       ) : !sponsor ? (
         <>
           <IntroCard t={t} />
-          <ApplyForm t={t} onApplied={handleApplied} onUnavailable={() => setUnavailable(true)} />
           <VerificationBox t={t} />
+          <ApplyForm t={t} onApplied={handleApplied} onUnavailable={() => setUnavailable(true)} />
         </>
       ) : (
         <>
           <SponsorHeader t={t} sponsor={sponsor} />
           {sponsor.status === "pending" || sponsor.status === "unknown" ? (
-            <>
-              <p style={mutedStyle}>{t.pendingBody}</p>
-              <VerificationBox t={t} code={sponsor.verificationCode} />
-            </>
+            <p style={mutedStyle}>{t.pendingBody}</p>
           ) : null}
           {sponsor.status === "rejected" && (
             <>
               <p style={mutedStyle}>{t.rejectedBody}</p>
+              <VerificationBox t={t} />
               <ApplyForm
                 t={t}
                 initialUsername={sponsor.channelUsername ?? ""}
@@ -259,9 +263,11 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
             </>
           )}
           {sponsor.status === "banned" && <p style={mutedStyle}>{t.bannedBody}</p>}
+          {sponsor.status === "approved" && <p style={mutedStyle}>{t.stepsNote}</p>}
           {sponsor.status === "approved" && (
             <CampaignForm
               t={t}
+              limits={limits}
               capUsd={capUsd}
               onCreated={handleCampaignCreated}
               onUnavailable={() => setUnavailable(true)}
@@ -290,6 +296,10 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
                     t={t}
                     campaign={campaign}
                     balanceUsd={balanceUsd}
+                    limits={limits}
+                    capUsd={capUsd}
+                    canAct={sponsor.status === "approved"}
+                    onSaved={handleCampaignCreated}
                     onEscrowDone={() => setReloadKey((k) => k + 1)}
                     onUnavailable={() => setUnavailable(true)}
                   />
@@ -411,36 +421,29 @@ function IntroCard({ t }: { t: SponsorStrings }) {
   );
 }
 
-function VerificationBox({ t, code }: { t: SponsorStrings; code?: string }) {
+function VerificationBox({ t }: { t: SponsorStrings }) {
   return (
     <div style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: 10 }}>
       <SectionHeader>{t.verifyTitle}</SectionHeader>
       <p style={mutedStyle}>{t.verifyAdmin}</p>
-      {code && (
-        <>
-          <p style={mutedStyle}>{t.verifyCode}</p>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
-              flexWrap: "wrap",
-              background: "var(--surface-1)",
-              border: "1px dashed var(--hairline)",
-              borderRadius: "var(--radius-sm)",
-              padding: "10px 12px",
-            }}
-          >
-            <span style={{ fontFamily: "var(--font-mono, monospace)", fontSize: 15, fontWeight: 700, color: "var(--gold-text)" }}>
-              <Ltr>{code}</Ltr>
-            </span>
-            <CopyButton text={code} label={t.copyCode} copiedLabel={t.copied} />
-          </div>
-        </>
-      )}
     </div>
   );
+}
+
+async function errorMessage(res: Response, t: SponsorStrings, fallback: string): Promise<string> {
+  if (res.status === 429) return t.errRateLimit;
+  const body = (await res.json().catch(() => null)) as { error?: string } | null;
+  const known: Record<string, string> = {
+    channel_already_claimed: t.errClaimed,
+    sponsor_already_applied: t.errOtherChannel,
+    sponsor_reverify_required: t.errReverify,
+    sponsor_prize_cap_exceeded: t.errPrizeCap,
+    sponsor_banned: t.bannedBody,
+    account_suspended: t.bannedBody,
+    campaign_locked: t.errLocked,
+    invalid_campaign_status: t.errLocked,
+  };
+  return (body?.error && known[body.error]) || fallback;
 }
 
 function ApplyForm({
@@ -480,14 +483,17 @@ function ApplyForm({
         return;
       }
       if (res.status === 403) {
-        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        const body = (await res.clone().json().catch(() => null)) as { error?: string } | null;
         if (body?.error === "channel_proof_required") {
           haptic("warning");
           setError(t.channelProofRequired);
           return;
         }
       }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        setError(await errorMessage(res, t, t.applyFailed));
+        return;
+      }
       haptic("success");
       setSubmitted(true);
       onApplied(normalizeSponsor(await res.json().catch(() => null)));
@@ -676,21 +682,28 @@ function SponsorHeader({ t, sponsor }: { t: SponsorStrings; sponsor: Sponsor }) 
 function CampaignForm({
   t,
   capUsd,
+  limits,
+  initial,
+  onClose,
   onCreated,
   onUnavailable,
 }: {
   t: SponsorStrings;
   capUsd: number;
+  limits: SponsorEconomics;
+  /** Set to edit a pending_review campaign instead of creating one. */
+  initial?: SponsorCampaign;
+  onClose?: () => void;
   onCreated: (campaign: SponsorCampaign | null) => void;
   onUnavailable: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [prizeInput, setPrizeInput] = useState("100");
-  const [durationDays, setDurationDays] = useState(7);
-  const [category, setCategory] = useState("");
-  const [tagsRaw, setTagsRaw] = useState("");
+  const [open, setOpen] = useState(Boolean(initial));
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [prizeInput, setPrizeInput] = useState(String(initial?.prizeValueUsd ?? 100));
+  const [durationDays, setDurationDays] = useState(initial?.durationDays ?? 7);
+  const [category, setCategory] = useState(initial?.category ?? "");
+  const [tagsRaw, setTagsRaw] = useState(initial?.tags.join(", ") ?? "");
   const [errors, setErrors] = useState<Set<CampaignFormError>>(new Set());
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -698,16 +711,16 @@ function CampaignForm({
 
   const prizeUsd = Number(prizeInput);
   const quote = useMemo(
-    () => quoteCampaign(Number.isFinite(prizeUsd) ? prizeUsd : 0),
-    [prizeUsd],
+    () => quoteCampaign(Number.isFinite(prizeUsd) ? prizeUsd : 0, limits.ticketPriceUsd, limits),
+    [prizeUsd, limits],
   );
 
   const errorText: Record<CampaignFormError, string> = {
     title: t.errTitle,
     description: t.errDescription,
-    prizeRange: t.errPrizeRange,
+    prizeRange: t.errPrizeRange.replace("{min}", String(limits.minPrizeUsd)).replace("{max}", String(limits.maxPrizeUsd)),
     prizeCap: t.errPrizeCap,
-    duration: t.errDuration,
+    duration: t.errDuration.replace("{min}", String(limits.minDurationDays)).replace("{max}", String(limits.maxDurationDays)),
     category: t.errCategory,
     tags: t.errTags,
   };
@@ -720,6 +733,7 @@ function CampaignForm({
     const result = validateCampaignForm(
       { title, description, prizeUsd, durationDays, category, tagsRaw },
       capUsd,
+      limits,
     );
     if (!result.ok) {
       setErrors(new Set(result.errors));
@@ -731,8 +745,9 @@ function CampaignForm({
     setSubmitted(false);
     setSubmitting(true);
     try {
-      const res = await apiFetch("/api/sponsor/campaigns", {
-        method: "POST",
+      const url = initial ? `/api/sponsor/campaigns/${encodeURIComponent(initial.id)}` : "/api/sponsor/campaigns";
+      const res = await apiFetch(url, {
+        method: initial ? "PATCH" : "POST",
         body: {
           title: title.trim(),
           description: description.trim() || undefined,
@@ -746,10 +761,17 @@ function CampaignForm({
         onUnavailable();
         return;
       }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        setSubmitError(await errorMessage(res, t, t.campaignFailed));
+        return;
+      }
       haptic("success");
       setSubmitted(true);
       onCreated(normalizeCampaign(await res.json().catch(() => null)));
+      if (initial) {
+        onClose?.();
+        return;
+      }
       setTitle("");
       setDescription("");
       setCategory("");
@@ -785,7 +807,7 @@ function CampaignForm({
         void submit();
       }}
     >
-      <SectionHeader>{t.newCampaign}</SectionHeader>
+      <SectionHeader>{initial ? t.editCampaign : t.newCampaign}</SectionHeader>
       <Field id="campaign-title" label={t.formTitle} error={fieldError("title")}>
         <input id="campaign-title" value={title} maxLength={120} aria-invalid={errors.has("title")} onChange={(e) => setTitle(e.target.value)} style={inputStyle} />
       </Field>
@@ -803,8 +825,8 @@ function CampaignForm({
           id="campaign-prize"
           type="number"
           inputMode="decimal"
-          min={PRIZE_MIN_USD}
-          max={PRIZE_MAX_USD}
+          min={limits.minPrizeUsd}
+          max={limits.maxPrizeUsd}
           step="1"
           value={prizeInput}
           aria-invalid={errors.has("prizeRange") || errors.has("prizeCap")}
@@ -813,22 +835,22 @@ function CampaignForm({
         />
         <AmountSlider
           value={prizeUsd}
-          min={PRIZE_MIN_USD}
-          max={PRIZE_MAX_USD}
+          min={limits.minPrizeUsd}
+          max={limits.maxPrizeUsd}
           step={5}
           log
           format={(n) => `$${n}`}
           ariaLabel={t.formPrize}
           onChange={(n) => setPrizeInput(String(n))}
         />
-        {capUsd < PRIZE_MAX_USD && <span style={{ fontSize: 11, color: "var(--text-3)", lineHeight: 1.45 }}>{t.capNote}</span>}
+        {capUsd < limits.maxPrizeUsd && <span style={{ fontSize: 11, color: "var(--text-3)", lineHeight: 1.45 }}>{t.capNote.replace("{cap}", String(capUsd))}</span>}
       </Field>
 
       <Field id="campaign-duration" label={`${t.formDuration}: ${durationDays} ${t.daysWord}`} error={fieldError("duration")}>
         <AmountSlider
           value={durationDays}
-          min={DURATION_MIN_DAYS}
-          max={DURATION_MAX_DAYS}
+          min={limits.minDurationDays}
+          max={limits.maxDurationDays}
           step={1}
           format={(n) => `${n}`}
           ariaLabel={t.formDuration}
@@ -874,8 +896,13 @@ function CampaignForm({
         </p>
       )}
       <button type="submit" className="btn-gold" disabled={submitting} style={{ width: "100%", fontSize: 15 }}>
-        {submitting ? t.submittingCampaign : t.submitCampaign}
+        {submitting ? t.submittingCampaign : initial ? t.saveChanges : t.submitCampaign}
       </button>
+      {initial && (
+        <button type="button" className="btn-ghost" onClick={onClose}>
+          {t.keepCampaign}
+        </button>
+      )}
     </form>
   );
 }
@@ -1180,12 +1207,20 @@ function CampaignCard({
   t,
   campaign,
   balanceUsd,
+  limits,
+  capUsd,
+  canAct,
+  onSaved,
   onEscrowDone,
   onUnavailable,
 }: {
   t: SponsorStrings;
   campaign: SponsorCampaign;
   balanceUsd: number | null;
+  limits: SponsorEconomics;
+  capUsd: number;
+  canAct: boolean;
+  onSaved: (campaign: SponsorCampaign | null) => void;
   onEscrowDone: () => void;
   onUnavailable: () => void;
 }) {
@@ -1276,7 +1311,11 @@ function CampaignCard({
         </p>
       )}
 
-      {campaign.status === "awaiting_escrow" && (
+      {campaign.status === "awaiting_escrow" && campaign.escrowStatus === "pending_review" && (
+        <p role="status" style={mutedStyle}>{t.receiptUnderReview}</p>
+      )}
+
+      {campaign.status === "awaiting_escrow" && campaign.escrowStatus !== "pending_review" && (
         <>
           {campaign.escrowExpiresAt != null ? (
             <p style={{ ...mutedStyle, fontSize: 12 }}>
@@ -1301,7 +1340,133 @@ function CampaignCard({
       )}
 
       {showShareKit && <ShareKit t={t} campaign={campaign} />}
+
+      <CampaignActions
+        t={t}
+        campaign={campaign}
+        limits={limits}
+        capUsd={capUsd}
+        canAct={canAct}
+        onSaved={onSaved}
+        onChanged={onEscrowDone}
+        onUnavailable={onUnavailable}
+      />
     </article>
+  );
+}
+
+function CampaignActions({
+  t,
+  campaign,
+  limits,
+  capUsd,
+  canAct,
+  onSaved,
+  onChanged,
+  onUnavailable,
+}: {
+  t: SponsorStrings;
+  campaign: SponsorCampaign;
+  limits: SponsorEconomics;
+  capUsd: number;
+  canAct: boolean;
+  onSaved: (campaign: SponsorCampaign | null) => void;
+  onChanged: () => void;
+  onUnavailable: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { status, rawStatus } = campaign;
+
+  const canEdit = canAct && status === "pending_review";
+  const action =
+    status === "pending_review" || (status === "awaiting_escrow" && campaign.escrowStatus !== "pending_review")
+      ? { path: "cancel", label: t.cancelCampaign, confirm: true }
+      : canAct && (status === "rejected" || status === "expired" || (status === "cancelled" && rawStatus !== "voided"))
+        ? { path: "resubmit", label: t.resubmitCampaign, confirm: false }
+        : status === "live" && !campaign.endRequested
+          ? { path: "request-end", label: t.requestEnd, confirm: true }
+          : null;
+
+  async function run(path: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch(`/api/sponsor/campaigns/${encodeURIComponent(campaign.id)}/${path}`, {
+        method: "POST",
+        body: {},
+      });
+      if (res.status === 404 || res.status === 501) {
+        onUnavailable();
+        return;
+      }
+      if (!res.ok) {
+        setError(await errorMessage(res, t, t.actionFailed));
+        return;
+      }
+      haptic("success");
+      setConfirming(false);
+      onChanged();
+    } catch {
+      setError(t.actionFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (editing) {
+    return (
+      <CampaignForm
+        t={t}
+        capUsd={capUsd}
+        limits={limits}
+        initial={campaign}
+        onClose={() => setEditing(false)}
+        onCreated={onSaved}
+        onUnavailable={onUnavailable}
+      />
+    );
+  }
+
+  return (
+    <>
+      {status === "live" && campaign.endRequested && <p style={mutedStyle}>{t.endRequested}</p>}
+      {(canEdit || action) && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {canEdit && (
+            <button type="button" className="btn-ghost" onClick={() => setEditing(true)}>
+              {t.editCampaign}
+            </button>
+          )}
+          {action && (
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={busy}
+              onClick={() => {
+                haptic("tap");
+                if (action.confirm && !confirming) setConfirming(true);
+                else void run(action.path);
+              }}
+            >
+              {confirming ? t.tapToConfirm : action.label}
+            </button>
+          )}
+          {confirming && (
+            <button type="button" className="btn-ghost" onClick={() => setConfirming(false)}>
+              {t.keepCampaign}
+            </button>
+          )}
+        </div>
+      )}
+      {error && (
+        <p role="alert" style={errorStyle}>
+          {error}
+        </p>
+      )}
+    </>
   );
 }
 

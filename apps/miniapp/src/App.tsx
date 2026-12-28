@@ -169,9 +169,11 @@ function AppInner() {
   useEffect(() => {
     if (referralAttemptedRef.current) return;
     referralAttemptedRef.current = true;
-    const startParam = getStartParam();
-    if (startParam?.startsWith("item_")) {
-      const itemId = startParam.slice("item_".length).trim();
+    // The bot's "Open campaign" button passes the param in the URL, not initData.
+    const startParam = getStartParam() ?? new URLSearchParams(window.location.search).get("startapp") ?? undefined;
+    const itemPrefix = ["item_", "campaign_"].find((p) => startParam?.startsWith(p));
+    if (startParam && itemPrefix) {
+      const itemId = startParam.slice(itemPrefix.length).trim();
       if (itemId) setRoute({ screen: "itemDetail", itemId });
       return;
     }
