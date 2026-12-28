@@ -59,12 +59,12 @@ describe("SponsorHub apply flow", () => {
 
     const input = screen.getByLabelText(/Your channel username/);
     fireEvent.change(input, { target: { value: "bad name!" } });
-    fireEvent.click(screen.getByRole("button", { name: "Apply as a sponsor" }));
+    fireEvent.click(screen.getByRole("button", { name: "New campaign" }));
     expect(await screen.findByText(/valid channel username/)).toBeInTheDocument();
     expect(posts).toHaveLength(0);
 
     fireEvent.change(input, { target: { value: "https://t.me/@mychannel" } });
-    fireEvent.click(screen.getByRole("button", { name: "Apply as a sponsor" }));
+    fireEvent.click(screen.getByRole("button", { name: "New campaign" }));
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0].body).toEqual({ channel: "mychannel" });
 
@@ -81,7 +81,7 @@ describe("SponsorHub apply flow", () => {
     fireEvent.change(screen.getByLabelText(/Your channel username/), {
       target: { value: "@mychannel" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Apply as a sponsor" }));
+    fireEvent.click(screen.getByRole("button", { name: "New campaign" }));
     expect(await screen.findByText(/aren't available yet/)).toBeInTheDocument();
   });
 });
@@ -213,5 +213,28 @@ describe("sponsored feed card", () => {
     );
     expect(screen.queryByText("Sponsored")).not.toBeInTheDocument();
     expect(screen.queryByText("Prize escrowed")).not.toBeInTheDocument();
+  });
+});
+
+describe("SponsorHub dashboard gate", () => {
+  it.each([
+    ["pending_review", false],
+    ["rejected", false],
+    ["awaiting_escrow", true],
+  ])("campaign %s -> dashboard shown: %s", async (status, shown) => {
+    mockFetch((url) => {
+      if (url.endsWith("/api/sponsor/me")) {
+        return jsonResponse({ sponsor: { status: "approved", channelUsername: "mychannel" } });
+      }
+      if (url.endsWith("/api/sponsor/campaigns")) {
+        return jsonResponse({ campaigns: [{ id: "c1", title: "Phone draw", prizeValueUsd: 100, status }] });
+      }
+      return jsonResponse({}, 404);
+    });
+    renderHub();
+
+    expect(await screen.findByText("Phone draw")).toBeInTheDocument();
+    expect(screen.queryByText("Earnings summary") != null).toBe(shown);
+    expect(screen.queryByText(/dashboard opens after/) != null).toBe(!shown);
   });
 });
