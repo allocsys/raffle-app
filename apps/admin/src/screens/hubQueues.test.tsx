@@ -125,6 +125,21 @@ describe("Campaigns queue", () => {
     expect(screen.getByLabelText("Awaiting escrow, 1 campaign")).toBeInTheDocument();
   });
 
+  it("offers no escrow confirmation before the sponsor submits a receipt", async () => {
+    fetchCampaigns.mockResolvedValue({
+      items: [{ ...campaign("2", "awaiting_escrow"), escrowStatus: "awaiting" }],
+      unavailable: false,
+    });
+    render(
+      <ToastProvider>
+        <Campaigns />
+      </ToastProvider>,
+    );
+    expect(await screen.findByText(/Waiting for the sponsor to pay/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Confirm escrow for Campaign 2")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Reject Campaign 2")).toBeInTheDocument();
+  });
+
   it("first-load failure is an error state with retry, not an empty queue", async () => {
     fetchCampaigns.mockRejectedValue(new Error("Boom"));
     render(

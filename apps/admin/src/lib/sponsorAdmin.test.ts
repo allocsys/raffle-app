@@ -109,6 +109,11 @@ describe("campaign normalizer", () => {
     });
   });
 
+  it("reads the backend's receipt-under-review status as submitted", () => {
+    const c = normalizeCampaign({ id: 4, title: "D", status: "awaiting_escrow", escrowStatus: "pending_review" });
+    expect(c?.escrowStatus).toBe("submitted");
+  });
+
   it("tolerates aliases and derives only safe escrow display values", () => {
     const pending = normalizeCampaign({ id: 1, title: "A", status: "pending", prize_value_usd: "50" });
     expect(pending).toMatchObject({ status: "pending_review", escrowStatus: "none", prizeUsd: 50 });
