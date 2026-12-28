@@ -627,3 +627,10 @@ describe("share kit variants", () => {
     expect(today[2].text).toContain("ends today");
   });
 });
+
+describe("backend campaign statuses", () => {
+  it("maps settled and voided", () => {
+    expect(mapCampaignStatus("settled")).toBe("completed");
+    expect(mapCampaignStatus("voided")).toBe("cancelled");
+  });
+});

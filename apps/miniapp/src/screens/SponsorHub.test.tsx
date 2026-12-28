@@ -68,10 +68,9 @@ describe("SponsorHub apply flow", () => {
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0].body).toEqual({ channel: "mychannel" });
 
-    // Pending state with the verification code to post.
+    // Pending: channel already proven, so no second verification step.
     expect(await screen.findByText("Under review")).toBeInTheDocument();
-    expect(screen.getByText("RAFFLE-1234")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument();
+    expect(screen.queryByText("RAFFLE-1234")).not.toBeInTheDocument();
   });
 
   it("404 from sponsor API degrades to the apply surface, not a blank screen", async () => {

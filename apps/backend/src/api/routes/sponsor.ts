@@ -588,12 +588,13 @@ sponsorRoute.post(
         if (campaign.escrow_status === "locked") {
           throw new RouteError(409, "escrow_already_locked");
         }
-        if (method === "manual") {
-          if (campaign.escrow_status === "pending_review") {
+        // A submitted receipt blocks both methods, so escrow is never paid twice.
+        if (campaign.escrow_status === "pending_review") {
             throw new RouteError(409, "escrow_not_awaiting", undefined, {
               message: "A receipt is already under review for this campaign.",
             });
-          }
+        }
+        if (method === "manual") {
           const [dup] = await tx<{ id: string }[]>`
             select id from campaigns
             where escrow_receipt_reference = ${receiptReference}
@@ -673,6 +674,10 @@ sponsorRoute.post(
         `;
         if (!row) throw new RouteError(404, "campaign_not_found");
         if (row.status === "cancelled") return row; // idempotent
+        // Money may already have been sent; an admin must resolve the receipt first.
+        if (row.escrow_status === "pending_review") {
+          throw new RouteError(409, "invalid_campaign_status", undefined, { status: row.status });
+        }
         if (row.status === "pending_review" || row.status === "awaiting_escrow") {
           const [updated] = await tx<CampaignRow[]>`
             update campaigns set status = 'cancelled', cancelled_at = now(),

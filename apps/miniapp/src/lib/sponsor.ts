@@ -102,51 +102,90 @@ const toCents = (usd: number) => Math.round(usd * 100);
 const toUsd = (cents: number) => cents / 100;
 
 /** Split revenue: reimburse escrow up to prize first, surplus 50/50. */
-function splitRevenue(revenueCents: number, prizeCents: number) {
+function splitRevenue(revenueCents: number, prizeCents: number, shareBps = 5000) {
   const reimbursement = Math.min(revenueCents, prizeCents);
   const surplus = Math.max(0, revenueCents - prizeCents);
-  const sponsorShare = Math.floor(surplus / 2); // floor cent for the sponsor
+  const sponsorShare = Math.floor((surplus * shareBps) / 10_000); // floor cent for the sponsor
   const platformShare = surplus - sponsorShare;
   return { reimbursement, surplus, sponsorShare, platformShare };
+}
+
+export interface SponsorEconomics {
+  ticketPriceUsd: number;
+  marginPct: number;
+  shareBps: number;
+  listingFeeUsd: number;
+  minPrizeUsd: number;
+  maxPrizeUsd: number;
+  minDurationDays: number;
+  maxDurationDays: number;
+  /** This sponsor's current prize cap. */
+  capUsd: number;
+}
+
+export const DEFAULT_ECONOMICS: Omit<SponsorEconomics, "capUsd"> = {
+  ticketPriceUsd: TICKET_PRICE_USD,
+  marginPct: SPONSOR_MARGIN_PCT,
+  shareBps: 5000,
+  listingFeeUsd: 0,
+  minPrizeUsd: PRIZE_MIN_USD,
+  maxPrizeUsd: PRIZE_MAX_USD,
+  minDurationDays: DURATION_MIN_DAYS,
+  maxDurationDays: DURATION_MAX_DAYS,
+};
+
+/** GET /api/sponsor/me { economics, caps } -> live settings, null if absent. */
+export function normalizeEconomics(data: unknown): SponsorEconomics | null {
+  const root = asRecord(data);
+  const e = asRecord(root.economics);
+  if (Object.keys(e).length === 0) return null;
+  const out = { ...DEFAULT_ECONOMICS };
+  for (const key of Object.keys(out) as (keyof typeof out)[]) {
+    out[key] = numOrUndef(e[key]) ?? out[key];
+  }
+  return { ...out, capUsd: numOrUndef(asRecord(root.caps).maxPrizeUsd) ?? NEW_SPONSOR_PRIZE_CAP_USD };
 }
 
 export function quoteCampaign(
   prizeUsd: number,
   ticketPriceUsd: number = TICKET_PRICE_USD,
+  economics: { marginPct: number; shareBps: number; listingFeeUsd: number } = DEFAULT_ECONOMICS,
 ): SponsorQuote {
+  const { marginPct, shareBps } = economics;
+  const feeCents = toCents(economics.listingFeeUsd);
   const prizeCents = Math.max(0, toCents(Number.isFinite(prizeUsd) ? prizeUsd : 0));
   const priceCents = Math.max(1, toCents(ticketPriceUsd > 0 ? ticketPriceUsd : TICKET_PRICE_USD));
   // Integer-cent arithmetic so $100 x 1.3 is exactly 130 tickets, never 131
   // from a floating-point 130.00000000000003.
-  const ticketCount = Math.ceil((prizeCents * (100 + SPONSOR_MARGIN_PCT)) / (100 * priceCents));
+  const ticketCount = Math.ceil((prizeCents * (100 + marginPct)) / (100 * priceCents));
   const threshold = Math.ceil(prizeCents / priceCents);
 
   const selloutRevenue = ticketCount * priceCents;
-  const sellout = splitRevenue(selloutRevenue, prizeCents);
+  const sellout = splitRevenue(selloutRevenue, prizeCents, shareBps);
   const thresholdRevenue = threshold * priceCents;
-  const atThreshold = splitRevenue(thresholdRevenue, prizeCents);
+  const atThreshold = splitRevenue(thresholdRevenue, prizeCents, shareBps);
   const selloutSponsorTotal = sellout.reimbursement + sellout.sponsorShare;
   const thresholdSponsorTotal = atThreshold.reimbursement + atThreshold.sponsorShare;
 
   return {
     prizeUsd: toUsd(prizeCents),
     ticketPriceUsd: toUsd(priceCents),
-    marginPct: SPONSOR_MARGIN_PCT,
+    marginPct,
     ticketCount,
     threshold,
-    escrowDueUsd: toUsd(prizeCents),
+    escrowDueUsd: toUsd(prizeCents + feeCents),
     selloutRevenueUsd: toUsd(selloutRevenue),
     selloutSurplusUsd: toUsd(sellout.surplus),
     selloutSponsorShareUsd: toUsd(sellout.sponsorShare),
     selloutPlatformShareUsd: toUsd(sellout.platformShare),
     selloutSponsorTotalUsd: toUsd(selloutSponsorTotal),
-    selloutSponsorNetUsd: toUsd(selloutSponsorTotal - prizeCents),
+    selloutSponsorNetUsd: toUsd(selloutSponsorTotal - prizeCents - feeCents),
     thresholdRevenueUsd: toUsd(thresholdRevenue),
     thresholdSponsorTotalUsd: toUsd(thresholdSponsorTotal),
-    thresholdSponsorNetUsd: toUsd(thresholdSponsorTotal - prizeCents),
+    thresholdSponsorNetUsd: toUsd(thresholdSponsorTotal - prizeCents - feeCents),
     thresholdPlatformShareUsd: toUsd(atThreshold.platformShare),
     refundEscrowBackUsd: toUsd(prizeCents),
-    refundSponsorNetUsd: 0,
+    refundSponsorNetUsd: toUsd(0 - feeCents),
   };
 }
 
@@ -301,8 +340,8 @@ export function mapCampaignStatus(raw: unknown): CampaignStatus {
   }
   if (["live", "open", "active", "running", "published"].includes(s)) return "live";
   if (s === "paused") return "paused";
-  if (["cancelled", "canceled", "void"].includes(s)) return "cancelled";
-  if (["completed", "drawn", "finished", "ended", "sold_out", "drawing"].includes(s)) {
+  if (["cancelled", "canceled", "void", "voided"].includes(s)) return "cancelled";
+  if (["completed", "settled", "drawn", "finished", "ended", "sold_out", "drawing"].includes(s)) {
     return "completed";
   }
   if (s === "refunded") return "refunded";
@@ -343,6 +382,7 @@ export interface SponsorCampaign {
   quote?: SponsorQuote;
   escrowDueUsd?: number;
   escrowStatus?: string;
+  endRequested?: boolean;
   /** Escrow deadline (awaiting_escrow expiry), if exposed. */
   escrowExpiresAt?: number;
   endsAt?: number;
@@ -381,6 +421,7 @@ function normalizeStats(raw: Record<string, unknown>): CampaignStats {
       "projectedShareUsd",
       "projectedEarningsUsd",
       "sponsorEarningsUsd",
+      "projectedSponsorShareUsd",
     ]),
     earnedUsd: firstNum(raw, ["earnedUsd", "paidShareUsd", "creditedShareUsd", "sharePaidUsd"]),
     pendingShareUsd: firstNum(raw, ["pendingShareUsd", "pendingEarningsUsd", "sharePendingUsd"]),
@@ -441,6 +482,7 @@ export function normalizeCampaign(data: unknown): SponsorCampaign | null {
     escrowDueUsd:
       firstNum(raw, ["escrowDueUsd", "escrowAmountUsd", "escrowUsd"]) ?? quote?.escrowDueUsd ?? prizeValueUsd,
     escrowStatus: str(raw.escrowStatus),
+    endRequested: raw.endRequestedAt != null ? true : undefined,
     escrowExpiresAt: parseEpochMs(
       raw.escrowExpiresAt ?? raw.expiresAt ?? raw.escrowDeadline ?? raw.paymentDeadline,
     ),
@@ -449,7 +491,7 @@ export function normalizeCampaign(data: unknown): SponsorCampaign | null {
     note: firstStr(raw, ["note", "reviewNote", "adminNote", "rejectionReason", "reason"]),
     shareLink: firstStr(raw, ["shareLink", "deepLink", "url", "link"]),
     shareHeld:
-      raw.shareHeld === true || raw.share_held === true || (heldShareUsd != null && heldShareUsd > 0)
+      raw.shareHeld === true || raw.settlementStatus === "held" || raw.share_held === true || (heldShareUsd != null && heldShareUsd > 0)
         ? true
         : undefined,
     heldShareUsd,
@@ -586,20 +628,21 @@ export function parseTags(tagsRaw: string): string[] {
 export function validateCampaignForm(
   input: CampaignFormInput,
   capUsd: number,
+  limits: Pick<SponsorEconomics, "minPrizeUsd" | "maxPrizeUsd" | "minDurationDays" | "maxDurationDays"> = DEFAULT_ECONOMICS,
 ): { ok: true; tags: string[] } | { ok: false; errors: CampaignFormError[] } {
   const errors: CampaignFormError[] = [];
   const title = input.title.trim();
   if (title.length < 3 || title.length > 100) errors.push("title");
   if (input.description.trim().length > 1000) errors.push("description");
-  if (!Number.isFinite(input.prizeUsd) || input.prizeUsd < PRIZE_MIN_USD || input.prizeUsd > PRIZE_MAX_USD) {
+  if (!Number.isFinite(input.prizeUsd) || input.prizeUsd < limits.minPrizeUsd || input.prizeUsd > limits.maxPrizeUsd) {
     errors.push("prizeRange");
   } else if (input.prizeUsd > capUsd) {
     errors.push("prizeCap");
   }
   if (
     !Number.isInteger(input.durationDays) ||
-    input.durationDays < DURATION_MIN_DAYS ||
-    input.durationDays > DURATION_MAX_DAYS
+    input.durationDays < limits.minDurationDays ||
+    input.durationDays > limits.maxDurationDays
   ) {
     errors.push("duration");
   }
@@ -821,7 +864,9 @@ export function sponsorEarningsSummary(
   let pending = 0;
   for (const campaign of campaigns) {
     const held = nonNeg(campaign.heldShareUsd);
-    if (campaign.status === "completed") {
+    if (campaign.status === "completed" && campaign.shareHeld && held === 0) {
+      pending += nonNeg(campaign.pendingShareUsd ?? projectedShareUsd(campaign));
+    } else if (campaign.status === "completed") {
       const share =
         campaign.earnedUsd ?? campaign.stats?.earnedUsd ?? projectedShareUsd(campaign);
       earned += Math.max(0, nonNeg(share) - (campaign.earnedUsd != null ? 0 : held));
