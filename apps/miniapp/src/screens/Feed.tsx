@@ -328,7 +328,7 @@ export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem, o
   return (
     <div
       className="screen-enter"
-      style={{ display: "flex", flexDirection: "column", gap: 16, paddingTop: 16 }}
+      style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 12 }}
       onTouchStart={(e) => {
         touchStartY.current = window.scrollY <= 0 ? e.touches[0].clientY : null;
       }}
@@ -352,10 +352,16 @@ export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem, o
       )}
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <h1 style={{ fontFamily: "var(--font-heading)", fontSize: 24, fontWeight: 800, color: "var(--text-1)", margin: 0 }}>
-          {strings.feed.brand}
-          <span style={{ color: "var(--gold)" }}>.</span>
-        </h1>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <img src="/logo.png" alt="" width={38} height={38} style={{ borderRadius: 11 }} />
+          <div>
+            <h1 style={{ fontFamily: "var(--font-heading)", fontSize: 21, fontWeight: 800, color: "var(--text-1)", margin: 0, lineHeight: 1.15 }}>
+              {strings.feed.brand}
+              <span style={{ color: "var(--gold)" }}>.</span>
+            </h1>
+            <div style={{ fontSize: 12, color: "var(--text-2)" }}>{strings.feed.tagline}</div>
+          </div>
+        </div>
         {onRefresh && (
           <button
             className="btn-ghost"
@@ -364,7 +370,7 @@ export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem, o
               haptic("tap");
               onRefresh();
             }}
-            style={{ minHeight: 44, minWidth: 44, padding: 10, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}
+            style={{ minHeight: 38, minWidth: 38, padding: 8, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}
           >
             <IconRefresh size={18} />
           </button>
@@ -480,7 +486,7 @@ export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem, o
 
       {!loading && !error && visible.length > 0 && (
         <>
-          {featured && <HeroCard item={featured} onSelect={onSelectItem} />}
+          {featured && <div className="fold-in"><HeroCard item={featured} onSelect={onSelectItem} /></div>}
           <SectionHeader
             action={
               <span style={{ fontSize: 12, color: "var(--text-3)" }}>
@@ -491,8 +497,10 @@ export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem, o
             {strings.feed.liveNow}
           </SectionHeader>
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            {restItems.map((item) => (
-              <ItemCard key={item.id} item={item} onSelect={onSelectItem} onToggleWatchlist={onToggleWatchlist} />
+            {restItems.map((item, i) => (
+              <div key={item.id} className="fold-in" style={{ animationDelay: `${Math.min(i, 6) * 70}ms` }}>
+                <ItemCard item={item} onSelect={onSelectItem} onToggleWatchlist={onToggleWatchlist} />
+              </div>
             ))}
           </div>
         </>
