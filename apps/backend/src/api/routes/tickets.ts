@@ -6,7 +6,14 @@ import { itemColumns } from "@/lib/db/columns";
 import { requireAuth } from "@/api/middleware/auth";
 import { isUuid, isValidIdempotencyKey } from "@/lib/http";
 import { parseSchemaBody } from "@/lib/schema";
-import { roundUsd } from "@/lib/economics";
+import {
+  bundleDiscountBps,
+  bundlePriceUsd,
+  referralSettingsFromRow,
+  referralTierBonusUsd,
+  referralTierFor,
+  roundUsd,
+} from "@/lib/economics";
 import { dispatchOutboxSoon, enqueueOutbox } from "@/lib/outbox";
 import { checkTicketSpendLimit } from "@/lib/limits";
 import { RouteError, routeErrorResponse } from "@/lib/errors";
@@ -41,12 +48,31 @@ ticketsRoute.post(
     if (!isUuid(itemId)) return c.json({ error: "invalid_id" }, 400);
     const parsedBody = await parseSchemaBody(c.req, {
       quantity: { type: "integer", error: "invalid_quantity" },
-      idempotencyKey: { type: "string", nullable: true, error: "invalid_idempotency_key" },
+      bundle: { type: "boolean", error: "invalid_bundle" },
+      luckyNumbers: { type: "array", error: "invalid_lucky_numbers" },
+      idempotencyKey: {
+        type: "string",
+        nullable: true,
+        error: "invalid_idempotency_key",
+      },
     });
     if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
     const body = parsedBody.body;
 
     const quantity = body.quantity as number;
+    const bundle = body.bundle === true;
+    if (bundle && quantity !== 5 && quantity !== 10) {
+      return c.json({ error: "invalid_bundle_quantity" }, 400);
+    }
+    const lucky = (body.luckyNumbers as unknown[] | undefined) ?? [];
+    if (
+      lucky.length > quantity ||
+      lucky.some((n) => !Number.isInteger(n) || (n as number) < 1) ||
+      new Set(lucky).size !== lucky.length
+    ) {
+      return c.json({ error: "invalid_lucky_numbers" }, 400);
+    }
+    const luckyNumbers = lucky as number[];
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY_PER_PURCHASE) {
       return c.json({ error: "invalid_quantity" }, 400);
     }
@@ -75,11 +101,18 @@ ticketsRoute.post(
         where user_id = ${telegramUser.id} and idempotency_key = ${idempotencyKey}
       `;
         if (prior) {
-          if (prior.reference_id !== itemId || prior.metadata?.quantity !== quantity) {
+          if (
+            prior.reference_id !== itemId ||
+            prior.metadata?.quantity !== quantity ||
+            Boolean(prior.metadata?.bundle) !== bundle ||
+            JSON.stringify(prior.metadata?.luckyNumbers ?? []) !== JSON.stringify(luckyNumbers)
+          ) {
             throw new RouteError(409, "idempotency_key_reused_with_different_request");
           }
           return {
             ticketNumbers: (prior.metadata.ticketNumbers as number[]) ?? [],
+            luckyReplaced: (prior.metadata.luckyReplaced as number[]) ?? [],
+            totalCostUsd: Number(prior.metadata.totalCostUsd ?? 0),
             replay: true,
             soldOut: false,
           };
@@ -113,7 +146,17 @@ ticketsRoute.post(
         const remaining = item.ticket_count - item.tickets_sold;
         if (quantity > remaining) throw new RouteError(409, "not_enough_tickets_remaining");
 
-        const totalCostUsd = roundUsd(Number(item.ticket_price_usd) * quantity);
+        if (luckyNumbers.some((n) => n > item.ticket_count)) {
+          throw new RouteError(400, "invalid_lucky_numbers");
+        }
+        const [settingsRow] = await tx<
+          Record<string, unknown>[]
+        >`select * from platform_settings where id = true`;
+        const e5e6 = referralSettingsFromRow(settingsRow ?? {});
+        const discountBps = bundle ? bundleDiscountBps(quantity, e5e6) : 0;
+        const totalCostUsd = bundle
+          ? bundlePriceUsd(Number(item.ticket_price_usd), quantity, discountBps)
+          : roundUsd(Number(item.ticket_price_usd) * quantity);
         // Responsible-play daily ticket-spend limit (user row already locked above,
         // so concurrent purchases serialize against the same usage figure).
         const breach = await checkTicketSpendLimit(tx, telegramUser.id, totalCostUsd);
@@ -126,8 +169,22 @@ ticketsRoute.post(
           throw new RouteError(402, "insufficient_balance");
         }
 
-        const startNumber = item.tickets_sold + 1;
-        const ticketNumbers = Array.from({ length: quantity }, (_, i) => startNumber + i);
+        // Lucky numbers: item row lock serializes buys, so taken-check is race-free;
+        // DB unique (item_id,ticket_number) is the backstop. Taken picks are replaced
+        // with random remaining numbers + notice (luckyReplaced), never double-sold.
+        const takenRows = await tx<{ ticket_number: number }[]>`
+          select ticket_number from tickets where item_id = ${itemId}`;
+        const taken = new Set(takenRows.map((r) => r.ticket_number));
+        const chosen = luckyNumbers.filter((n) => !taken.has(n));
+        const luckyReplaced = luckyNumbers.filter((n) => taken.has(n));
+        const pool: number[] = [];
+        for (let n = 1; n <= item.ticket_count; n++)
+          if (!taken.has(n) && !chosen.includes(n)) pool.push(n);
+        // Fill from lowest remaining: no-lucky buys keep today's sequential
+        // assignment exactly; replaced picks get the next free numbers.
+        const ticketNumbers = [...chosen, ...pool.slice(0, quantity - chosen.length)].sort(
+          (a, b) => a - b,
+        );
         await tx`
         insert into tickets ${tx(
           ticketNumbers.map((ticketNumber) => ({
@@ -144,14 +201,51 @@ ticketsRoute.post(
         where id = ${itemId}
         returning ${itemColumns(tx)}
       `;
-        await tx`
+        const [purchase] = await tx<{ id: string }[]>`
         insert into wallet_transactions (user_id, amount_usd, type, reference_id, idempotency_key, metadata)
         values (${telegramUser.id}, ${-totalCostUsd}, 'ticket_purchase', ${itemId}, ${idempotencyKey},
-                ${tx.json({ quantity, ticketNumbers, totalCostUsd })})
+                ${tx.json({ quantity, ticketNumbers, totalCostUsd, bundle, discountBps, luckyNumbers, luckyReplaced })})
+        returning id
       `;
+        // E5: tier bonus to referrer, same tx, exactly-once via purchase-id key.
+        // Self/circular: attribution blocks self; direct cycle (buyer referred the
+        // referrer) earns nothing. Bonus type is spend-only (withdrawable lib must
+        // exclude 'referral_tier_bonus' like other bonuses — flagged in report).
+        const [ref] = await tx<{ referrer_id: string; active_buyers: string; circular: boolean }[]>`
+          select r.referrer_id,
+            (select count(distinct r2.referred_id) from referrals r2
+              where r2.referrer_id = r.referrer_id and exists (
+                select 1 from wallet_transactions wt where wt.user_id = r2.referred_id
+                  and wt.type = 'ticket_purchase')) as active_buyers,
+            exists (select 1 from referrals rc where rc.referrer_id = ${telegramUser.id}
+              and rc.referred_id = r.referrer_id) as circular
+          from referrals r where r.referred_id = ${telegramUser.id}`;
+        if (
+          ref &&
+          String(ref.referrer_id) !== String(telegramUser.id) &&
+          !ref.circular &&
+          purchase
+        ) {
+          const { tier, bps } = referralTierFor(Number(ref.active_buyers), e5e6);
+          const bonusUsd = referralTierBonusUsd(totalCostUsd, bps);
+          if (bonusUsd > 0) {
+            await tx`
+              insert into wallet_transactions (user_id, amount_usd, type, reference_id, idempotency_key, metadata)
+              values (${ref.referrer_id}, ${bonusUsd}, 'referral_tier_bonus', ${itemId},
+                      ${`ref-tier:${purchase.id}`},
+                      ${tx.json({ tier, bps, purchaseId: purchase.id, spendUsd: totalCostUsd })})
+              on conflict (user_id, idempotency_key) where idempotency_key is not null do nothing`;
+          }
+        }
         const soldOut = updatedItem?.status === "sold_out";
         if (soldOut) await enqueueOutbox(tx, { type: "execute_draw", itemId });
-        return { ticketNumbers, replay: false, soldOut, totalCostUsd };
+        return {
+          ticketNumbers,
+          luckyReplaced,
+          replay: false,
+          soldOut,
+          totalCostUsd,
+        };
       });
 
       if (result.soldOut) {
@@ -161,6 +255,7 @@ ticketsRoute.post(
       return c.json(
         {
           ticketNumbers: result.ticketNumbers,
+          luckyReplaced: result.luckyReplaced,
           totalCostUsd: result.totalCostUsd,
           idempotentReplay: result.replay,
         },

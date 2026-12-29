@@ -8,6 +8,7 @@ import { isAlmostFull, progressPct, ticketsLeft } from "@/lib/feed";
 import { ProgressBar } from "@/components/ui";
 import { haptic } from "@/lib/telegram";
 import { useNow } from "@/lib/ticker";
+import { finalHourCountdown, FINAL_HOUR_MS } from "@/lib/drawReveal";
 
 export interface Item {
   id: string;
@@ -108,9 +109,12 @@ export const ItemCard = memo(function ItemCard({ item, onSelect, onToggleWatchli
   const pct = progressPct(item);
   const left = ticketsLeft(item);
   const hot = isAlmostFull(item);
-  // Shared 30s ticker (item 28) -- one interval for every row, not per-card.
-  const now = useNow(30_000);
+  // Shared ticker (item 28): 30s normally, 1s inside the final hour so the
+  // E3 mm:ss countdown ticks live (server endsAt is truth, display only).
+  const nearEnd = item.endsAt != null && item.endsAt - Date.now() <= FINAL_HOUR_MS + 30_000;
+  const now = useNow(nearEnd ? 1000 : 30_000);
   const msRemaining = item.endsAt != null ? Math.max(0, item.endsAt - now) : 0;
+  const finalHour = finalHourCountdown(msRemaining);
 
   return (
     <div
@@ -211,8 +215,8 @@ export const ItemCard = memo(function ItemCard({ item, onSelect, onToggleWatchli
             <Num>{left}</Num> {strings.itemCard.ticketsLeftWord} · <Num>{pct}%</Num>
           </span>
           {item.endsAt != null && msRemaining > 0 && (
-            <span style={{ fontVariantNumeric: "tabular-nums", color: msRemaining < 3600_000 ? "var(--coral)" : "var(--text-2)" }}>
-              <Countdown msRemaining={msRemaining} common={strings.common} style="words" />
+            <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: finalHour ? 700 : 400, color: finalHour ? "var(--coral)" : "var(--text-2)" }}>
+              {finalHour ? <Num>{finalHour}</Num> : <Countdown msRemaining={msRemaining} common={strings.common} style="words" />}
             </span>
           )}
         </div>

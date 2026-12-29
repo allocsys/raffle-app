@@ -6,6 +6,7 @@ import { attributeReferral } from "@/lib/users/attribution";
 import { parseSchemaBody } from "@/lib/schema";
 import { isFiniteNumber, pageResult, parsePageParams } from "@/lib/pagination";
 import { sharedTtlCache } from "@/lib/ttlCache";
+import { referralSettingsFromRow, referralTierFor } from "@/lib/economics";
 
 export const referralRoute = new Hono<AppEnv>();
 
@@ -43,7 +44,7 @@ referralRoute.get("/", requireAuth("read"), async (c) => {
         from referrals r where r.referrer_id = ${telegramUser.id}
       ), earned as (
         select coalesce(sum(amount_usd), 0) as earned from wallet_transactions
-        where user_id = ${telegramUser.id} and type = 'referral_bonus'
+        where user_id = ${telegramUser.id} and type in ('referral_bonus','referral_tier_bonus')
       ), ranked as (
         select count(*) + 1 as rank from (
           select referrer_id from referrals
@@ -77,6 +78,16 @@ referralRoute.get("/", requireAuth("read"), async (c) => {
     `,
   ]);
 
+  const [tierRow] = await sql<{ active_buyers: string }[]>`
+    select count(distinct r.referred_id) as active_buyers from referrals r
+    where r.referrer_id = ${telegramUser.id} and exists (
+      select 1 from wallet_transactions wt where wt.user_id = r.referred_id
+        and wt.type = 'ticket_purchase')`;
+  const [settingsRow] = await sql<
+    Record<string, unknown>[]
+  >`select * from platform_settings where id = true`;
+  const tierSettings = referralSettingsFromRow(settingsRow ?? {});
+  const myTier = referralTierFor(Number(tierRow?.active_buyers ?? 0), tierSettings);
   const botUsername = c.env.BOT_USERNAME ?? "SpinLetbot";
   const code = me?.referral_code ?? "";
   return c.json({
@@ -94,6 +105,14 @@ referralRoute.get("/", requireAuth("read"), async (c) => {
         : 0,
     // Rank by referred count among all referrers (1 = most); null if no referrals yet.
     rank: Number(stats?.referred ?? 0) > 0 ? Number(stats?.rank ?? 1) : null,
+    tier: myTier.tier,
+    tierBps: myTier.bps,
+    activeBuyerCount: Number(tierRow?.active_buyers ?? 0),
+    tierThresholds: {
+      bronze: tierSettings.bronzeMinActiveBuyers,
+      silver: tierSettings.silverMinActiveBuyers,
+      gold: tierSettings.goldMinActiveBuyers,
+    },
     referredUsers: referredUsers.map((u) => ({
       username: u.username,
       firstName: u.first_name,
@@ -109,7 +128,11 @@ referralRoute.get("/", requireAuth("read"), async (c) => {
 referralRoute.post("/attribute", requireAuth("write"), async (c) => {
   const parsedBody = await parseSchemaBody(c.req, {
     code: { type: "string", nullable: true, error: "invalid_referral_code" },
-    startParam: { type: "string", nullable: true, error: "invalid_referral_code" },
+    startParam: {
+      type: "string",
+      nullable: true,
+      error: "invalid_referral_code",
+    },
   });
   if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
   const body = parsedBody.body;
@@ -154,6 +177,7 @@ referralRoute.get("/leaderboard", requireAuth("read"), async (c) => {
     first_name: string | null;
     referred_count: string;
     active_count: string;
+    active_buyers: string;
     earned_usd: string;
     rank: string;
   };
@@ -173,16 +197,19 @@ referralRoute.get("/leaderboard", requireAuth("read"), async (c) => {
           select 1 from wallet_transactions wt where wt.user_id = r.referred_id
             and wt.type in ('topup_crypto','topup_stars','topup_irr','topup_manual')
         )) as active_count,
+        count(distinct r.referred_id) filter (where exists (
+          select 1 from wallet_transactions wt where wt.user_id = r.referred_id
+            and wt.type = 'ticket_purchase')) as active_buyers,
         coalesce((select sum(amount_usd) from wallet_transactions
-          where user_id = u.telegram_id and type = 'referral_bonus'), 0) as earned_usd
+          where user_id = u.telegram_id and type in ('referral_bonus','referral_tier_bonus')), 0) as earned_usd
       from users u join referrals r on r.referrer_id = u.telegram_id
       where u.referral_code is not null
       group by u.telegram_id, u.referral_code, u.first_name
     ), ranked as (
-      select telegram_id, referral_code, first_name, referred_count, active_count,
+      select telegram_id, referral_code, first_name, referred_count, active_count, active_buyers,
              earned_usd, rank() over (order by referred_count desc, earned_usd desc) as rank from agg
     )
-    select telegram_id, referral_code, first_name, referred_count, active_count, earned_usd, rank
+    select telegram_id, referral_code, first_name, referred_count, active_count, active_buyers, earned_usd, rank
     from ranked
     ${
       k
@@ -197,6 +224,10 @@ referralRoute.get("/leaderboard", requireAuth("read"), async (c) => {
   `,
   );
   // Exact bigint/numeric text keys (legacy numeric cursors still parse).
+  const [lbSettings] = await sql<
+    Record<string, unknown>[]
+  >`select * from platform_settings where id = true`;
+  const lbTierSettings = referralSettingsFromRow(lbSettings ?? {});
   const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
     String(r.referred_count),
     String(r.earned_usd),
@@ -209,6 +240,7 @@ referralRoute.get("/leaderboard", requireAuth("read"), async (c) => {
       referredCount: Number(r.referred_count),
       activeReferredCount: Number(r.active_count),
       earnedUsd: Number(r.earned_usd),
+      tier: referralTierFor(Number(r.active_buyers ?? 0), lbTierSettings).tier,
       isMe: String(r.telegram_id) === String(me),
     })),
     nextCursor,

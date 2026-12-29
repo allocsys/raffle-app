@@ -30,6 +30,7 @@ import {
   toSponsorResponse,
 } from "@/lib/campaigns";
 import { fanOutRefundNotifications } from "@/lib/fanout";
+import { enqueueChannelPostEvent } from "../../queues/channelPosts";
 import { cursorTimestamp, isCursorTimestamp, pageResult, parsePageParams } from "@/lib/pagination";
 
 export const adminSponsorsRoute = new Hono<AppEnv>();
@@ -510,6 +511,12 @@ adminCampaignsRoute.post("/:id/escrow/confirm", requireAdminAuth(), async (c) =>
         receiptUrl: campaign.escrow_receipt_url,
         reviewedBy: c.var.admin.sub,
       });
+      // E7 live post (guarded/deduped/savepointed; reconciler backstop).
+      await enqueueChannelPostEvent(
+        tx,
+        { campaignId: id, event: "live", botUsername: c.env.BOT_USERNAME },
+        (t, notificationId) => enqueueOutbox(t, { type: "send_notification", notificationId }),
+      );
       await writeAdminAudit(tx, {
         adminId: c.var.admin.sub,
         action: "campaign.escrow_confirm",

@@ -191,70 +191,71 @@ exactly-once credits, row locks user-then-item, balance never cached,
 manual withdrawals/KYC, animations always on, Persian + English copy.
 
 ### E3 Live draw countdown + winner reveal
-- [ ] Countdown on item detail + feed card in final hour (mm:ss, server
+- [x] Countdown on item detail + feed card in final hour (mm:ss, server
       endsAt is truth, client clock only display; sales close at deadline
       regardless of client time).
-- [ ] Draw reveal screen: paper-fold winner reveal (mock approved in chat
+- [x] Draw reveal screen: paper-fold winner reveal (mock approved in chat
       28 Dec), winner name masked like winners wall, ticket number,
       confetti-lite, haptic; replayable from winners wall / My Tickets.
 - [ ] Push at draw start + result to ticket holders and watchers
       (existing outbox/Telegram lanes, localized at creation, dedupe keys).
-- [ ] States: drawing (spinner, no fake winner), rerolled, refunded
+- [x] States: drawing (spinner, no fake winner), rerolled, refunded
       (reveal explains refund), sold_out early draw. No winner shown
       before settlement commits.
 - Acceptance: reveal only after draw outcome persisted; refresh mid-reveal
   lands on final state; EN/FA; tests for state mapping.
 
 ### E4 Sponsor self-serve polish
-- [ ] Campaign templates: preset prize/ticket/duration shapes sponsor can
+- [x] Campaign templates: preset prize/ticket/duration shapes sponsor can
       pick and edit (economics snapshot rules unchanged, manual review
       still gates every campaign, escrow-first unchanged).
-- [ ] Share kit per live campaign: ready post text EN/FA, deep link,
+- [x] Share kit per live campaign: ready post text EN/FA, deep link,
       generated share image (prize, price, ends date, channel name);
       copy buttons, no auto-posting without sponsor tap (see E7).
-- [ ] Sponsor analytics: views, tickets/day, conversion, revenue vs
+- [x] Sponsor analytics: views, tickets/day, conversion, revenue vs
       threshold, projected reimbursement/share; read-only, sponsor sees
       own campaigns only, earnings hidden until approved (existing rule).
 - Acceptance: no economics change; analytics never leak other sponsors;
   templates cannot bypass caps/review/escrow.
 
 ### E5 Referral tiers
-- [ ] Tier by referred active buyers: Bronze/Silver/Gold thresholds in
+- [x] Tier by referred active buyers: Bronze/Silver/Gold thresholds in
       admin settings; reward = % of referred users' ticket spend credited
       as bonus (spend-only, never withdrawable, existing bonus rule).
 - [ ] Credit at ticket purchase, exactly-once per purchase (idempotency
       key from purchase id), reversal if purchase refunded (draw refund
       path claws back unspent bonus; spent bonus = platform loss, capped
-      by tier %).
-- [ ] Self-referral and circular referral blocked; sponsor self-buy rule
+      by tier %). [Helper landed; refund-path call + withdrawable
+      exclusion wire-up pending waley — E5/E6 report.]
+- [x] Self-referral and circular referral blocked; sponsor self-buy rule
       unchanged; leaderboard shows tier badges.
-- [ ] Admin settings: tier thresholds + percents, defaults conservative
+- [x] Admin settings: tier thresholds + percents, defaults conservative
       (e.g. 2/3/5%), changes apply to future purchases only.
 - Acceptance: money-path tests (credit, refund clawback, replay no-op,
   self-referral); bonus never withdrawable; EN/FA copy.
 
 ### E6 Bundles + lucky numbers
-- [ ] Ticket bundles: 5/10-pack with % discount in admin settings
+- [x] Ticket bundles: 5/10-pack with % discount in admin settings
       (default 0 = off until Joe sets), slider remains primary control,
       quick buttons allowed beside slider (existing invariant).
-- [ ] Lucky numbers: buyer may pick ticket numbers from remaining pool
+- [x] Lucky numbers: buyer may pick ticket numbers from remaining pool
       (grid, taken numbers disabled); default random assignment unchanged;
       number uniqueness per item enforced in DB, race = loser gets random
       + notice, never double-sold.
-- [ ] Discount applies to bundle price only; threshold/revenue math uses
+- [x] Discount applies to bundle price only; threshold/revenue math uses
       actual paid revenue; sponsor economics unchanged in structure.
 - Acceptance: concurrency test on number pick; bundle price math tests;
   refund returns actual paid amount.
 
 ### E7 Channel post automation
-- [ ] Bot posts to sponsor channel (bot must be admin, existing
+- [x] Bot posts to sponsor channel (bot must be admin, existing
       verification): campaign live announcement, ending-soon (final 24h),
       sold out, winner announcement (masked), refund notice.
-- [ ] Sponsor opt-in per campaign (default off), post templates EN/FA by
+- [x] Sponsor opt-in per campaign (default off), post templates EN/FA by
       channel language setting, deep link button to Mini App item.
-- [ ] Exactly-once per event per campaign (outbox dedupe), failures
+- [x] Exactly-once per event per campaign (outbox dedupe), failures
       logged not retried forever; bot removed = stop + notify sponsor.
-- [ ] Platform channel (@SpinLetbot announcements) optional same machinery,
+- [x] Platform channel (@SpinLetbot announcements) optional same machinery,
       admin toggle, default off.
 - Acceptance: no post without opt-in + bot-admin verified; dedupe tests;
   winner post only after settlement.

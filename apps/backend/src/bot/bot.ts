@@ -12,6 +12,7 @@ import { upsertTelegramUser } from "@/lib/users/upsert";
 import { attributeReferral } from "@/lib/users/attribution";
 import { dispatchOutboxSoon, enqueueNotification } from "@/lib/outbox";
 import { classifyTelegramError, telegramFetch, telegramPacer } from "@/lib/telegramDelivery";
+import { recordChannelPostOptOutsForSponsor } from "../queues/channelPosts";
 
 // Thin bot: /start (+ referral attribution), Stars pre-checkout + successful_payment.
 // Webhook authenticity: Telegram secret_token header, validated by grammy
@@ -280,11 +281,19 @@ export function createBot(env: Env) {
         update sponsors set reverify_required = true, updated_at = now()
         where id = ${sponsor.id}
       `;
+      // E7: bot removed stops channel posts (reverify_required already
+      // blocks the guard; opt-out records make the stop explicit/durable
+      // so re-verifying alone does not silently re-enable posting).
+      const channelPostsStopped = await recordChannelPostOptOutsForSponsor(tx, {
+        sponsorId: sponsor.id,
+        sponsorUserId: sponsor.user_id,
+        reason: "bot_removed",
+      });
       await enqueueNotification(tx, {
         userId: sponsor.user_id,
         type: "sponsor_reverify_required",
         text: notificationText("sponsor_reverify_required", {}),
-        metadata: { sponsorId: sponsor.id },
+        metadata: { sponsorId: sponsor.id, channelPostsStopped },
       });
       return sponsor;
     });
