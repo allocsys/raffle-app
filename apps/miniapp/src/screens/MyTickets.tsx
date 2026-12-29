@@ -14,6 +14,8 @@ import { haptic } from "@/lib/telegram";
 interface MyTicketsProps {
   onSelectItem?: (id: string) => void;
   onNavigateToFeed?: () => void;
+  /** E3: replay the draw reveal for a settled item. */
+  onViewDraw?: (itemId: string) => void;
 }
 
 type LoadState = "loading" | "ready" | "error" | "unavailable";
@@ -23,7 +25,7 @@ type LoadState = "loading" | "ready" | "error" | "unavailable";
 // instantly in place; the fetch refreshes silently behind them.
 let cachedEntries: MyTicketEntry[] | null = null;
 
-export function MyTickets({ onSelectItem, onNavigateToFeed }: MyTicketsProps) {
+export function MyTickets({ onSelectItem, onNavigateToFeed, onViewDraw }: MyTicketsProps) {
   const { strings } = useLanguage();
   const [state, setState] = useState<LoadState>(cachedEntries ? "ready" : "loading");
   const [entries, setEntries] = useState<MyTicketEntry[]>(cachedEntries ?? []);
@@ -176,6 +178,14 @@ export function MyTickets({ onSelectItem, onNavigateToFeed }: MyTicketsProps) {
                     </>
                   )}
                 </div>
+                {onViewDraw && ["won", "lost", "completed", "drawn", "settled"].includes(entry.status) && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); haptic("tap"); onViewDraw(entry.itemId); }}
+                    style={{ alignSelf: "flex-start", background: "none", border: "1px solid var(--hairline)", borderRadius: 100, padding: "6px 14px", minHeight: 36, fontSize: 12, fontWeight: 700, color: "var(--gold)", cursor: "pointer" }}
+                  >
+                    {strings.draw.replayReveal}
+                  </button>
+                )}
                 {entry.ticketNumbers.length > 0 && (
                   <div>
                     <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 4 }}>

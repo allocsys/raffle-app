@@ -191,15 +191,15 @@ exactly-once credits, row locks user-then-item, balance never cached,
 manual withdrawals/KYC, animations always on, Persian + English copy.
 
 ### E3 Live draw countdown + winner reveal
-- [ ] Countdown on item detail + feed card in final hour (mm:ss, server
+- [x] Countdown on item detail + feed card in final hour (mm:ss, server
       endsAt is truth, client clock only display; sales close at deadline
       regardless of client time).
-- [ ] Draw reveal screen: paper-fold winner reveal (mock approved in chat
+- [x] Draw reveal screen: paper-fold winner reveal (mock approved in chat
       28 Dec), winner name masked like winners wall, ticket number,
       confetti-lite, haptic; replayable from winners wall / My Tickets.
 - [ ] Push at draw start + result to ticket holders and watchers
       (existing outbox/Telegram lanes, localized at creation, dedupe keys).
-- [ ] States: drawing (spinner, no fake winner), rerolled, refunded
+- [x] States: drawing (spinner, no fake winner), rerolled, refunded
       (reveal explains refund), sold_out early draw. No winner shown
       before settlement commits.
 - Acceptance: reveal only after draw outcome persisted; refresh mid-reveal

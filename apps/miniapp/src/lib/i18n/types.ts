@@ -130,6 +130,14 @@ export interface Strings {
     rerolledShort: string;
     verifyBody: string;
     anonymousWinner: string;
+    endsIn: string;
+    drawing: string;
+    drawingBody: string;
+    soldOutEarly: string;
+    refunded: string;
+    refundedBody: string;
+    replayReveal: string;
+    youWon: string;
   };
   wallet: {
     balance: string;

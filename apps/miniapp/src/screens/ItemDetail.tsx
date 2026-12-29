@@ -18,6 +18,7 @@ import { ErrorState, ProgressBar, ProgressRing } from "@/components/ui";
 import { formatPct, isAlmostFull, progressPct, ticketsLeft, winChancePct } from "@/lib/feed";
 import { haptic } from "@/lib/telegram";
 import { useNow } from "@/lib/ticker";
+import { finalHourCountdown } from "@/lib/drawReveal";
 
 interface ItemDetailProps {
   itemId: string;
@@ -302,7 +303,9 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
             <span style={{ color: "var(--text-2)", fontWeight: 600 }}>{strings.itemDetail.paused}</span>
           ) : (
             <span style={{ color: "var(--coral)", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
-              <Countdown msRemaining={msRemaining} common={strings.common} style="words" />
+              {finalHourCountdown(msRemaining)
+                ? <>{strings.draw.endsIn} <Num>{finalHourCountdown(msRemaining)}</Num></>
+                : <Countdown msRemaining={msRemaining} common={strings.common} style="words" />}
             </span>
           )}
         </div>

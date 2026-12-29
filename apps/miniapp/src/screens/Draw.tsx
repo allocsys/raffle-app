@@ -13,10 +13,11 @@
 // own status line for `rerolled`, this screen calls `onRerolled` once and lets the caller (see
 // App.tsx) redirect to Outcome -- this keeps a single source of truth for "what happened to this
 // item" rather than two screens telling different halves of the same story.
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLanguage, Ltr, Num } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
-import { getTelegramUser } from "@/lib/telegram";
+import { getTelegramUser, haptic } from "@/lib/telegram";
+import { mapDrawState, maskedWinnerLabel } from "@/lib/drawReveal";
 
 interface DrawProps {
   itemId: string;
@@ -34,7 +35,8 @@ interface DrawProps {
 }
 
 interface DrawData {
-  status: "pending" | "completed" | "rerolled";
+  // pending/drawing/sold_out = draw not settled yet; refunded explains the refund.
+  status: string;
   itemTitle: string;
   totalTickets: number;
   winningTicketNumber: number | null;
@@ -46,13 +48,6 @@ interface DrawData {
   transcript?: string;
 }
 
-function winnerLabel(d: DrawData, anonymous: string): string {
-  if (d.winnerUsername) return `@${d.winnerUsername}`;
-  if (d.winnerFirstName) return d.winnerFirstName;
-  // Never display a raw Telegram id (audit).
-  return anonymous;
-}
-
 export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
   const { strings } = useLanguage();
   const [data, setData] = useState<DrawData | null>(null);
@@ -60,37 +55,56 @@ export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState(false);
   const [showVerify, setShowVerify] = useState(false);
+  const [replayKey, setReplayKey] = useState(0);
+  const hapticFiredRef = useRef(false);
+
+  const load = useCallback(async (initial: boolean) => {
+    if (initial) {
+      setLoading(true);
+      setNotFound(false);
+      setError(false);
+    }
+    try {
+      const res = await apiFetch(`/api/items/${itemId}/draw`, initial ? undefined : { cacheTtlMs: 0 });
+      if (res.status === 404) {
+        if (initial) setNotFound(true);
+        return;
+      }
+      if (!res.ok) throw new Error(`draw fetch failed: ${res.status}`);
+      const json = (await res.json()) as DrawData;
+      if (mapDrawState(json) === "rerolled" && onRerolled) {
+        onRerolled(itemId);
+        return;
+      }
+      setData(json);
+    } catch {
+      if (initial) setError(true);
+    } finally {
+      if (initial) setLoading(false);
+    }
+  }, [itemId, onRerolled]);
 
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setNotFound(false);
-    setError(false);
-    apiFetch(`/api/items/${itemId}/draw`)
-      .then(async (res) => {
-        if (res.status === 404) {
-          if (!cancelled) setNotFound(true);
-          return;
-        }
-        if (!res.ok) throw new Error(`draw fetch failed: ${res.status}`);
-        const json = (await res.json()) as DrawData;
-        if (cancelled) return;
-        if (json.status === "rerolled" && onRerolled) {
-          onRerolled(itemId);
-          return;
-        }
-        setData(json);
-      })
-      .catch(() => {
-        if (!cancelled) setError(true);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [itemId, onRerolled]);
+    void load(true);
+  }, [load]);
+
+  const state = data ? mapDrawState(data) : null;
+  // Live draw: poll while unsettled so the reveal lands without a manual refresh.
+  // Refresh mid-reveal simply re-fetches the persisted outcome (final state).
+  useEffect(() => {
+    if (state !== "drawing") return;
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") void load(false);
+    }, 5000);
+    return () => clearInterval(id);
+  }, [state, load]);
+
+  useEffect(() => {
+    if (state === "reveal" && !hapticFiredRef.current) {
+      hapticFiredRef.current = true;
+      haptic("success");
+    }
+  }, [state]);
 
   if (loading) {
     return <CenteredMessage onBack={onBack} backLabel={strings.draw.backToFeed} message={strings.draw.loading} />;
@@ -101,16 +115,34 @@ export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
   if (error || !data) {
     return <CenteredMessage onBack={onBack} backLabel={strings.draw.backToFeed} message={strings.draw.loadError} />;
   }
-  if (data.status !== "completed") {
-    // Only `pending` reaches here now -- `rerolled` redirects via onRerolled above (or, if the
-    // caller didn't pass one, falls through to this same message as a safe default rather than
-    // silently rendering nothing).
+  if (state === "refunded") {
     return (
-      <CenteredMessage
-        onBack={onBack}
-        backLabel={strings.draw.backToFeed}
-        message={data.status === "pending" ? strings.draw.pending : strings.draw.rerolledShort}
-      />
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, padding: "24px 0" }}>
+        <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: 0 }}>{data.itemTitle}</p>
+        <p style={{ fontSize: 20, fontWeight: 600, margin: 0 }}>{strings.draw.refunded}</p>
+        <p style={{ fontSize: 14, color: "var(--text-secondary)", margin: 0, textAlign: "center", lineHeight: 1.6 }}>
+          {strings.draw.refundedBody}
+        </p>
+        <button onClick={onBack} style={primaryBtn}>{strings.draw.backToFeed}</button>
+      </div>
+    );
+  }
+  if (state !== "reveal") {
+    // drawing (pending/drawing/sold_out early draw): spinner, no fake winner.
+    // rerolled without an onRerolled caller also lands here as a safe default.
+    const soldOut = data.status === "sold_out";
+    return (
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, padding: "48px 0" }} role="status">
+        <div className="draw-spinner" aria-hidden="true" />
+        <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: 0 }}>{data.itemTitle}</p>
+        <p style={{ fontSize: 18, fontWeight: 600, margin: 0 }}>
+          {state === "rerolled" ? strings.draw.rerolledShort : soldOut ? strings.draw.soldOutEarly : strings.draw.drawing}
+        </p>
+        <p style={{ fontSize: 14, color: "var(--text-secondary)", margin: 0, textAlign: "center", lineHeight: 1.6 }}>
+          {strings.draw.drawingBody}
+        </p>
+        <button onClick={onBack} style={secondaryBtn}>{strings.draw.backToFeed}</button>
+      </div>
     );
   }
 
@@ -120,7 +152,8 @@ export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
   const isMyWin = data.winnerUserId != null && telegramUser != null && String(telegramUser.id) === data.winnerUserId;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, padding: "24px 0" }}>
+    <div key={replayKey} className="draw-reveal fold-in" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, padding: "24px 0" }}>
+      <ConfettiLite />
       <div
         style={{
           width: 72,
@@ -139,7 +172,7 @@ export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
 
       <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: 0 }}>{data.itemTitle}</p>
       <p style={{ fontSize: 20, fontWeight: 500, margin: 0 }}>
-        <Ltr>{winnerLabel(data, strings.draw.anonymousWinner)}</Ltr> {strings.draw.wonSuffix}
+        {isMyWin ? strings.draw.youWon : <><Ltr>{maskedWinnerLabel(data, strings.draw.anonymousWinner)}</Ltr> {strings.draw.wonSuffix}</>}
       </p>
 
       <div
@@ -213,6 +246,13 @@ export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
       )}
 
       <button
+        onClick={() => { haptic("tap"); setReplayKey((k) => k + 1); }}
+        style={secondaryBtn}
+      >
+        {strings.draw.replayReveal}
+      </button>
+
+      <button
         onClick={onBack}
         style={{
           width: "100%",
@@ -266,6 +306,35 @@ function FactRow({ label, value, mono }: { label: string; value: React.ReactNode
     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
       <span style={{ color: "var(--text-secondary)" }}>{label}</span>
       <span style={{ fontFamily: mono ? "var(--font-mono)" : undefined }}>{value}</span>
+    </div>
+  );
+}
+
+const primaryBtn: React.CSSProperties = {
+  width: "100%", background: "var(--accent)", color: "var(--void)", border: "none",
+  borderRadius: "var(--radius-sm)", padding: "14px 0", fontSize: 15, fontWeight: 500, cursor: "pointer",
+};
+const secondaryBtn: React.CSSProperties = {
+  background: "none", border: "1px solid var(--hairline)", borderRadius: "var(--radius-sm)",
+  padding: "10px 20px", fontSize: 14, color: "var(--text-1)", cursor: "pointer",
+};
+
+/** Confetti-lite: deterministic paper pieces, always animated (Joe rule). */
+function ConfettiLite() {
+  const colors = ["var(--gold)", "var(--coral)", "var(--teal)", "var(--violet-text)"];
+  return (
+    <div className="confetti-lite" aria-hidden="true">
+      {Array.from({ length: 24 }, (_, i) => (
+        <span
+          key={i}
+          style={{
+            left: `${(i * 41) % 100}%`,
+            background: colors[i % colors.length],
+            animationDelay: `${(i % 8) * 0.09}s`,
+            transform: `rotate(${(i * 37) % 180}deg)`,
+          }}
+        />
+      ))}
     </div>
   );
 }

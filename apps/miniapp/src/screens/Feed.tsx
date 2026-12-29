@@ -29,6 +29,8 @@ import {
   type FeedSourceFilter,
 } from "@/lib/feed";
 import { haptic } from "@/lib/telegram";
+import { maskWinnerName } from "@/lib/drawReveal";
+export { maskWinnerName };
 import { useNow } from "@/lib/ticker";
 
 interface FeedProps {
@@ -37,25 +39,19 @@ interface FeedProps {
   error: boolean;
   onToggleWatchlist: (id: string) => void;
   onSelectItem?: (id: string) => void;
+  /** E3: replay a winner's draw reveal from the winners wall. */
+  onViewDraw?: (itemId: string) => void;
   onRefresh?: () => void;
 }
 
 interface Winner {
   id: string;
+  itemId?: string;
   name: string;
   itemWon: string;
 }
 
-// Winner wall shows a first name only -- never a raw Telegram id or full name
-// (26 Dec 2026 audit: winner endpoints exposed winner identity).
-export function maskWinnerName(name: string): string {
-  const trimmed = (name ?? "").trim();
-  if (!trimmed || /^#?\d+$/.test(trimmed)) return "";
-  const [first, ...rest] = trimmed.split(/\s+/);
-  return rest.length > 0 ? `${first} ${rest[0].charAt(0)}.` : first;
-}
-
-function WinnerWall() {
+function WinnerWall({ onViewDraw }: { onViewDraw?: (itemId: string) => void }) {
   const { strings } = useLanguage();
   const [winners, setWinners] = useState<Winner[]>([]);
   const [loading, setLoading] = useState(true);
@@ -96,7 +92,13 @@ function WinnerWall() {
         <div
           key={winner.id}
           className="screen-enter"
+          role={winner.itemId && onViewDraw ? "button" : undefined}
+          tabIndex={winner.itemId && onViewDraw ? 0 : undefined}
+          aria-label={winner.itemId && onViewDraw ? strings.draw.replayReveal : undefined}
+          onClick={() => { if (winner.itemId && onViewDraw) { haptic("tap"); onViewDraw(winner.itemId); } }}
+          onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && winner.itemId && onViewDraw) { e.preventDefault(); onViewDraw(winner.itemId); } }}
           style={{
+            cursor: winner.itemId && onViewDraw ? "pointer" : undefined,
             flexShrink: 0,
             width: 148,
             background: "var(--gradient-hero)",
@@ -309,7 +311,7 @@ const CATEGORY_ICONS: Record<string, Icon> = {
   gaming: IconDeviceGamepad2,
 };
 
-export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem, onRefresh }: FeedProps) {
+export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem, onViewDraw, onRefresh }: FeedProps) {
   const { strings } = useLanguage();
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<FeedSort>("ending");
@@ -559,7 +561,7 @@ export function Feed({ items, loading, error, onToggleWatchlist, onSelectItem, o
       )}
 
       <SectionHeader>{strings.feed.winnerWall}</SectionHeader>
-      <WinnerWall />
+      <WinnerWall onViewDraw={onViewDraw} />
     </div>
   );
 }
