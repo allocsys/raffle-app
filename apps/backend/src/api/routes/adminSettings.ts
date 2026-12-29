@@ -16,6 +16,11 @@ import {
   toPaymentConfigResponse,
   type PaymentConfig,
 } from "@/lib/gapfill";
+import {
+  PLATFORM_CHANNEL,
+  loadPlatformChannelEnabled,
+  recordPlatformChannelToggle,
+} from "../../queues/channelPosts";
 
 export const adminSettingsRoute = new Hono<AppEnv>();
 
@@ -403,4 +408,34 @@ adminSettingsRoute.put("/sponsor-economics", requireAdminAuth(), async (c) => {
     });
   });
   return c.json({ sponsorEconomics: parsed.value });
+});
+
+// E7 platform channel (@SpinLetbot) posts toggle, default off. Stored as a
+// notifications state record (no migration; user_id null — verify against
+// lib/schema). Bot-admin on the platform channel cannot be verified from
+// the bundle; enabling asserts ops added the bot as channel admin.
+adminSettingsRoute.get("/platform-channel-posts", requireAdminAuth(), async (c) => {
+  const sql = db(c);
+  const enabled = await sql.begin((tx) => loadPlatformChannelEnabled(tx));
+  return c.json({ enabled, channel: PLATFORM_CHANNEL });
+});
+
+adminSettingsRoute.put("/platform-channel-posts", requireAdminAuth(), async (c) => {
+  const parsedBody = await parseSchemaBody(c.req, {
+    enabled: { type: "boolean", error: "invalid_enabled" },
+  });
+  if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
+  const enabled = parsedBody.body.enabled;
+  if (typeof enabled !== "boolean") return c.json({ error: "invalid_enabled" }, 400);
+  const sql = db(c);
+  await sql.begin(async (tx) => {
+    await recordPlatformChannelToggle(tx, enabled);
+    await writeAdminAudit(tx, {
+      ...auditActor(c.var.principal),
+      action: "settings.platform_channel_posts_update",
+      entityType: "platform_settings",
+      metadata: { enabled, channel: PLATFORM_CHANNEL },
+    });
+  });
+  return c.json({ enabled, channel: PLATFORM_CHANNEL });
 });

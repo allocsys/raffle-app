@@ -34,7 +34,14 @@ import {
   toSponsorResponse,
 } from "@/lib/campaigns";
 import { sponsorVerificationApiEnabled, verifyChannelAdmin } from "@/lib/sponsorVerify";
-import { dispatchOutboxSoon, enqueueNotification } from "@/lib/outbox";
+import { dispatchOutboxSoon, enqueueNotification, enqueueOutbox } from "@/lib/outbox";
+import {
+  botAdminVerified,
+  enqueueChannelPostEvent,
+  loadChannelPostOptIn,
+  recordChannelPostOptIn,
+} from "../../queues/channelPosts";
+import { CAMPAIGN_TEMPLATES, buildAnalytics, buildShareKit } from "./sponsorPolish";
 import { cursorTimestamp, isCursorTimestamp, pageResult, parsePageParams } from "@/lib/pagination";
 
 export const sponsorRoute = new Hono<AppEnv>();
@@ -649,7 +656,15 @@ sponsorRoute.post(
           if (!updated) throw new RouteError(409, "escrow_not_awaiting");
           return { campaign: updated, item: null as ItemRow | null };
         }
-        return lockEscrowAndGoLive(tx, { campaign, sponsor, method: "wallet" });
+        const locked = await lockEscrowAndGoLive(tx, { campaign, sponsor, method: "wallet" });
+        // E7 live post (opt-in + bot-admin guarded, deduped, savepointed:
+        // never rolls back escrow). Reconciler scan is the backstop.
+        await enqueueChannelPostEvent(
+          tx,
+          { campaignId: id, event: "live", botUsername: c.env.BOT_USERNAME },
+          (t, notificationId) => enqueueOutbox(t, { type: "send_notification", notificationId }),
+        );
+        return locked;
       });
       dispatchOutboxSoon(sql, c.env);
       const settings = await loadSettings(sql);
@@ -850,3 +865,155 @@ sponsorRoute.get("/campaigns/:id/stats", requireAuth("read"), async (c) => {
     channelUsername: sponsor.channel_username,
   });
 });
+
+// ---- E4 sponsor polish + E7 channel-post opt-in ----
+// Own-sponsor scoping via loadOwnCampaign: others' campaigns 404, no leak.
+/** GET /api/sponsor/campaign-templates — presets only; creating from one
+ *  still goes through POST /campaigns validation/caps/review/escrow. */
+sponsorRoute.get("/campaign-templates", requireAuth("read"), async (c) =>
+  c.json({ templates: CAMPAIGN_TEMPLATES }),
+);
+
+async function loadOwnItem(sql: ReturnType<typeof db>, campaign: CampaignRow) {
+  if (!campaign.item_id) return null;
+  const [row] = await sql<ItemRow[]>`
+    select ${itemColumns(sql)} from items where id = ${campaign.item_id}`;
+  return row ?? null;
+}
+
+/** GET /api/sponsor/campaigns/:id/analytics — read-only sales analytics;
+ *  projected earnings hidden until the campaign is approved. */
+sponsorRoute.get("/campaigns/:id/analytics", requireAuth("read"), async (c) => {
+  const id = c.req.param("id");
+  if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
+  const sql = db(c);
+  const own = await loadOwnCampaign(sql, c.var.telegramUser.id, id);
+  if (!own) return c.json({ error: "campaign_not_found" }, 404);
+  const { campaign } = own;
+  const settings = await loadSettings(sql);
+  const economics = sponsorEconomicsFromSettings(settings);
+  const quote = quoteForCampaign(campaign, economics, Number(settings.default_ticket_price_usd));
+  const item = await loadOwnItem(sql, campaign);
+  const stats = campaignStats(campaign, item, quote, economics);
+  const [viewRow] = campaign.item_id
+    ? await sql<{ view_count: string }[]>`
+        select view_count from items where id = ${campaign.item_id}`
+    : [];
+  const ticketsPerDay = campaign.item_id
+    ? await sql<{ date: string; tickets: number }[]>`
+        select to_char(created_at at time zone 'UTC', 'YYYY-MM-DD') as date,
+               count(*)::int as tickets
+        from tickets where item_id = ${campaign.item_id}
+        group by 1 order by 1`
+    : [];
+  return c.json({
+    campaignId: id,
+    status: campaign.status,
+    ...buildAnalytics({
+      campaignStatus: campaign.status,
+      views: Number(viewRow?.view_count ?? 0),
+      ticketsSold: stats.ticketsSold,
+      ticketsPerDay,
+      revenueUsd: stats.revenueUsd,
+      thresholdTicketCount: stats.thresholdTicketCount,
+      ticketPriceUsd: Number(item?.ticket_price_usd ?? quote!.ticketPriceUsd),
+      projectedReimbursementUsd: stats.projectedReimbursementUsd,
+      projectedSponsorShareUsd: stats.projectedSponsorShareUsd,
+    }),
+  });
+});
+
+/** GET /api/sponsor/campaigns/:id/share-kit — manual sharing only (no
+ *  auto-posting); live campaigns only. */
+sponsorRoute.get("/campaigns/:id/share-kit", requireAuth("read"), async (c) => {
+  const id = c.req.param("id");
+  if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
+  const sql = db(c);
+  const own = await loadOwnCampaign(sql, c.var.telegramUser.id, id);
+  if (!own) return c.json({ error: "campaign_not_found" }, 404);
+  const { sponsor, campaign } = own;
+  if (campaign.status !== "live" || !campaign.item_id) {
+    return c.json({ error: "campaign_not_live", status: campaign.status }, 409);
+  }
+  const item = await loadOwnItem(sql, campaign);
+  return c.json({
+    campaignId: id,
+    ...buildShareKit({
+      itemId: campaign.item_id,
+      botUsername: c.env.BOT_USERNAME,
+      title: campaign.title,
+      prizeValueUsd: Number(campaign.prize_value_usd),
+      ticketPriceUsd: item ? Number(item.ticket_price_usd) : null,
+      endsAt: item?.ends_at ?? null,
+      channelName: sponsor.channel_username ? `@${sponsor.channel_username}` : null,
+    }),
+  });
+});
+
+function channelPostStateResponse(
+  campaignId: string,
+  sponsor: SponsorRow,
+  state: { optIn: boolean; language: string },
+) {
+  return {
+    campaignId,
+    optIn: state.optIn,
+    language: state.language,
+    botAdminVerified: botAdminVerified({
+      status: sponsor.status,
+      reverifyRequired: sponsor.reverify_required,
+      botVerifiedAt: sponsor.bot_verified_at,
+      channelId: sponsor.channel_id,
+    }),
+    channelUsername: sponsor.channel_username,
+  };
+}
+
+/** GET /api/sponsor/campaigns/:id/channel-posts — opt-in state (default off). */
+sponsorRoute.get("/campaigns/:id/channel-posts", requireAuth("read"), async (c) => {
+  const id = c.req.param("id");
+  if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
+  const sql = db(c);
+  const own = await loadOwnCampaign(sql, c.var.telegramUser.id, id);
+  if (!own) return c.json({ error: "campaign_not_found" }, 404);
+  const state = await sql.begin((tx) => loadChannelPostOptIn(tx, id));
+  return c.json(channelPostStateResponse(id, own.sponsor, state));
+});
+
+/** PUT /api/sponsor/campaigns/:id/channel-posts { optIn, language? }.
+ *  Stored even if the bot is not (yet) channel admin; the posting guard
+ *  still requires bot-admin verified, reported as botAdminVerified. */
+sponsorRoute.put(
+  "/campaigns/:id/channel-posts",
+  requireAuth("write"),
+  rateLimit({ scope: "campaign-write", limiter: campaignWriteLimiter, key: "userIp" }),
+  async (c) => {
+    const id = c.req.param("id");
+    if (!isUuid(id)) return c.json({ error: "invalid_id" }, 400);
+    const parsed = await parseSchemaBody(c.req, {
+      optIn: { type: "boolean", error: "invalid_opt_in" },
+      language: { type: "string", nullable: true, error: "invalid_language" },
+    });
+    if (!parsed.ok) return c.json({ error: parsed.error, field: parsed.field }, 400);
+    const { optIn, language } = parsed.body;
+    if (typeof optIn !== "boolean") return c.json({ error: "invalid_opt_in" }, 400);
+    if (language != null && language !== "en" && language !== "fa") {
+      return c.json({ error: "invalid_language" }, 400);
+    }
+    const sql = db(c);
+    const own = await loadOwnCampaign(sql, c.var.telegramUser.id, id);
+    if (!own) return c.json({ error: "campaign_not_found" }, 404);
+    const state = await sql.begin(async (tx) => {
+      const current = await loadChannelPostOptIn(tx, id);
+      const next = { optIn, language: (language ?? current.language) as "en" | "fa" };
+      await recordChannelPostOptIn(tx, {
+        sponsorUserId: own.sponsor.user_id,
+        campaignId: id,
+        sponsorId: own.sponsor.id,
+        ...next,
+      });
+      return next;
+    });
+    return c.json(channelPostStateResponse(id, own.sponsor, state));
+  },
+);

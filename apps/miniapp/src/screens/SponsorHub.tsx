@@ -51,6 +51,7 @@ import {
 } from "@/lib/sponsor";
 import { haptic } from "@/lib/telegram";
 import { useNow } from "@/lib/ticker";
+import { AnalyticsPanel, ChannelPostsToggle, ShareKitPanel, TemplatePicker } from "./SponsorPolish";
 
 type SponsorStrings = Strings["sponsor"];
 
@@ -299,6 +300,7 @@ export function SponsorHub({ onBack }: { onBack?: () => void }) {
                     limits={limits}
                     capUsd={capUsd}
                     canAct={sponsor.status === "approved"}
+                    channelName={sponsor.channelTitle ?? sponsor.channelUsername}
                     onSaved={handleCampaignCreated}
                     onEscrowDone={() => setReloadKey((k) => k + 1)}
                     onUnavailable={() => setUnavailable(true)}
@@ -864,6 +866,22 @@ function CampaignForm({
       }}
     >
       <SectionHeader>{initial ? t.editCampaign : t.newCampaign}</SectionHeader>
+      {!initial && (
+        <TemplatePicker
+          t={t}
+          capUsd={capUsd}
+          limits={limits}
+          prizeUsd={prizeUsd}
+          durationDays={durationDays}
+          onPick={(prefill) => {
+            // Prefill only: sponsor edits freely, submit validation unchanged.
+            setPrizeInput(prefill.prizeInput);
+            setDurationDays(prefill.durationDays);
+            if (prefill.category != null) setCategory(prefill.category);
+            if (prefill.tagsRaw != null) setTagsRaw(prefill.tagsRaw);
+          }}
+        />
+      )}
       <Field id="campaign-title" label={t.formTitle} error={fieldError("title")}>
         <input id="campaign-title" value={title} maxLength={120} aria-invalid={errors.has("title")} onChange={(e) => setTitle(e.target.value)} style={inputStyle} />
       </Field>
@@ -1266,6 +1284,7 @@ function CampaignCard({
   limits,
   capUsd,
   canAct,
+  channelName,
   onSaved,
   onEscrowDone,
   onUnavailable,
@@ -1276,6 +1295,7 @@ function CampaignCard({
   limits: SponsorEconomics;
   capUsd: number;
   canAct: boolean;
+  channelName?: string;
   onSaved: (campaign: SponsorCampaign | null) => void;
   onEscrowDone: () => void;
   onUnavailable: () => void;
@@ -1396,6 +1416,14 @@ function CampaignCard({
       )}
 
       {showShareKit && <ShareKit t={t} campaign={campaign} />}
+
+      {campaign.status === "live" && (
+        <>
+          <ShareKitPanel t={t} campaign={campaign} channelName={channelName} />
+          <AnalyticsPanel t={t} campaignId={campaign.id} />
+          <ChannelPostsToggle t={t} campaignId={campaign.id} />
+        </>
+      )}
 
       <CampaignActions
         t={t}

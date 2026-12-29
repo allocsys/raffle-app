@@ -30,6 +30,15 @@ import { invalidateWinnersCache } from "@/lib/displayCache";
 import { RETENTION_INTERVAL_MS, runRetention } from "@/lib/retention";
 import { expireStaleEscrowCampaigns, settleCampaignForItem } from "@/lib/campaigns";
 import {
+  channelPostButtonText,
+  channelPostStoppedText,
+  enqueueChannelPostEvent,
+  normalizeLanguage,
+  recordChannelPostOptOutsForSponsor,
+  recordPlatformChannelToggle,
+  scanChannelPostCandidates,
+} from "./channelPosts";
+import {
   fanOutDrawResultNotifications,
   fanOutRefundNotifications,
   fanOutWatchlistAlerts,
@@ -149,11 +158,22 @@ async function sendNotification(notificationId: string, env: Env): Promise<void>
       message: "notification already sending",
     });
   }
+  // E7 channel posts go to the channel, not the user: prefs/per-type
+  // staleness don't apply; only the post's own expiry is honoured.
+  const isChannelPost = n.type === "channel_post";
+  if (isChannelPost && n.expires_at && new Date(n.expires_at).getTime() <= Date.now()) {
+    await sql`
+      update notifications set status = 'skipped', sending_since = null
+      where id = ${notificationId} and status = 'sending'
+    `;
+    logger.warn("channel_post_expired_skipped", { notificationId });
+    return;
+  }
   // Re-check preferences at delivery time, under our claim (user may have
   // muted since enqueue; checking before claiming could skip a row another
   // worker is mid-send on).
   const prefs = await loadNotificationPreferences(sql, n.user_id);
-  if (!shouldDeliver(n.type, prefs)) {
+  if (!isChannelPost && !shouldDeliver(n.type, prefs)) {
     await sql`
       update notifications set status = 'skipped', sending_since = null
       where id = ${notificationId} and status = 'sending'
@@ -163,7 +183,7 @@ async function sendNotification(notificationId: string, env: Env): Promise<void>
   // Item 24 staleness: never deliver late. Expired by per-type TTL, or a
   // watchlist alert whose item has ended/resolved/been paused meanwhile,
   // is marked 'skipped' (in-app record kept) with no Telegram call.
-  if (await isDeliveryStale(sql, n)) {
+  if (!isChannelPost && (await isDeliveryStale(sql, n))) {
     await sql`
       update notifications set status = 'skipped', sending_since = null
       where id = ${notificationId} and status = 'sending'
@@ -172,14 +192,15 @@ async function sendNotification(notificationId: string, env: Env): Promise<void>
     return;
   }
   try {
-    await telegramPacer.acquire(n.user_id);
+    const channelId = isChannelPost ? (n.metadata.channelId as string | number) : n.user_id;
+    await telegramPacer.acquire(String(channelId));
     const res = await telegramFetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        chat_id: n.user_id,
+        chat_id: channelId,
         text: `${n.title}\n${n.body}`,
-        ...claimKeyboard(n.type, n.metadata),
+        ...(isChannelPost ? channelPostKeyboard(n.metadata) : claimKeyboard(n.type, n.metadata)),
       }),
     });
     const data = (await res.json().catch(() => null)) as {
@@ -225,6 +246,15 @@ async function sendNotification(notificationId: string, env: Env): Promise<void>
         notificationId,
         reason: classified.message,
       });
+      // E7: terminal channel-post failure (bot removed/demoted) stops
+      // future posts + tells the sponsor. Best-effort.
+      if (isChannelPost) {
+        try {
+          await stopChannelPostsAfterTerminal(sql, n.metadata);
+        } catch (stopErr) {
+          logger.error("channel_post_stop_failed", { notificationId, err: stopErr });
+        }
+      }
       return;
     }
     const attempts = n.attempts + 1;
@@ -252,6 +282,51 @@ function claimKeyboard(type: string, metadata: Record<string, unknown>) {
       ],
     },
   };
+}
+
+/** Deep-link button for E7 channel posts. */
+function channelPostKeyboard(metadata: Record<string, unknown>) {
+  const deepLink = typeof metadata.deepLink === "string" ? metadata.deepLink : null;
+  if (!deepLink) return {};
+  return {
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: channelPostButtonText(normalizeLanguage(metadata.language)), url: deepLink }],
+      ],
+    },
+  };
+}
+
+/** E7 bot-removed: opt out sponsor's campaigns + notify sponsor (direct
+ *  insert + send_notification job; no lib i18n key — waley: verify
+ *  shouldDeliver default for unknown type). Platform: disable toggle. */
+async function stopChannelPostsAfterTerminal(
+  sql: DbClient,
+  metadata: Record<string, unknown>,
+): Promise<void> {
+  await sql.begin(async (tx) => {
+    if (metadata.platform === true) {
+      await recordPlatformChannelToggle(tx, false);
+      logger.error("platform_channel_posts_disabled_bot_removed", {});
+      return;
+    }
+    const sponsorId = String(metadata.sponsorId ?? "");
+    const sponsorUserId = String(metadata.sponsorUserId ?? "");
+    if (!sponsorId || !sponsorUserId) return;
+    await recordChannelPostOptOutsForSponsor(tx, {
+      sponsorId,
+      sponsorUserId,
+      reason: "bot_removed",
+    });
+    const text = channelPostStoppedText(normalizeLanguage(metadata.language));
+    const [notice] = await tx<{ id: string }[]>`
+      insert into notifications (user_id, type, title, body, status, metadata)
+      values (${sponsorUserId}, 'channel_post_stopped', ${text.title}, ${text.body},
+              'pending', ${tx.json({ campaignId: metadata.campaignId ?? null, sponsorId })})
+      returning id
+    `;
+    if (notice) await enqueueOutbox(tx, { type: "send_notification", notificationId: notice.id });
+  });
 }
 
 /**
@@ -390,6 +465,24 @@ export async function checkDeadlines(env: Env): Promise<void> {
     reportError(err, { msg: "watchlist_alerts_failed" }, env);
   }
 
+  // E7 backstop scan (live/ending_soon/sold_out); dedupe = idempotent,
+  // best-effort like watchlist alerts, never blocks draws.
+  try {
+    await sql.begin(async (tx) => {
+      for (const candidate of await scanChannelPostCandidates(tx)) {
+        for (const event of candidate.events) {
+          await enqueueChannelPostEvent(
+            tx,
+            { campaignId: candidate.campaignId, event, botUsername: env.BOT_USERNAME },
+            (t, notificationId) => enqueueOutbox(t, { type: "send_notification", notificationId }),
+          );
+        }
+      }
+    });
+  } catch (err) {
+    reportError(err, { msg: "channel_post_scan_failed" }, env);
+  }
+
   // Item 24: expire stale pending notifications in bulk (bounded), so
   // their outbox jobs no-op instead of delivering late. Delivery also
   // re-checks staleness per row (isDeliveryStale) for anything that
@@ -466,10 +559,10 @@ async function executeDraw(itemId: string, env: Env): Promise<void> {
     const outcome = decideDrawOutcome(item);
     if (!outcome) return;
     if (outcome === "refund" || item.tickets_sold === 0) {
-      await refundItem(tx, item);
+      await refundItem(tx, item, env);
       return;
     }
-    await drawWinner(tx, item, outcome === "complete" ? "completed" : "rerolled");
+    await drawWinner(tx, item, outcome === "complete" ? "completed" : "rerolled", env);
   });
   // Item 14: a resolved draw changes the winners wall + feed facets.
   invalidateWinnersCache();
@@ -482,6 +575,7 @@ async function drawWinner(
   tx: postgres.TransactionSql,
   item: ItemRow,
   resolvedStatus: "completed" | "rerolled",
+  env: Env,
 ): Promise<void> {
   // Commit-reveal: seed was generated at item creation and only its hash published.
   // Legacy items (pre-0009, no commitment) get a fresh seed here; transcript.seedHash
@@ -551,9 +645,17 @@ async function drawWinner(
   // Raffle Hub settlement in the same transaction (exactly-once guard in
   // settleCampaignForItem); no-op for platform items.
   await settleCampaignForItem(tx, item, "draw", winningTicket?.user_id ?? null);
+  // E7 winner post: after settlement, same tx, savepointed.
+  if (item.campaign_id) {
+    await enqueueChannelPostEvent(
+      tx,
+      { campaignId: item.campaign_id, event: "winner", botUsername: env.BOT_USERNAME },
+      (t, notificationId) => enqueueOutbox(t, { type: "send_notification", notificationId }),
+    );
+  }
 }
 
-async function refundItem(tx: postgres.TransactionSql, item: ItemRow): Promise<void> {
+async function refundItem(tx: postgres.TransactionSql, item: ItemRow, env: Env): Promise<void> {
   await tx`update items set status = 'refunded' where id = ${item.id}`;
   // Exactly-one refund per buyer (ledger unique index); price is frozen after first sale.
   await tx`
@@ -575,6 +677,14 @@ async function refundItem(tx: postgres.TransactionSql, item: ItemRow): Promise<v
     metadata: { itemId: item.id },
   });
   await settleCampaignForItem(tx, item, "refund", null);
+  // E7 refund post: after refund settlement, same tx, savepointed.
+  if (item.campaign_id) {
+    await enqueueChannelPostEvent(
+      tx,
+      { campaignId: item.campaign_id, event: "refund", botUsername: env.BOT_USERNAME },
+      (t, notificationId) => enqueueOutbox(t, { type: "send_notification", notificationId }),
+    );
+  }
 }
 
 export type { DbClient };

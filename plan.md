@@ -206,13 +206,13 @@ manual withdrawals/KYC, animations always on, Persian + English copy.
   lands on final state; EN/FA; tests for state mapping.
 
 ### E4 Sponsor self-serve polish
-- [ ] Campaign templates: preset prize/ticket/duration shapes sponsor can
+- [x] Campaign templates: preset prize/ticket/duration shapes sponsor can
       pick and edit (economics snapshot rules unchanged, manual review
       still gates every campaign, escrow-first unchanged).
-- [ ] Share kit per live campaign: ready post text EN/FA, deep link,
+- [x] Share kit per live campaign: ready post text EN/FA, deep link,
       generated share image (prize, price, ends date, channel name);
       copy buttons, no auto-posting without sponsor tap (see E7).
-- [ ] Sponsor analytics: views, tickets/day, conversion, revenue vs
+- [x] Sponsor analytics: views, tickets/day, conversion, revenue vs
       threshold, projected reimbursement/share; read-only, sponsor sees
       own campaigns only, earnings hidden until approved (existing rule).
 - Acceptance: no economics change; analytics never leak other sponsors;
@@ -247,14 +247,14 @@ manual withdrawals/KYC, animations always on, Persian + English copy.
   refund returns actual paid amount.
 
 ### E7 Channel post automation
-- [ ] Bot posts to sponsor channel (bot must be admin, existing
+- [x] Bot posts to sponsor channel (bot must be admin, existing
       verification): campaign live announcement, ending-soon (final 24h),
       sold out, winner announcement (masked), refund notice.
-- [ ] Sponsor opt-in per campaign (default off), post templates EN/FA by
+- [x] Sponsor opt-in per campaign (default off), post templates EN/FA by
       channel language setting, deep link button to Mini App item.
-- [ ] Exactly-once per event per campaign (outbox dedupe), failures
+- [x] Exactly-once per event per campaign (outbox dedupe), failures
       logged not retried forever; bot removed = stop + notify sponsor.
-- [ ] Platform channel (@SpinLetbot announcements) optional same machinery,
+- [x] Platform channel (@SpinLetbot announcements) optional same machinery,
       admin toggle, default off.
 - Acceptance: no post without opt-in + bot-admin verified; dedupe tests;
   winner post only after settlement.
