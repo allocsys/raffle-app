@@ -194,6 +194,15 @@ export interface PlatformSettingsRow {
   default_margin_pct: string;
   stars_to_usd_rate: string;
   referral_bonus_usd: string;
+  /** Migration 0022 E5/E6. */
+  referral_tier_bronze_min: number;
+  referral_tier_silver_min: number;
+  referral_tier_gold_min: number;
+  referral_tier_bronze_bps: number;
+  referral_tier_silver_bps: number;
+  referral_tier_gold_bps: number;
+  bundle5_discount_bps: number;
+  bundle10_discount_bps: number;
   /** Migration 0013 admin payment/support config; empty/null until admin sets. */
   payment_instructions: Record<string, string>;
   support_url: string | null;

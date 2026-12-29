@@ -338,6 +338,7 @@ function AppInner() {
             error={itemsError}
             onToggleWatchlist={toggleWatchlist}
             onSelectItem={selectItem}
+            onViewDraw={(itemId) => setRoute({ screen: "draw", itemId })}
             onRefresh={() => void loadItems(true, true)}
           />
         );
@@ -345,6 +346,7 @@ function AppInner() {
         return (
           <MyTickets
             onSelectItem={selectItem}
+            onViewDraw={(itemId) => setRoute({ screen: "draw", itemId })}
             onNavigateToFeed={() => setActiveTab("feed")}
           />
         );

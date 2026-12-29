@@ -13,7 +13,7 @@ export async function loadWithdrawableBalance(sql: Sql, userId: string | number)
     from (
       select
         coalesce(sum(amount_usd), 0) as balance,
-        coalesce(sum(amount_usd) filter (where type in ('first_charge_bonus', 'referral_bonus')), 0) as bonus,
+        coalesce(sum(amount_usd) filter (where type in ('first_charge_bonus', 'referral_bonus', 'referral_tier_bonus', 'referral_tier_clawback')), 0) as bonus,
         coalesce(-sum(amount_usd) filter (where type in ('ticket_purchase', 'refund')), 0) as spent
       from wallet_transactions where user_id = ${userId}
     ) totals

@@ -70,6 +70,8 @@ export function normalizeReferral(data: unknown): ReferralPayload {
 
 export interface WinnerPayload {
   id: string;
+  /** Item the draw belongs to, when the backend sends it (E3 reveal replay). */
+  itemId?: string;
   name: string;
   itemWon: string;
 }
@@ -80,6 +82,7 @@ export function normalizeWinners(data: unknown): WinnerPayload[] {
   const list = Array.isArray(raw.winners) ? raw.winners : Array.isArray(data) ? data : [];
   return list.map((entry, i: number) => { const w = asRecord(entry); return {
     id: String(w.drawId ?? w.id ?? i),
+    itemId: w.itemId != null || w.item_id != null ? String(w.itemId ?? w.item_id) : undefined,
     name: String(w.winnerName ?? w.name ?? w.winnerFirstName ?? ""),
     itemWon: String(w.itemTitle ?? w.itemWon ?? w.title ?? ""),
   }; });
