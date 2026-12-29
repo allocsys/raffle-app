@@ -9,6 +9,7 @@ import { parseSchemaBody } from "@/lib/schema";
 import { actorAdminId, auditActor, writeAdminAudit } from "@/lib/audit";
 import { invalidateSettingsDisplayCache } from "@/lib/displayCache";
 import { sponsorEconomicsFromSettings } from "@/lib/campaigns";
+import { referralSettingsFromRow } from "@/lib/economics";
 import type { SponsorEconomicsSettings } from "@/lib/sponsor";
 import {
   parsePaymentConfigUpdate,
@@ -56,6 +57,24 @@ function toSettingsResponse(row: PlatformSettingsRow & { updated_by_username: st
     defaultMarginPct: Number(row.default_margin_pct) * FRACTION_TO_PERCENT,
     starsToUsdRate: Number(row.stars_to_usd_rate),
     referralBonusUsd: Number(row.referral_bonus_usd),
+    referralTiers: (() => {
+      const e = referralSettingsFromRow(row as unknown as Record<string, unknown>);
+      return {
+        bronzeMinActiveBuyers: e.bronzeMinActiveBuyers,
+        silverMinActiveBuyers: e.silverMinActiveBuyers,
+        goldMinActiveBuyers: e.goldMinActiveBuyers,
+        bronzeBps: e.bronzeBps,
+        silverBps: e.silverBps,
+        goldBps: e.goldBps,
+      };
+    })(),
+    bundleDiscounts: (() => {
+      const e = referralSettingsFromRow(row as unknown as Record<string, unknown>);
+      return {
+        bundle5DiscountBps: e.bundle5DiscountBps,
+        bundle10DiscountBps: e.bundle10DiscountBps,
+      };
+    })(),
     sponsorEconomics: sponsorEconomicsFromSettings(row),
     ...toPaymentConfigResponse(paymentConfigFromRow(row)),
     usdRateAuto: row.usd_rate_auto,
@@ -81,13 +100,34 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
     defaultTicketPriceUsd: { type: "number", error: "invalid_ticket_price" },
     defaultMarginPct: { type: "number", error: "invalid_margin" },
     starsToUsdRate: { type: "number", error: "invalid_stars_rate" },
-    referralBonusUsd: { type: "number", nullable: true, error: "invalid_referral_bonus" },
-    paymentInstructions: { type: "object", error: "invalid_payment_instructions" },
-    supportUrl: { type: "string", nullable: true, error: "invalid_support_url" },
-    supportUsername: { type: "string", nullable: true, error: "invalid_support_username" },
-    supportTelegramUsername: { type: "string", nullable: true, error: "invalid_support_username" },
+    referralBonusUsd: {
+      type: "number",
+      nullable: true,
+      error: "invalid_referral_bonus",
+    },
+    paymentInstructions: {
+      type: "object",
+      error: "invalid_payment_instructions",
+    },
+    supportUrl: {
+      type: "string",
+      nullable: true,
+      error: "invalid_support_url",
+    },
+    supportUsername: {
+      type: "string",
+      nullable: true,
+      error: "invalid_support_username",
+    },
+    supportTelegramUsername: {
+      type: "string",
+      nullable: true,
+      error: "invalid_support_username",
+    },
     termsUrl: { type: "string", nullable: true, error: "invalid_terms_url" },
     sponsorEconomics: { type: "object", error: "invalid_sponsor_economics" },
+    referralTiers: { type: "object", error: "invalid_referral_tiers" },
+    bundleDiscounts: { type: "object", error: "invalid_bundle_discounts" },
   });
   if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
   const body = parsedBody.body;
@@ -108,7 +148,10 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
 
   if (!Number.isFinite(usdToTomanRate) || usdToTomanRate <= 0 || usdToTomanRate > 100_000_000) {
     return c.json(
-      { error: "invalid_rate", message: "Exchange rate must be a positive number." },
+      {
+        error: "invalid_rate",
+        message: "Exchange rate must be a positive number.",
+      },
       400,
     );
   }
@@ -127,13 +170,19 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
   }
   if (!Number.isFinite(defaultMarginPct) || defaultMarginPct < 0 || defaultMarginPct > 200) {
     return c.json(
-      { error: "invalid_margin", message: "Default margin must be between 0% and 200%." },
+      {
+        error: "invalid_margin",
+        message: "Default margin must be between 0% and 200%.",
+      },
       400,
     );
   }
   if (!Number.isFinite(starsToUsdRate) || starsToUsdRate <= 0 || starsToUsdRate > 1) {
     return c.json(
-      { error: "invalid_stars_rate", message: "Stars-to-USD rate must be between 0 and 1." },
+      {
+        error: "invalid_stars_rate",
+        message: "Stars-to-USD rate must be between 0 and 1.",
+      },
       400,
     );
   }
@@ -142,7 +191,10 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
     (!Number.isFinite(referralBonusUsd) || referralBonusUsd < 0 || referralBonusUsd > 1000)
   ) {
     return c.json(
-      { error: "invalid_referral_bonus", message: "Referral bonus must be between $0 and $1,000." },
+      {
+        error: "invalid_referral_bonus",
+        message: "Referral bonus must be between $0 and $1,000.",
+      },
       400,
     );
   }
@@ -180,7 +232,44 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
     if (!parsed.ok) return c.json({ error: "invalid_sponsor_economics" }, 400);
     sponsorEconomics = parsed.value;
   }
+  // E5/E6 settings: partial objects, future purchases only (credits snapshot bps).
+  let e5e6Update: ReturnType<typeof referralSettingsFromRow> | null = null;
+  if (body.referralTiers !== undefined || body.bundleDiscounts !== undefined) {
+    const current = await loadSettingsWithUpdaterName(sql);
+    if (!current) return c.json({ error: "settings_not_seeded" }, 500);
+    const cur = referralSettingsFromRow(current as unknown as Record<string, unknown>);
+    const merged = {
+      ...cur,
+      ...((body.referralTiers as object) ?? {}),
+      ...((body.bundleDiscounts as object) ?? {}),
+    } as typeof cur;
+    const ints = Object.values(merged).every((v) => Number.isInteger(v));
+    const valid =
+      ints &&
+      merged.bronzeMinActiveBuyers >= 1 &&
+      merged.silverMinActiveBuyers > merged.bronzeMinActiveBuyers &&
+      merged.goldMinActiveBuyers > merged.silverMinActiveBuyers &&
+      merged.goldMinActiveBuyers <= 100000 &&
+      [merged.bronzeBps, merged.silverBps, merged.goldBps].every((v) => v >= 0 && v <= 2000) &&
+      merged.bronzeBps <= merged.silverBps &&
+      merged.silverBps <= merged.goldBps &&
+      [merged.bundle5DiscountBps, merged.bundle10DiscountBps].every((v) => v >= 0 && v <= 5000);
+    if (!valid) return c.json({ error: "invalid_referral_tiers" }, 400);
+    e5e6Update = merged;
+  }
   await sql.begin(async (tx) => {
+    if (e5e6Update)
+      await tx`
+      update platform_settings set
+        referral_tier_bronze_min = ${e5e6Update.bronzeMinActiveBuyers},
+        referral_tier_silver_min = ${e5e6Update.silverMinActiveBuyers},
+        referral_tier_gold_min = ${e5e6Update.goldMinActiveBuyers},
+        referral_tier_bronze_bps = ${e5e6Update.bronzeBps},
+        referral_tier_silver_bps = ${e5e6Update.silverBps},
+        referral_tier_gold_bps = ${e5e6Update.goldBps},
+        bundle5_discount_bps = ${e5e6Update.bundle5DiscountBps},
+        bundle10_discount_bps = ${e5e6Update.bundle10DiscountBps}
+      where id = true`;
     await tx`
       update platform_settings
       set usd_to_toman_rate = case when coalesce(${usdRateAuto}::boolean, usd_rate_auto)
@@ -211,6 +300,7 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
         defaultMarginPct,
         starsToUsdRate,
         referralBonusUsd,
+        e5e6Update,
         paymentConfigChanged,
       },
     });
@@ -239,10 +329,25 @@ adminSettingsRoute.get("/payment-config", requireAdminAuth(), async (c) => {
 // Audit-logged (changed field names only, not the instruction text itself).
 adminSettingsRoute.put("/payment-config", requireAdminAuth(), async (c) => {
   const parsedBody = await parseSchemaBody(c.req, {
-    paymentInstructions: { type: "object", error: "invalid_payment_instructions" },
-    supportUrl: { type: "string", nullable: true, error: "invalid_support_url" },
-    supportUsername: { type: "string", nullable: true, error: "invalid_support_username" },
-    supportTelegramUsername: { type: "string", nullable: true, error: "invalid_support_username" },
+    paymentInstructions: {
+      type: "object",
+      error: "invalid_payment_instructions",
+    },
+    supportUrl: {
+      type: "string",
+      nullable: true,
+      error: "invalid_support_url",
+    },
+    supportUsername: {
+      type: "string",
+      nullable: true,
+      error: "invalid_support_username",
+    },
+    supportTelegramUsername: {
+      type: "string",
+      nullable: true,
+      error: "invalid_support_username",
+    },
     termsUrl: { type: "string", nullable: true, error: "invalid_terms_url" },
   });
   if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
@@ -253,7 +358,44 @@ adminSettingsRoute.put("/payment-config", requireAdminAuth(), async (c) => {
   const parsed = parsePaymentConfigUpdate(body, paymentConfigFromRow(current));
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   const config = parsed.value;
+  // E5/E6 settings: partial objects, future purchases only (credits snapshot bps).
+  let e5e6Update: ReturnType<typeof referralSettingsFromRow> | null = null;
+  if (body.referralTiers !== undefined || body.bundleDiscounts !== undefined) {
+    const current = await loadSettingsWithUpdaterName(sql);
+    if (!current) return c.json({ error: "settings_not_seeded" }, 500);
+    const cur = referralSettingsFromRow(current as unknown as Record<string, unknown>);
+    const merged = {
+      ...cur,
+      ...((body.referralTiers as object) ?? {}),
+      ...((body.bundleDiscounts as object) ?? {}),
+    } as typeof cur;
+    const ints = Object.values(merged).every((v) => Number.isInteger(v));
+    const valid =
+      ints &&
+      merged.bronzeMinActiveBuyers >= 1 &&
+      merged.silverMinActiveBuyers > merged.bronzeMinActiveBuyers &&
+      merged.goldMinActiveBuyers > merged.silverMinActiveBuyers &&
+      merged.goldMinActiveBuyers <= 100000 &&
+      [merged.bronzeBps, merged.silverBps, merged.goldBps].every((v) => v >= 0 && v <= 2000) &&
+      merged.bronzeBps <= merged.silverBps &&
+      merged.silverBps <= merged.goldBps &&
+      [merged.bundle5DiscountBps, merged.bundle10DiscountBps].every((v) => v >= 0 && v <= 5000);
+    if (!valid) return c.json({ error: "invalid_referral_tiers" }, 400);
+    e5e6Update = merged;
+  }
   await sql.begin(async (tx) => {
+    if (e5e6Update)
+      await tx`
+      update platform_settings set
+        referral_tier_bronze_min = ${e5e6Update.bronzeMinActiveBuyers},
+        referral_tier_silver_min = ${e5e6Update.silverMinActiveBuyers},
+        referral_tier_gold_min = ${e5e6Update.goldMinActiveBuyers},
+        referral_tier_bronze_bps = ${e5e6Update.bronzeBps},
+        referral_tier_silver_bps = ${e5e6Update.silverBps},
+        referral_tier_gold_bps = ${e5e6Update.goldBps},
+        bundle5_discount_bps = ${e5e6Update.bundle5DiscountBps},
+        bundle10_discount_bps = ${e5e6Update.bundle10DiscountBps}
+      where id = true`;
     await tx`
       update platform_settings
       set payment_instructions = ${tx.json(JSON.parse(JSON.stringify(config.paymentInstructions)))},
@@ -376,8 +518,14 @@ adminSettingsRoute.put("/sponsor-economics", requireAdminAuth(), async (c) => {
     shareBps: { type: "integer", error: "invalid_sponsor_economics" },
     minPrizeUsd: { type: "number", error: "invalid_sponsor_economics" },
     maxPrizeUsd: { type: "number", error: "invalid_sponsor_economics" },
-    newSponsorMaxPrizeUsd: { type: "number", error: "invalid_sponsor_economics" },
-    newSponsorWeeklyCap: { type: "integer", error: "invalid_sponsor_economics" },
+    newSponsorMaxPrizeUsd: {
+      type: "number",
+      error: "invalid_sponsor_economics",
+    },
+    newSponsorWeeklyCap: {
+      type: "integer",
+      error: "invalid_sponsor_economics",
+    },
     weeklyCap: { type: "integer", error: "invalid_sponsor_economics" },
     minDurationDays: { type: "integer", error: "invalid_sponsor_economics" },
     maxDurationDays: { type: "integer", error: "invalid_sponsor_economics" },
@@ -399,7 +547,10 @@ adminSettingsRoute.put("/sponsor-economics", requireAdminAuth(), async (c) => {
       ...auditActor(c.var.principal),
       action: "settings.sponsor_economics_update",
       entityType: "platform_settings",
-      metadata: { changedFields: parsed.changedFields, sponsorEconomics: parsed.value },
+      metadata: {
+        changedFields: parsed.changedFields,
+        sponsorEconomics: parsed.value,
+      },
     });
   });
   return c.json({ sponsorEconomics: parsed.value });

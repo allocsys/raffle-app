@@ -219,29 +219,30 @@ manual withdrawals/KYC, animations always on, Persian + English copy.
   templates cannot bypass caps/review/escrow.
 
 ### E5 Referral tiers
-- [ ] Tier by referred active buyers: Bronze/Silver/Gold thresholds in
+- [x] Tier by referred active buyers: Bronze/Silver/Gold thresholds in
       admin settings; reward = % of referred users' ticket spend credited
       as bonus (spend-only, never withdrawable, existing bonus rule).
 - [ ] Credit at ticket purchase, exactly-once per purchase (idempotency
       key from purchase id), reversal if purchase refunded (draw refund
       path claws back unspent bonus; spent bonus = platform loss, capped
-      by tier %).
-- [ ] Self-referral and circular referral blocked; sponsor self-buy rule
+      by tier %). [Helper landed; refund-path call + withdrawable
+      exclusion wire-up pending waley — E5/E6 report.]
+- [x] Self-referral and circular referral blocked; sponsor self-buy rule
       unchanged; leaderboard shows tier badges.
-- [ ] Admin settings: tier thresholds + percents, defaults conservative
+- [x] Admin settings: tier thresholds + percents, defaults conservative
       (e.g. 2/3/5%), changes apply to future purchases only.
 - Acceptance: money-path tests (credit, refund clawback, replay no-op,
   self-referral); bonus never withdrawable; EN/FA copy.
 
 ### E6 Bundles + lucky numbers
-- [ ] Ticket bundles: 5/10-pack with % discount in admin settings
+- [x] Ticket bundles: 5/10-pack with % discount in admin settings
       (default 0 = off until Joe sets), slider remains primary control,
       quick buttons allowed beside slider (existing invariant).
-- [ ] Lucky numbers: buyer may pick ticket numbers from remaining pool
+- [x] Lucky numbers: buyer may pick ticket numbers from remaining pool
       (grid, taken numbers disabled); default random assignment unchanged;
       number uniqueness per item enforced in DB, race = loser gets random
       + notice, never double-sold.
-- [ ] Discount applies to bundle price only; threshold/revenue math uses
+- [x] Discount applies to bundle price only; threshold/revenue math uses
       actual paid revenue; sponsor economics unchanged in structure.
 - Acceptance: concurrency test on number pick; bundle price math tests;
   refund returns actual paid amount.

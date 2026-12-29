@@ -26,6 +26,7 @@ import {
   telegramFetch,
   telegramPacer,
 } from "@/lib/telegramDelivery";
+import { clawbackReferralTierBonuses } from "@/lib/draw/referralClawback";
 import { invalidateWinnersCache } from "@/lib/displayCache";
 import { RETENTION_INTERVAL_MS, runRetention } from "@/lib/retention";
 import { expireStaleEscrowCampaigns, settleCampaignForItem } from "@/lib/campaigns";
@@ -555,11 +556,12 @@ async function drawWinner(
 
 async function refundItem(tx: postgres.TransactionSql, item: ItemRow): Promise<void> {
   await tx`update items set status = 'refunded' where id = ${item.id}`;
-  // Exactly-one refund per buyer (ledger unique index); price is frozen after first sale.
+  // Exactly-one refund per buyer (ledger unique index); actual paid (bundle-safe).
   await tx`
     insert into wallet_transactions (user_id, amount_usd, type, reference_id)
-    select user_id, count(*) * ${Number(item.ticket_price_usd)}::numeric, 'refund', ${item.id}
-    from tickets where item_id = ${item.id}
+    select user_id, -sum(amount_usd), 'refund', ${item.id}
+    from wallet_transactions
+    where type = 'ticket_purchase' and reference_id = ${item.id}
     group by user_id
     on conflict (user_id, type, reference_id) where reference_id is not null
       and type in ('topup_crypto','topup_stars','topup_irr','topup_manual','refund','payout',
@@ -574,6 +576,7 @@ async function refundItem(tx: postgres.TransactionSql, item: ItemRow): Promise<v
     text: refundNotificationText(item.title),
     metadata: { itemId: item.id },
   });
+  await clawbackReferralTierBonuses(tx, item.id);
   await settleCampaignForItem(tx, item, "refund", null);
 }
 
