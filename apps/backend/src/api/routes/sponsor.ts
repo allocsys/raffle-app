@@ -638,6 +638,14 @@ sponsorRoute.post(
           });
         }
         if (method === "manual") {
+          // One receipt pays for one thing: wallet top-up or escrow, never both.
+          await tx`select pg_advisory_xact_lock(hashtext(${receiptReference}))`;
+          const [topup] = await tx`
+            select 1 from wallet_topup_requests
+            where method = 'manual' and reference_note = ${receiptReference}
+              and status in ('pending', 'confirmed')
+          `;
+          if (topup) throw new RouteError(409, "duplicate_receipt_reference");
           const [dup] = await tx<{ id: string }[]>`
             select id from campaigns
             where escrow_receipt_reference = ${receiptReference}

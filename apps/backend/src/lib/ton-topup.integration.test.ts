@@ -48,4 +48,27 @@ suite("TON top-up (Postgres integration)", () => {
       where user_id = ${userId} and type = 'topup_crypto' and reference_id = ${row!.id}`;
     expect(ledger.map((l) => Number(l.amount_usd))).toEqual([1.5]);
   });
+
+  it("credits a second, tiny payment on the same comment without a bonus", async () => {
+    const env = { TON_DEPOSIT_ADDRESS: "EQdeposit" };
+    const tx = (hash: string, value: string) => ({
+      utime: Math.floor(Date.now() / 1000),
+      transaction_id: { lt: "2", hash },
+      in_msg: { source: "EQsender", value, message: comment },
+      out_msgs: [],
+    });
+    const chain = (async () =>
+      Response.json({
+        ok: true,
+        result: [tx(`tiny-${userId}`, "100000000"), tx(`hash-${userId}`, "3000000000")],
+      })) as unknown as typeof fetch;
+    await syncTonDeposits(sql, env, chain);
+    await syncTonDeposits(sql, env, chain);
+    const ledger = await sql<{ amount_usd: string; type: string }[]>`
+      select amount_usd, type from wallet_transactions where user_id = ${userId}`;
+    const of = (type: string) =>
+      ledger.filter((l) => l.type === type).map((l) => Number(l.amount_usd));
+    expect(of("topup_crypto").sort()).toEqual([0.05, 1.5]);
+    expect(of("first_charge_bonus")).toEqual([0.15]);
+  });
 });

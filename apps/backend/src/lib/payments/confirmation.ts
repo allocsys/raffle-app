@@ -77,10 +77,18 @@ export async function applyTopupConfirmation(
     // top-up" and both pay the first-charge bonus (audit P1).
     await tx`select telegram_id from users where telegram_id = ${req.user_id} for update`;
 
+    // TON credits whatever arrives, so a transfer under the minimum is credited
+    // but earns no bonus and does not use up the "first top-up".
+    const [settings] = await tx<{ min_deposit_usd: string }[]>`
+      select min_deposit_usd from platform_settings where id = true
+    `;
+    const minTonUsd = Number(settings?.min_deposit_usd ?? 0);
+    const qualifies = req.method !== "ton" || amountUsd >= minTonUsd;
     const [prior] = await tx<{ count: string }[]>`
       select count(*) as count from wallet_transactions
       where user_id = ${req.user_id}
         and type in ('topup_crypto', 'topup_stars', 'topup_irr', 'topup_manual')
+        and not (type = 'topup_crypto' and amount_usd < ${minTonUsd})
     `;
     const isFirstEver = Number(prior?.count ?? "0") === 0;
 
@@ -104,7 +112,7 @@ export async function applyTopupConfirmation(
       do nothing
     `;
 
-    if (isFirstEver) {
+    if (isFirstEver && qualifies) {
       const bonus = roundUsd(amountUsd * FIRST_CHARGE_BONUS_PCT);
       if (bonus > 0) {
         await tx`
