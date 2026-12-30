@@ -11,7 +11,7 @@ import { itemColumns } from "@/lib/db/columns";
 import { requireAdminAuth } from "@/api/middleware/adminAuth";
 import { deriveTicketCount, requiredTicketCount, roundUsd } from "@/lib/economics";
 import { generateDrawSeed, sha256Hex } from "@/lib/draw/fairness";
-import { isHttpsUrl, isUuid } from "@/lib/http";
+import { isHttpsUrl, isUuid, isValidIdempotencyKey } from "@/lib/http";
 import { EMPTY_BODY_SCHEMA, parseSchemaBody, type Schema } from "@/lib/schema";
 import { cursorTimestamp, isCursorTimestamp, pageResult, parsePageParams } from "@/lib/pagination";
 import { auditActor, writeAdminAudit } from "@/lib/audit";
@@ -331,21 +331,34 @@ adminItemsRoute.post("/", requireAdminAuth(), async (c) => {
     throw err;
   }
 
+  const key = c.req.header("Idempotency-Key") ?? null;
+  if (key !== null && !isValidIdempotencyKey(key)) {
+    return c.json({ error: "invalid_idempotency_key" }, 400);
+  }
+
   // Commit-reveal: generate the draw seed now, publish only its hash.
   const seed = generateDrawSeed();
   const seedHash = await sha256Hex(seed);
   const item = await sql.begin(async (tx) => {
+    if (key !== null) {
+      await tx`select pg_advisory_xact_lock(hashtext(${"item-create:" + key}))`;
+      const [existing] = await tx<ItemRow[]>`
+        select ${itemColumns(tx)} from items where create_idempotency_key = ${key}`;
+      if (existing) return existing;
+    }
     const [created] = await tx<ItemRow[]>`
       insert into items (
         title, description, image_url, value_usd, ticket_price_usd, margin_pct,
         ticket_count, reroll_threshold, ends_at, draw_seed_hash, draw_seed_secret,
-        category, tags, is_featured, featured_at, starts_at, ticket_price_toman
+        category, tags, is_featured, featured_at, starts_at, ticket_price_toman,
+        create_idempotency_key
       ) values (
         ${fields.title}, ${fields.description}, ${fields.imageUrl}, ${fields.valueUsd},
         ${fields.ticketPriceUsd}, ${fields.marginPct / FRACTION_TO_PERCENT},
         ${fields.ticketCount}, ${fields.rerollThreshold}, ${fields.endsAt}, ${seedHash}, ${seed},
         ${fields.category}, ${fields.tags}::text[], ${fields.isFeatured},
-        ${fields.isFeatured ? new Date() : null}, ${fields.startsAt}, ${price.toman}
+        ${fields.isFeatured ? new Date() : null}, ${fields.startsAt}, ${price.toman},
+        ${key}
       )
       returning ${itemColumns(tx)}
     `;

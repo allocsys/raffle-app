@@ -118,8 +118,17 @@ export async function fetchListings(token: string): Promise<Listing[]> {
   return all.map(toListing);
 }
 
-export async function createListing(token: string, input: ListingInput): Promise<Listing> {
-  const res = await apiFetch("/api/admin/items", { method: "POST", token, body: toWriteBody(input) });
+export async function createListing(
+  token: string,
+  input: ListingInput,
+  idempotencyKey?: string,
+): Promise<Listing> {
+  const res = await apiFetch("/api/admin/items", {
+    method: "POST",
+    token,
+    body: toWriteBody(input),
+    headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+  });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(extractMessage(data, "Couldn't create listing."));
   return toListing(data.item as RawItem);

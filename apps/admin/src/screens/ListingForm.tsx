@@ -152,6 +152,8 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
   const showLowMarginWarning = marginNum <= LOW_MARGIN_WARNING_THRESHOLD;
   const showOverrideWarning = isOverridden && effectiveTicketCount < derivedTicketCount;
 
+  const createAttempt = useRef<{ payload: string; key: string } | null>(null);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const endsAtIso = endsAt ? keepOriginalTime(endsAt, listing?.endsAt) : null;
@@ -214,7 +216,12 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
       if (isEditMode) {
         await updateListing(token, listing.id, input);
       } else {
-        await createListing(token, input);
+        // Same input, same key: a retry after a lost response returns the first item.
+        const payload = JSON.stringify(input);
+        if (createAttempt.current?.payload !== payload) {
+          createAttempt.current = { payload, key: crypto.randomUUID() };
+        }
+        await createListing(token, input, createAttempt.current.key);
       }
       onSaved();
     } catch (err) {
