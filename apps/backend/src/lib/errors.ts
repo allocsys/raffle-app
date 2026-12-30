@@ -135,6 +135,8 @@ export const ERROR_CODES = [
   "invalid_terms_url",
   "invalid_ticket_count",
   "invalid_ticket_price",
+  "invalid_free_ticket",
+  "no_free_ticket",
   "invalid_ticket_spend_limit",
   "invalid_title",
   "invalid_to",

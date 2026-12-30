@@ -373,6 +373,7 @@ adminCampaignsRoute.post("/:id/approve", requireAdminAuth(), async (c) => {
         update campaigns set status = 'awaiting_escrow',
           margin_pct = ${economics.marginPct / 100}, share_bps = ${economics.shareBps},
           ticket_price_usd = ${quote.ticketPriceUsd}, ticket_count = ${quote.ticketCount},
+          ticket_price_toman = (select ticket_price_toman from platform_settings where id = true),
           reroll_threshold = ${quote.thresholdTicketCount},
           listing_fee_usd = ${economics.listingFeeUsd},
           escrow_status = 'awaiting', escrow_amount_usd = ${quote.escrowDueUsd},

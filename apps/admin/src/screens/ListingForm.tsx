@@ -345,14 +345,14 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-        <Field label="Ticket price (USD)" error={touched.price && ticketPriceNum <= 0 ? "Enter a price above $0." : null}>
+        <Field label="Ticket price (USD, fixed in toman)" error={touched.price && ticketPriceNum <= 0 ? "Enter a price above $0." : null}>
           <input
             type="number"
             min="0"
             step="0.01"
             value={ticketPriceUsd}
             onBlur={() => setTouched((t) => ({ ...t, price: true }))}
-            disabled={economicsFrozen}
+            disabled
             onChange={(e) => setTicketPriceUsd(e.target.value)}
             style={inputStyle}
           />

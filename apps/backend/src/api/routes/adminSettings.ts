@@ -1,3 +1,4 @@
+import { ticketPriceFrom } from "@/lib/ticketPrice";
 import { Hono } from "hono";
 import type postgres from "postgres";
 import type { AppEnv } from "@/lib/appEnv";
@@ -58,7 +59,14 @@ async function loadSettingsWithUpdaterName(sql: DbClient) {
 function toSettingsResponse(row: PlatformSettingsRow & { updated_by_username: string | null }) {
   return {
     usdToTomanRate: Number(row.usd_to_toman_rate),
-    defaultTicketPriceUsd: Number(row.default_ticket_price_usd),
+    // Read-only in effect: derived from the fixed toman price.
+    defaultTicketPriceUsd:
+      Number(row.ticket_price_toman) > 0
+        ? ticketPriceFrom({
+            ticket_price_toman: row.ticket_price_toman,
+            usd_to_toman_rate: row.usd_to_toman_rate,
+          }).usd
+        : Number(row.default_ticket_price_usd),
     defaultMarginPct: Number(row.default_margin_pct) * FRACTION_TO_PERCENT,
     starsToUsdRate: Number(row.stars_to_usd_rate),
     referralBonusUsd: Number(row.referral_bonus_usd),

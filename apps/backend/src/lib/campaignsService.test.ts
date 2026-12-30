@@ -71,9 +71,11 @@ const item = {
 describe("campaigns service (fake tx)", () => {
   it("loadSettings/stats", async () => {
     const { tx } = fakeTx((q) =>
-      q.includes("campaigns_run") ? [{ campaigns_run: "2", prizes_paid: "150" }] : [{ id: true }],
+      q.includes("campaigns_run")
+        ? [{ campaigns_run: "2", prizes_paid: "150" }]
+        : [{ id: true, ticket_price_toman: 100000, usd_to_toman_rate: "100000" }],
     );
-    expect(await loadSettings(tx)).toEqual({ id: true });
+    expect(await loadSettings(tx)).toMatchObject({ default_ticket_price_usd: "1.00" });
     expect(await loadSponsorStats(tx, "s1")).toEqual({ campaignsRun: 2, prizesPaidUsd: 150 });
   });
 

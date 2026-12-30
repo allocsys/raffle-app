@@ -39,6 +39,7 @@ export interface NotificationTemplateParams {
   kyc_approved: Record<string, never>;
   kyc_rejected: NoteParams;
   referral_bonus: { amountUsd: number };
+  referral_free_ticket: Record<string, never>;
   admin_adjustment_credit: { amountUsd: number; reason: string; balanceUsd: number };
   admin_adjustment_debit: { amountUsd: number; reason: string; balanceUsd: number };
   account_suspended: { reason?: string | null };

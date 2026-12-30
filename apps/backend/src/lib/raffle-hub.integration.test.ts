@@ -82,7 +82,14 @@ suite("raffle hub (Postgres integration)", () => {
     return asUser(userId, `/api/items/${itemId}/tickets`, { quantity, idempotencyKey: key });
   }
 
+  let previousRate = "";
+
   beforeAll(async () => {
+    // 100,000 toman per USD keeps the fixed-price ticket at exactly $1.
+    const [settings] = await sql<{ usd_to_toman_rate: string }[]>`
+      select usd_to_toman_rate from platform_settings where id = true`;
+    previousRate = settings!.usd_to_toman_rate;
+    await sql`update platform_settings set usd_to_toman_rate = 100000 where id = true`;
     for (const id of [sponsorUser, buyerA, buyerB, rivalUser]) {
       await sql`insert into users (telegram_id, username, age_confirmed_at)
         values (${id}, ${"hub" + id}, now()) on conflict (telegram_id) do nothing`;
@@ -110,6 +117,7 @@ suite("raffle hub (Postgres integration)", () => {
     await sql`update platform_settings set updated_by = null where updated_by = ${adminId}`;
     await sql`delete from admins where id = ${adminId}`;
     await sql`delete from users where telegram_id in ${sql([sponsorUser, buyerA, buyerB, rivalUser])}`;
+    await sql`update platform_settings set usd_to_toman_rate = ${previousRate} where id = true`;
     await sql.end({ timeout: 5 });
   });
 

@@ -157,7 +157,14 @@ export function Referral({ onBack }: ReferralProps) {
 
           <div style={{ display: "flex", gap: 12 }}>
             <StatCard label={strings.referral.referredLabel} value={<Num>{data.referredCount}</Num>} />
-            <StatCard label={strings.referral.earnedLabel} value={<Num>${data.earnedUsd.toFixed(2)}</Num>} />
+            <StatCard label={strings.referral.freeTicketsLabel} value={<Num>{data.freeTickets}</Num>} />
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, color: "var(--text-2)" }}>
+            <span>{strings.referral.rewardRule}</span>
+            <span>
+              {strings.referral.progressLabel}: <Ltr><Num>{`${data.qualifiedFriends % data.friendsPerFreeTicket}/${data.friendsPerFreeTicket}`}</Num></Ltr>
+            </span>
           </div>
 
           {data.referredUsers.length > 0 && (

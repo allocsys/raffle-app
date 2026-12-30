@@ -29,6 +29,7 @@ export const ITEM_COLUMNS = [
   "image_url",
   "value_usd",
   "ticket_price_usd",
+  "ticket_price_toman",
   "margin_pct",
   "ticket_count",
   "tickets_sold",
@@ -150,6 +151,7 @@ export function adminColumns(sql: Sql, alias?: string) {
 export const PLATFORM_SETTINGS_COLUMNS = [
   "id",
   "usd_to_toman_rate",
+  "ticket_price_toman",
   "usd_rate_auto",
   "usd_rate_synced_at",
   "default_ticket_price_usd",

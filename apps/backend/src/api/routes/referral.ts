@@ -6,7 +6,7 @@ import { attributeReferral } from "@/lib/users/attribution";
 import { parseSchemaBody } from "@/lib/schema";
 import { isFiniteNumber, pageResult, parsePageParams } from "@/lib/pagination";
 import { sharedTtlCache } from "@/lib/ttlCache";
-import { referralSettingsFromRow, referralTierFor } from "@/lib/economics";
+import { countQualifiedFriends, FRIENDS_PER_FREE_TICKET } from "@/lib/referralRewards";
 
 export const referralRoute = new Hono<AppEnv>();
 
@@ -78,16 +78,11 @@ referralRoute.get("/", requireAuth("read"), async (c) => {
     `,
   ]);
 
-  const [tierRow] = await sql<{ active_buyers: string }[]>`
-    select count(distinct r.referred_id) as active_buyers from referrals r
-    where r.referrer_id = ${telegramUser.id} and exists (
-      select 1 from wallet_transactions wt where wt.user_id = r.referred_id
-        and wt.type = 'ticket_purchase')`;
-  const [settingsRow] = await sql<
-    Record<string, unknown>[]
-  >`select * from platform_settings where id = true`;
-  const tierSettings = referralSettingsFromRow(settingsRow ?? {});
-  const myTier = referralTierFor(Number(tierRow?.active_buyers ?? 0), tierSettings);
+  const [qualified, [free]] = await Promise.all([
+    countQualifiedFriends(sql, telegramUser.id),
+    sql<{ n: string }[]>`select count(*) as n from referral_free_tickets
+      where user_id = ${telegramUser.id} and used_at is null`,
+  ]);
   const botUsername = c.env.BOT_USERNAME ?? "SpinLetbot";
   const code = me?.referral_code ?? "";
   return c.json({
@@ -105,14 +100,9 @@ referralRoute.get("/", requireAuth("read"), async (c) => {
         : 0,
     // Rank by referred count among all referrers (1 = most); null if no referrals yet.
     rank: Number(stats?.referred ?? 0) > 0 ? Number(stats?.rank ?? 1) : null,
-    tier: myTier.tier,
-    tierBps: myTier.bps,
-    activeBuyerCount: Number(tierRow?.active_buyers ?? 0),
-    tierThresholds: {
-      bronze: tierSettings.bronzeMinActiveBuyers,
-      silver: tierSettings.silverMinActiveBuyers,
-      gold: tierSettings.goldMinActiveBuyers,
-    },
+    freeTickets: Number(free?.n ?? 0),
+    qualifiedFriends: qualified,
+    friendsPerFreeTicket: FRIENDS_PER_FREE_TICKET,
     referredUsers: referredUsers.map((u) => ({
       username: u.username,
       firstName: u.first_name,
@@ -124,7 +114,7 @@ referralRoute.get("/", requireAuth("read"), async (c) => {
 
 // POST /api/referral/attribute — { code } or { startParam: "ref_<code>" }.
 // New users only; validates referrer exists; no raw Telegram IDs in the response.
-// Bonus is paid to the referrer on this user's first confirmed top-up.
+// The referrer earns a free ticket per 5 invited friends who buy a ticket.
 referralRoute.post("/attribute", requireAuth("write"), async (c) => {
   const parsedBody = await parseSchemaBody(c.req, {
     code: { type: "string", nullable: true, error: "invalid_referral_code" },
@@ -224,10 +214,6 @@ referralRoute.get("/leaderboard", requireAuth("read"), async (c) => {
   `,
   );
   // Exact bigint/numeric text keys (legacy numeric cursors still parse).
-  const [lbSettings] = await sql<
-    Record<string, unknown>[]
-  >`select * from platform_settings where id = true`;
-  const lbTierSettings = referralSettingsFromRow(lbSettings ?? {});
   const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
     String(r.referred_count),
     String(r.earned_usd),
@@ -240,7 +226,6 @@ referralRoute.get("/leaderboard", requireAuth("read"), async (c) => {
       referredCount: Number(r.referred_count),
       activeReferredCount: Number(r.active_count),
       earnedUsd: Number(r.earned_usd),
-      tier: referralTierFor(Number(r.active_buyers ?? 0), lbTierSettings).tier,
       isMe: String(r.telegram_id) === String(me),
     })),
     nextCursor,

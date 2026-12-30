@@ -297,6 +297,8 @@ export function toItemResponse(row: ItemRow & Partial<ItemWithSponsorRow>) {
     valueUsd: Number(row.value_usd),
     priceUsd: Number(row.ticket_price_usd),
     ticketPriceUsd: Number(row.ticket_price_usd),
+    // Null for raffles created before the fixed toman price.
+    ticketPriceToman: row.ticket_price_toman ?? null,
     oddsDenominator: row.ticket_count,
     ticketsSold: row.tickets_sold,
     ticketsTotal: row.ticket_count,

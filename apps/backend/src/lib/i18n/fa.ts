@@ -78,6 +78,10 @@ export const fa: LanguagePack = {
       title: "پاداش دعوت",
       body: `پاداش دعوت ${formatUsd(p.amountUsd)} دریافت کردید.`,
     }),
+    referral_free_ticket: () => ({
+      title: "بلیت رایگان گرفتید",
+      body: "۵ نفر از دوستانی که دعوت کردید بلیت خریدند. یک بلیت رایگان برای هر قرعه‌کشی دارید.",
+    }),
     admin_adjustment_credit: (p) => ({
       title: "موجودی کیف پول تغییر کرد",
       body: `مدیر مبلغ ${formatUsd(p.amountUsd)} به کیف پول شما اضافه کرد. دلیل: ${p.reason}. موجودی جدید: ${formatUsd(p.balanceUsd)}.`,

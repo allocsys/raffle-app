@@ -97,6 +97,7 @@ const strings: Strings = {
     chanceNote: "Based on tickets sold so far plus yours. Final odds depend on total tickets sold at draw time.",
     balanceWord: "Balance",
     maxWord: "Max",
+    useFreeTicket: "Use a free ticket",
     buyErrors: {
       insufficientBalance: "Not enough balance. Add money to your wallet first.",
       itemNotOpen: "This item is no longer open for purchase.",
@@ -285,7 +286,7 @@ const strings: Strings = {
     pendingWord: "pending",
     groupPreferences: "Settings",
     groupHelp: "Need help?",
-    referralSub: "Invite friends, earn a share",
+    referralSub: "Invite friends, get free tickets",
     invitedWord: "invited",
     notifications: "Messages from us",
     notificationsSub: "Choose what the bot messages you about",
@@ -343,6 +344,9 @@ const strings: Strings = {
     toppedUpWord: "topped up",
     loading: "Loading your referral stats...",
     loadError: "Couldn't load your referral stats. Try again shortly.",
+    freeTicketsLabel: "Free tickets",
+    rewardRule: "Invite 5 friends. When all 5 have bought a ticket, you get a free ticket.",
+    progressLabel: "Toward your next free ticket",
     anonymous: "Anonymous user",
   },
   topup: {

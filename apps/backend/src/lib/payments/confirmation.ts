@@ -126,7 +126,6 @@ export async function applyTopupConfirmation(
           do nothing
         `;
       }
-      await awardReferralBonusIfAny(tx, req.user_id);
     }
 
     await tx`
@@ -165,46 +164,5 @@ export async function applyTopupConfirmation(
     });
     await input.onApplied?.(tx);
     return true;
-  });
-}
-
-/**
- * Referral reward: paid to the referrer when the referred user makes their FIRST
- * confirmed top-up (not at signup, to limit fake-account farming). Amount is the
- * admin-configurable platform_settings.referral_bonus_usd. Exactly once: the referrals
- * row is claimed with bonus_awarded_at under the referred user's row lock, and the
- * ledger insert carries the referral's unique bonus_reference.
- */
-async function awardReferralBonusIfAny(
-  tx: postgres.TransactionSql,
-  referredUserId: string,
-): Promise<void> {
-  const [settings] = await tx<{ referral_bonus_usd: string }[]>`
-    select referral_bonus_usd from platform_settings where id = true
-  `;
-  const bonus = roundUsd(Number(settings?.referral_bonus_usd ?? 0));
-  if (!(bonus > 0)) return;
-  const [claimed] = await tx<{ referrer_id: string; bonus_reference: string }[]>`
-    update referrals
-    set bonus_awarded_at = now(), bonus_amount_usd = ${bonus}
-    where referred_id = ${referredUserId} and bonus_awarded_at is null
-    returning referrer_id, bonus_reference
-  `;
-  if (!claimed) return;
-  await tx`
-    insert into wallet_transactions (user_id, amount_usd, type, reference_id, metadata)
-    values (${claimed.referrer_id}, ${bonus}, 'referral_bonus', ${claimed.bonus_reference},
-            ${tx.json({ referredUserId })})
-    on conflict (user_id, type, reference_id) where reference_id is not null
-      and type in ('topup_crypto','topup_stars','topup_irr','topup_manual','refund','payout',
-                   'referral_bonus','first_charge_bonus','withdrawal_hold','withdrawal_refund',
-                       'escrow_hold','escrow_release','escrow_payout','sponsor_share','listing_fee')
-    do nothing
-  `;
-  await enqueueNotification(tx, {
-    userId: claimed.referrer_id,
-    type: "referral_bonus",
-    text: notificationText("referral_bonus", { amountUsd: bonus }),
-    metadata: { bonusReference: claimed.bonus_reference },
   });
 }

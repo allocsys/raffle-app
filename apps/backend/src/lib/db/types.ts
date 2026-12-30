@@ -25,6 +25,7 @@ export interface ItemRow {
   image_url: string | null;
   value_usd: string;
   ticket_price_usd: string;
+  ticket_price_toman: number | null;
   margin_pct: string;
   ticket_count: number;
   tickets_sold: number;
@@ -191,6 +192,7 @@ export interface PlatformSettingsRow {
   usd_rate_auto: boolean;
   usd_rate_synced_at: Date | null;
   default_ticket_price_usd: string;
+  ticket_price_toman: number;
   default_margin_pct: string;
   stars_to_usd_rate: string;
   referral_bonus_usd: string;

@@ -37,6 +37,9 @@ export interface ReferralPayload {
   referralLink: string;
   referredCount: number;
   earnedUsd: number;
+  freeTickets: number;
+  qualifiedFriends: number;
+  friendsPerFreeTicket: number;
   referredUsers: Array<{
     id: string;
     username: string | null;
@@ -54,6 +57,9 @@ export function normalizeReferral(data: unknown): ReferralPayload {
     referralLink: str(raw.referralLink) ?? str(raw.link) ?? "",
     referredCount: num(raw.referredCount, users.length),
     earnedUsd: num(raw.earnedUsd),
+    freeTickets: num(raw.freeTickets),
+    qualifiedFriends: num(raw.qualifiedFriends),
+    friendsPerFreeTicket: num(raw.friendsPerFreeTicket, 5) || 5,
     referredUsers: users.map((entry, i: number) => { const u = asRecord(entry); return {
       id: String(u.id ?? i),
       username: typeof u.username === "string" ? u.username : null,

@@ -260,7 +260,7 @@ function AppInner() {
     () =>
       rawItems.map((item) => ({
         ...item,
-        priceToman: Math.round(item.priceUsd * usdToTomanRate),
+        priceToman: item.ticketPriceToman ?? Math.round(item.priceUsd * usdToTomanRate),
         watchlisted: watchlistedIds.has(item.id),
       })),
     [rawItems, usdToTomanRate, watchlistedIds],
@@ -270,7 +270,7 @@ function AppInner() {
     () =>
       [...rawItems, ...watchlistExtraItems.filter((e) => !rawItems.some((r) => r.id === e.id))].map((item) => ({
         ...item,
-        priceToman: Math.round(item.priceUsd * usdToTomanRate),
+        priceToman: item.ticketPriceToman ?? Math.round(item.priceUsd * usdToTomanRate),
         watchlisted: watchlistedIds.has(item.id),
       })),
     [rawItems, watchlistExtraItems, usdToTomanRate, watchlistedIds],
@@ -487,6 +487,7 @@ function mapRawItem(entry: unknown): FetchedItem {
     description: typeof raw.description === "string" ? raw.description : undefined,
     imageUrl: typeof raw.imageUrl === "string" ? raw.imageUrl : undefined,
     priceUsd,
+    ticketPriceToman: raw.ticketPriceToman != null ? Number(raw.ticketPriceToman) : undefined,
     oddsDenominator: Number(raw.oddsDenominator ?? raw.ticketsTotal ?? 100),
     timeLeftLabel: "",
     endsAt: Number(raw.endsAt ?? Date.now()),

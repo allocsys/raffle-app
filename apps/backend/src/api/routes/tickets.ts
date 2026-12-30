@@ -10,10 +10,9 @@ import {
   bundleDiscountBps,
   bundlePriceUsd,
   referralSettingsFromRow,
-  referralTierBonusUsd,
-  referralTierFor,
   roundUsd,
 } from "@/lib/economics";
+import { syncFreeTickets } from "@/lib/referralRewards";
 import { dispatchOutboxSoon, enqueueOutbox } from "@/lib/outbox";
 import { checkTicketSpendLimit } from "@/lib/limits";
 import { RouteError, routeErrorResponse } from "@/lib/errors";
@@ -50,6 +49,7 @@ ticketsRoute.post(
       quantity: { type: "integer", error: "invalid_quantity" },
       bundle: { type: "boolean", error: "invalid_bundle" },
       luckyNumbers: { type: "array", error: "invalid_lucky_numbers" },
+      useFreeTicket: { type: "boolean", error: "invalid_free_ticket" },
       idempotencyKey: {
         type: "string",
         nullable: true,
@@ -63,6 +63,10 @@ ticketsRoute.post(
     const bundle = body.bundle === true;
     if (bundle && quantity !== 5 && quantity !== 10) {
       return c.json({ error: "invalid_bundle_quantity" }, 400);
+    }
+    const useFreeTicket = body.useFreeTicket === true;
+    if (useFreeTicket && (quantity !== 1 || bundle)) {
+      return c.json({ error: "invalid_free_ticket" }, 400);
     }
     const lucky = (body.luckyNumbers as unknown[] | undefined) ?? [];
     if (
@@ -105,6 +109,7 @@ ticketsRoute.post(
             prior.reference_id !== itemId ||
             prior.metadata?.quantity !== quantity ||
             Boolean(prior.metadata?.bundle) !== bundle ||
+            Boolean(prior.metadata?.freeTicket) !== useFreeTicket ||
             JSON.stringify(prior.metadata?.luckyNumbers ?? []) !== JSON.stringify(luckyNumbers)
           ) {
             throw new RouteError(409, "idempotency_key_reused_with_different_request");
@@ -154,9 +159,21 @@ ticketsRoute.post(
         >`select * from platform_settings where id = true`;
         const e5e6 = referralSettingsFromRow(settingsRow ?? {});
         const discountBps = bundle ? bundleDiscountBps(quantity, e5e6) : 0;
-        const totalCostUsd = bundle
-          ? bundlePriceUsd(Number(item.ticket_price_usd), quantity, discountBps)
-          : roundUsd(Number(item.ticket_price_usd) * quantity);
+        const totalCostUsd = useFreeTicket
+          ? 0
+          : bundle
+            ? bundlePriceUsd(Number(item.ticket_price_usd), quantity, discountBps)
+            : roundUsd(Number(item.ticket_price_usd) * quantity);
+        if (useFreeTicket) {
+          // The buyer row lock above serializes redemptions.
+          const [used] = await tx<{ id: string }[]>`
+            update referral_free_tickets set used_at = now(), item_id = ${itemId}
+            where id = (select id from referral_free_tickets
+              where user_id = ${telegramUser.id} and used_at is null
+              order by milestone limit 1 for update)
+            returning id`;
+          if (!used) throw new RouteError(409, "no_free_ticket");
+        }
         // Responsible-play daily ticket-spend limit (user row already locked above,
         // so concurrent purchases serialize against the same usage figure).
         const breach = await checkTicketSpendLimit(tx, telegramUser.id, totalCostUsd);
@@ -165,7 +182,7 @@ ticketsRoute.post(
         select coalesce(sum(amount_usd), 0) as balance
         from wallet_transactions where user_id = ${telegramUser.id}
       `;
-        if (!wallet || Number(wallet.balance) < totalCostUsd) {
+        if (!useFreeTicket && (!wallet || Number(wallet.balance) < totalCostUsd)) {
           throw new RouteError(402, "insufficient_balance");
         }
 
@@ -204,39 +221,12 @@ ticketsRoute.post(
         const [purchase] = await tx<{ id: string }[]>`
         insert into wallet_transactions (user_id, amount_usd, type, reference_id, idempotency_key, metadata)
         values (${telegramUser.id}, ${-totalCostUsd}, 'ticket_purchase', ${itemId}, ${idempotencyKey},
-                ${tx.json({ quantity, ticketNumbers, totalCostUsd, bundle, discountBps, luckyNumbers, luckyReplaced })})
+                ${tx.json({ quantity, ticketNumbers, totalCostUsd, bundle, discountBps, luckyNumbers, luckyReplaced, freeTicket: useFreeTicket })})
         returning id
       `;
-        // E5: tier bonus to referrer, same tx, exactly-once via purchase-id key.
-        // Self/circular: attribution blocks self; direct cycle (buyer referred the
-        // referrer) earns nothing. Bonus type is spend-only (withdrawable lib must
-        // exclude 'referral_tier_bonus' like other bonuses — flagged in report).
-        const [ref] = await tx<{ referrer_id: string; active_buyers: string; circular: boolean }[]>`
-          select r.referrer_id,
-            (select count(distinct r2.referred_id) from referrals r2
-              where r2.referrer_id = r.referrer_id and exists (
-                select 1 from wallet_transactions wt where wt.user_id = r2.referred_id
-                  and wt.type = 'ticket_purchase')) as active_buyers,
-            exists (select 1 from referrals rc where rc.referrer_id = ${telegramUser.id}
-              and rc.referred_id = r.referrer_id) as circular
-          from referrals r where r.referred_id = ${telegramUser.id}`;
-        if (
-          ref &&
-          String(ref.referrer_id) !== String(telegramUser.id) &&
-          !ref.circular &&
-          purchase
-        ) {
-          const { tier, bps } = referralTierFor(Number(ref.active_buyers), e5e6);
-          const bonusUsd = referralTierBonusUsd(totalCostUsd, bps);
-          if (bonusUsd > 0) {
-            await tx`
-              insert into wallet_transactions (user_id, amount_usd, type, reference_id, idempotency_key, metadata)
-              values (${ref.referrer_id}, ${bonusUsd}, 'referral_tier_bonus', ${itemId},
-                      ${`ref-tier:${purchase.id}`},
-                      ${tx.json({ tier, bps, purchaseId: purchase.id, spendUsd: totalCostUsd })})
-              on conflict (user_id, idempotency_key) where idempotency_key is not null do nothing`;
-          }
-        }
+        const [ref] = await tx<{ referrer_id: string }[]>`
+          select referrer_id from referrals where referred_id = ${telegramUser.id}`;
+        if (ref && purchase && !useFreeTicket) await syncFreeTickets(tx, ref.referrer_id);
         const soldOut = updatedItem?.status === "sold_out";
         if (soldOut) await enqueueOutbox(tx, { type: "execute_draw", itemId });
         return {
