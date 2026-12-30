@@ -40,7 +40,9 @@ import {
   scanChannelPostCandidates,
 } from "./channelPosts";
 import {
+  fanOutDrawAudienceNotifications,
   fanOutDrawResultNotifications,
+  fanOutDrawStartNotifications,
   fanOutRefundNotifications,
   fanOutWatchlistAlerts,
 } from "@/lib/fanout";
@@ -563,6 +565,16 @@ async function executeDraw(itemId: string, env: Env): Promise<void> {
       await refundItem(tx, item, env);
       return;
     }
+    // E3 draw-start push (holders + watchers) in the draw transaction,
+    // before settlement: it commits/rolls back with the draw, is inserted
+    // ahead of the result notifications (same draw lane, earlier row), and
+    // the fan-out anti-join makes a replayed job a no-op. No winner is
+    // named here; the result push follows settlement in drawWinner.
+    await fanOutDrawStartNotifications(tx, {
+      itemId: item.id,
+      text: notificationText("draw_starting", { title: item.title }),
+      metadata: { itemId: item.id },
+    });
     await drawWinner(tx, item, outcome === "complete" ? "completed" : "rerolled", env);
   });
   // Item 14: a resolved draw changes the winners wall + feed facets.
@@ -684,6 +696,17 @@ async function refundItem(tx: postgres.TransactionSql, item: ItemRow, env: Env):
   await fanOutRefundNotifications(tx, {
     itemId: item.id,
     text: refundNotificationText(item.title),
+    metadata: { itemId: item.id },
+  });
+  // E3: watchers without a ticket get the refund result too (buyer copy
+  // above counts their tickets, so watchers get their own text; same
+  // draw_refunded type, anti-join dedupe per user+item+type).
+  await fanOutDrawAudienceNotifications(tx, {
+    itemId: item.id,
+    excludeUserId: "0",
+    type: "draw_refunded",
+    audience: "watchers_without_ticket",
+    text: notificationText("draw_refunded_watcher", { title: item.title }),
     metadata: { itemId: item.id },
   });
   await clawbackReferralTierBonuses(tx, item.id);

@@ -87,12 +87,37 @@ export interface DrawFanoutInput {
 }
 
 /**
- * Notify every distinct non-winner participant of a resolved draw.
+ * E3 audience: ticket holders UNION watchers (a holder who also watches
+ * gets one copy), or watchers with no ticket (refund result copy differs
+ * for buyers). Pure SQL fragment builder, exported for tests/review.
+ */
+export type DrawAudience = "holders_and_watchers" | "watchers_without_ticket";
+
+export function drawAudienceSql(tx: Sql, audience: DrawAudience, itemId: string) {
+  return audience === "holders_and_watchers"
+    ? tx`select user_id from tickets where item_id = ${itemId}
+         union
+         select user_id from watchlist_items where item_id = ${itemId}`
+    : tx`select w.user_id from watchlist_items w
+         where w.item_id = ${itemId}
+           and not exists (
+             select 1 from tickets t
+             where t.item_id = w.item_id and t.user_id = w.user_id
+           )`;
+}
+
+/**
+ * Notify a draw audience (E3). Exactly-once per user+item+type: the chunk
+ * anti-joins existing notifications with the same metadata itemId, so a
+ * replayed draw/start job never re-pushes (outbox dedupe key
+ * send_notification:{notificationId} still collapses live delivery jobs).
+ * Preferences/language/outbox lane identical to the other fan-outs:
+ * draw_* types are the drawResults category, muted = 'skipped', no job.
  * Returns how many notification records were created (pending + skipped).
  */
-export async function fanOutDrawResultNotifications(
+export async function fanOutDrawAudienceNotifications(
   tx: Sql,
-  input: DrawFanoutInput,
+  input: DrawFanoutInput & { audience: DrawAudience },
 ): Promise<number> {
   const chunkSize = Math.max(1, input.chunkSize ?? FANOUT_CHUNK_SIZE);
   const priority = priorityForMessage(
@@ -103,11 +128,16 @@ export async function fanOutDrawResultNotifications(
   let total = 0;
   for (;;) {
     const inserted = await tx<{ user_id: string }[]>`
-      with chunk as (
-        select distinct user_id from tickets
-        where item_id = ${input.itemId}
-          and user_id <> ${input.excludeUserId}::bigint
+      with audience as (${drawAudienceSql(tx, input.audience, input.itemId)}), chunk as (
+        select user_id from audience
+        where user_id <> ${input.excludeUserId}::bigint
           and (${lastUserId}::bigint is null or user_id > ${lastUserId}::bigint)
+          and not exists (
+            select 1 from notifications n
+            where n.user_id = audience.user_id
+              and n.type = ${input.type}
+              and n.metadata->>'itemId' = ${input.itemId}::text
+          )
         order by user_id asc
         limit ${chunkSize}
       ), inserted as (
@@ -141,6 +171,31 @@ export async function fanOutDrawResultNotifications(
     lastUserId = maxUserId(inserted);
     if (lastUserId === null) return total;
   }
+}
+
+/**
+ * Notify every distinct non-winner participant AND watcher of a resolved
+ * draw (E3: watchers without a ticket get the result too; the winner is
+ * excluded, they get draw_won).
+ */
+export async function fanOutDrawResultNotifications(
+  tx: Sql,
+  input: DrawFanoutInput,
+): Promise<number> {
+  return fanOutDrawAudienceNotifications(tx, { ...input, audience: "holders_and_watchers" });
+}
+
+/** E3 draw-start push to ticket holders and watchers (type draw_starting). */
+export async function fanOutDrawStartNotifications(
+  tx: Sql,
+  input: Omit<DrawFanoutInput, "excludeUserId" | "type">,
+): Promise<number> {
+  return fanOutDrawAudienceNotifications(tx, {
+    ...input,
+    excludeUserId: "0",
+    type: "draw_starting",
+    audience: "holders_and_watchers",
+  });
 }
 
 export interface RefundFanoutInput {

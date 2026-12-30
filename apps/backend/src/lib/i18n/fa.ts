@@ -31,6 +31,14 @@ export const fa: LanguagePack = {
       title: "قرعه‌کشی با بلیت کمتر انجام شد",
       body: `قرعه‌کشی «${p.title}» انجام شد. بلیت برنده: شمارهٔ ${faDigits(String(p.ticketNumber))}.`,
     }),
+    draw_starting: (p) => ({
+      title: "قرعه‌کشی شروع شد",
+      body: `قرعه‌کشی «${p.title}» همین حالا شروع می‌شود. موفق باشید!`,
+    }),
+    draw_refunded_watcher: (p) => ({
+      title: "قرعه‌کشی برگشت خورد",
+      body: `قرعه‌کشی «${p.title}» به تعداد بلیت لازم نرسید، بنابراین پول خریداران بلیت به‌طور کامل برگشت داده شد.`,
+    }),
     topup_confirmed: (p) => ({
       title: "شارژ کیف پول تأیید شد",
       body: `مبلغ ${formatUsd(p.amountUsd)} به کیف پول شما اضافه شد.`,

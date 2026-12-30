@@ -55,3 +55,38 @@ describe("decideDrawOutcome", () => {
     }
   });
 });
+
+import { notificationText } from "@/lib/i18n";
+import { dedupeKeyForMessage, OUTBOX_PRIORITY, priorityForMessage } from "@/lib/outbox";
+
+describe("E3 draw push templates EN/FA", () => {
+  it("draw_starting localized at creation, no winner named", () => {
+    const text = notificationText("draw_starting", { title: "Phone" });
+    expect(text.en.title).toBe("Draw starting");
+    expect(text.en.body).toContain('"Phone"');
+    expect(text.en.body).not.toMatch(/winning|winner/i);
+    expect(text.fa.title).toContain("قرعه‌کشی");
+    expect(text.fa.body).toContain("Phone");
+  });
+  it("watcher refund copy does not claim tickets", () => {
+    const text = notificationText("draw_refunded_watcher", { title: "Phone" });
+    expect(text.en.body).toContain("ticket buyers were refunded");
+    expect(text.en.body).not.toContain("your");
+    expect(text.fa.body).toContain("Phone");
+  });
+});
+
+describe("E3 outbox lanes + dedupe", () => {
+  const send = { type: "send_notification", notificationId: "42" } as const;
+  it("draw pushes ride the draw lane, ahead of transactional/broadcast", () => {
+    for (const type of ["draw_starting", "draw_completed", "draw_rerolled", "draw_refunded"]) {
+      expect(priorityForMessage(send, type)).toBe(OUTBOX_PRIORITY.draw);
+    }
+    expect(OUTBOX_PRIORITY.draw).toBeLessThan(OUTBOX_PRIORITY.transactional);
+    expect(priorityForMessage(send, "watchlist_ending_soon")).toBe(OUTBOX_PRIORITY.broadcast);
+    expect(priorityForMessage(send, "topup_confirmed")).toBe(OUTBOX_PRIORITY.transactional);
+  });
+  it("delivery dedupe key is per notification", () => {
+    expect(dedupeKeyForMessage(send)).toBe("send_notification:42");
+  });
+});
