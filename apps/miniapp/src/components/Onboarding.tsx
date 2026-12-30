@@ -344,11 +344,11 @@ function TopUpArt() {
         strokeWidth="2.5"
         strokeLinejoin="round"
       />
-      {/* $1 ticket chip */}
+      {/* ticket price chip */}
       <g transform="rotate(4 216 206)">
         <rect x="172" y="192" width="88" height="30" rx="15" fill={CARD} stroke={GOLD} strokeWidth="2.5" />
         <text x="216" y="213" textAnchor="middle" fontSize="16" fontWeight="800" fill="var(--gold-text)">
-          $1
+          100K
         </text>
       </g>
     </svg>

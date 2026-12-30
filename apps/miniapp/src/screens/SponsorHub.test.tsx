@@ -160,7 +160,7 @@ describe("SponsorHub approved dashboard", () => {
     expect(deadlineChip).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText(/days left: Watch draw/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Short" }));
-    expect(screen.getByText(/\$1 tickets, prize held in escrow/)).toBeInTheDocument();
+    expect(screen.getByText(/100,000-toman tickets, prize held in escrow/)).toBeInTheDocument();
 
     // New campaign form: default $100 prize live quote (PR #83 numbers).
     fireEvent.click(screen.getByRole("button", { name: "New campaign" }));
