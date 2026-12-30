@@ -248,6 +248,7 @@ export interface Strings {
     rialPayoutWord: string;
     withdrawCurrencyLabel: string;
     invalidRialAmount: string;
+    minRialWithdrawal: string;
     markAllRead: string;
     loadMore: string;
     starsIndicative: string;

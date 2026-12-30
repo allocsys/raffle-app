@@ -18,7 +18,7 @@ export const MANUAL_TOPUP_METHOD_ALIASES: Record<string, string> = {
   manual: "other",
 };
 export const WITHDRAWAL_METHODS = ["manual", "bank", "crypto", "irr", "other"] as const;
-export const MIN_TOPUP_USD = 1;
+export const MIN_TOPUP_USD = 1; // default; admins tune platform_settings.min_deposit_usd
 export const MAX_TOPUP_USD = 100_000;
 export const MIN_WITHDRAWAL_USD = 10; // Joe: USD withdrawal at least $10
 export const MAX_WITHDRAWAL_USD = 100_000;
@@ -42,6 +42,7 @@ export interface ManualTopupInput {
 export function validateManualTopup(
   body: Record<string, unknown>,
   legacyMethod?: string,
+  minUsd: number = MIN_TOPUP_USD,
 ): { ok: true; value: ManualTopupInput } | { ok: false; error: string } {
   if (
     (body.manualMethod !== undefined &&
@@ -70,9 +71,10 @@ export function validateManualTopup(
     typeof (body.amountUsd ?? body.requestedAmountUsd) === "number"
       ? ((body.amountUsd ?? body.requestedAmountUsd) as number)
       : NaN;
-  if (!Number.isFinite(rawAmount) || rawAmount < MIN_TOPUP_USD || rawAmount > MAX_TOPUP_USD) {
+  if (!Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount > MAX_TOPUP_USD) {
     return { ok: false, error: "invalid_amount" };
   }
+  if (rawAmount < minUsd) return { ok: false, error: "deposit_below_minimum" };
   const reference = boundedString(
     body.receiptReference ?? body.reference ?? body.referenceNote,
     200,

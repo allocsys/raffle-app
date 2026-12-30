@@ -149,6 +149,12 @@ export function validateWithdrawal(input: {
 }
 
 export const STARS_MIN = 1;
+export const DEFAULT_MIN_DEPOSIT_USD = 1;
+
+/** Fewest Stars worth the USD minimum. */
+export function minDepositStars(starsToUsdRate: number, minUsd = DEFAULT_MIN_DEPOSIT_USD): number {
+  return Math.max(STARS_MIN, Math.ceil(minUsd / starsToUsdRate - 1e-9));
+}
 export const STARS_MAX = 100_000;
 
 export function validateStarsAmount(

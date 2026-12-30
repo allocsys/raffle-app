@@ -44,6 +44,8 @@ interface SettingsApiShape {
   defaultMarginPct: number;
   starsToUsdRate: number;
   referralBonusUsd?: number;
+  minDepositUsd?: number;
+  minDepositToman?: number;
   usdRateAuto?: boolean;
   usdRateSyncedAt?: string | null;
   updatedBy: string | null;
@@ -78,6 +80,8 @@ export function Settings() {
   const [marginInput, setMarginInput] = useState("");
   const [starsRateInput, setStarsRateInput] = useState("");
   const [referralBonusInput, setReferralBonusInput] = useState("");
+  const [minDepositInput, setMinDepositInput] = useState("");
+  const [minTomanInput, setMinTomanInput] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -129,6 +133,8 @@ export function Settings() {
         setMarginInput(String(loaded.defaultMarginPct));
         setStarsRateInput(String(loaded.starsToUsdRate));
         setReferralBonusInput(String(loaded.referralBonusUsd ?? 0));
+        setMinDepositInput(String(loaded.minDepositUsd ?? 1));
+        setMinTomanInput(String(loaded.minDepositToman ?? 100000));
         const loadedEconomics = normalizeEconomics(data);
         setEconomics(loadedEconomics.economics);
         setEconomicsFromBackend(Object.values(loadedEconomics.present).some(Boolean));
@@ -187,6 +193,18 @@ export function Settings() {
       setError("Stars-to-USD rate must be between 0 and 1.");
       return;
     }
+    const minDeposit = Number(minDepositInput);
+    if (!Number.isFinite(minDeposit) || minDeposit < 0.1 || minDeposit > 1000) {
+      setGroup("rates");
+      setError("Minimum deposit must be between $0.10 and $1,000.");
+      return;
+    }
+    const minToman = Number(minTomanInput);
+    if (!Number.isInteger(minToman) || minToman < 10_000 || minToman > 100_000_000) {
+      setGroup("rates");
+      setError("Toman minimum must be between 10,000 and 100,000,000.");
+      return;
+    }
     if (!Number.isFinite(referralBonus) || referralBonus < 0 || referralBonus > 1000) {
       setGroup("listings");
       setError("Referral bonus must be between $0 and $1,000.");
@@ -226,6 +244,8 @@ export function Settings() {
           defaultMarginPct: margin,
           starsToUsdRate: starsRate,
           referralBonusUsd: referralBonus,
+          minDepositUsd: minDeposit,
+          minDepositToman: minToman,
           // Only economics keys the admin changed (see lib/sponsorAdmin.ts).
           ...economicsChangedBody(economics, economicsResult.value),
         },
@@ -301,6 +321,8 @@ export function Settings() {
     marginInput !== String(settings.defaultMarginPct) ||
     starsRateInput !== String(settings.starsToUsdRate) ||
     referralBonusInput !== String(settings.referralBonusUsd ?? 0) ||
+    minDepositInput !== String(settings.minDepositUsd ?? 1) ||
+    minTomanInput !== String(settings.minDepositToman ?? 100000) ||
     PAYMENT_INSTRUCTION_KEYS.some(
       (k) => instructionInputs[k] !== (paymentConfig.paymentInstructions[k] ?? ""),
     ) ||
@@ -410,6 +432,35 @@ export function Settings() {
             Telegram rewards developers $0.013 per Star (Bot Developer Terms 6.2.4). This rate is
             used to credit wallet balances when a Stars top-up is confirmed; a higher value gives
             users more than you receive.
+          </p>
+        </div>
+      </section>
+      <section>
+        <h2 className="section-title" style={{ margin: "0 0 8px" }}>Minimum deposit</h2>
+        <div className="card" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <input
+              type="number" min="0.1" max="1000" step="0.01"
+              value={minDepositInput}
+              onChange={(e) => setMinDepositInput(e.target.value)}
+              aria-label="Minimum deposit in USD"
+              style={{ ...inputStyle, flex: 1 }}
+            />
+            <span style={{ fontSize: 13, color: "var(--text-muted)" }}>USD</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <input
+              type="number" min="10000" max="100000000" step="1000"
+              value={minTomanInput}
+              onChange={(e) => setMinTomanInput(e.target.value)}
+              aria-label="Minimum deposit in toman"
+              style={{ ...inputStyle, flex: 1 }}
+            />
+            <span style={{ fontSize: 13, color: "var(--text-muted)" }}>Toman</span>
+          </div>
+          <p style={{ fontSize: 11.5, color: "var(--text-muted)", margin: 0, lineHeight: 1.55 }}>
+            USD applies to crypto and Stars (Stars follow the current rate). Toman applies to bank and gateway payments.
+            Users see a change the next time they open the app.
           </p>
         </div>
       </section>

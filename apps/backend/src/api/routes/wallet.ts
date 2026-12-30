@@ -13,6 +13,7 @@ import {
   validateRialTopup,
   validateRialWithdrawal,
   validateStarsAmount,
+  MIN_TOPUP_USD,
   validateWithdrawal,
 } from "@/lib/payments/validation";
 import {
@@ -92,6 +93,13 @@ export const WITHDRAWAL_SCHEMA: Schema = {
 
 export const walletRoute = new Hono<AppEnv>();
 
+async function loadMinDepositUsd(sql: ReturnType<typeof db>): Promise<number> {
+  const [row] = await sql<{ min_deposit_usd: string }[]>`
+    select min_deposit_usd from platform_settings where id = true
+  `;
+  return Number(row?.min_deposit_usd ?? MIN_TOPUP_USD);
+}
+
 // GET /api/wallet — balance + ledger page. Accepts the activity pagination/filter
 // params (type, direction, from, to, limit, cursor); response adds nextCursor.
 walletRoute.get("/", requireAuth("read"), async (c) => {
@@ -152,13 +160,15 @@ walletRoute.post("/topup/stars/quote", requireAuth("write"), walletWriteLimit, a
     sql<{ banned_at: Date | null }[]>`
       select banned_at from users where telegram_id = ${c.var.telegramUser.id}
     `,
-    sql<{ stars_to_usd_rate: string }[]>`
-      select stars_to_usd_rate from platform_settings where id = true
+    sql<{ stars_to_usd_rate: string; min_deposit_usd: string }[]>`
+      select stars_to_usd_rate, min_deposit_usd from platform_settings where id = true
     `,
   ]);
   if (quoter?.banned_at) return c.json({ error: "account_suspended" }, 403);
   if (!rateRow) return c.json({ error: "settings_not_seeded" }, 500);
   const quote = quoteStars(amount.stars, Number(rateRow.stars_to_usd_rate));
+  if (quote.quotedAmountUsd < Number(rateRow.min_deposit_usd))
+    return c.json({ error: "deposit_below_minimum" }, 400);
   return c.json({ quote, ...quote });
 });
 
@@ -212,12 +222,14 @@ walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => 
           select banned_at from users where telegram_id = ${telegramUser.id} for update
         `;
         if (actor?.banned_at) throw new RouteError(403, "account_suspended");
-        const [rateRow] = await tx<{ stars_to_usd_rate: string }[]>`
-          select stars_to_usd_rate from platform_settings where id = true
+        const [rateRow] = await tx<{ stars_to_usd_rate: string; min_deposit_usd: string }[]>`
+          select stars_to_usd_rate, min_deposit_usd from platform_settings where id = true
         `;
         if (!rateRow) throw new RouteError(500, "settings_not_seeded");
         const quotedRate = Number(rateRow.stars_to_usd_rate);
         const quotedAmountUsd = roundUsd(amount.stars * quotedRate);
+        if (quotedAmountUsd < Number(rateRow.min_deposit_usd))
+          throw new RouteError(400, "deposit_below_minimum");
         const breach = await checkDepositLimit(tx, telegramUser.id, quotedAmountUsd);
         if (breach) throw new RouteError(403, breach.error, breach);
         const [row] = await tx<WalletTopupRequestRow[]>`
@@ -273,8 +285,11 @@ walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => 
     const address = c.env.TON_DEPOSIT_ADDRESS;
     if (!address) return c.json({ error: "method_unavailable" }, 400);
     const amountUsd = typeof body.amountUsd === "number" ? roundUsd(body.amountUsd) : NaN;
-    if (!(amountUsd >= 1 && amountUsd <= 10_000)) {
+    if (!(amountUsd > 0 && amountUsd <= 10_000)) {
       return c.json({ error: "invalid_amount" }, 400);
+    }
+    if (amountUsd < (await loadMinDepositUsd(sql))) {
+      return c.json({ error: "deposit_below_minimum" }, 400);
     }
     const rate = await fetchTonUsdRate();
     if (rate === null) return c.json({ error: "rate_unavailable" }, 503);
@@ -355,13 +370,16 @@ walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => 
         // until the admin commits and READ COMMITTED re-reads the new
         // rate. Concurrent rial submissions share instead of
         // serializing against each other on the singleton settings row.
-        const [rateRow] = await tx<{ usd_to_toman_rate: string }[]>`
-          select usd_to_toman_rate from platform_settings where id = true for share
+        const [rateRow] = await tx<{ usd_to_toman_rate: string; min_deposit_toman: number }[]>`
+          select usd_to_toman_rate, min_deposit_toman from platform_settings where id = true for share
         `;
         if (!rateRow) throw new RouteError(500, "settings_not_seeded");
         const rate = parseDecimalRate(rateRow.usd_to_toman_rate);
         if (!rate) throw new RouteError(500, "invalid_rate");
         const quote = quoteRialTopup(v.amountRial, rate);
+        // Toman minimum is its own setting, independent of the rate. 1 toman = 10 rial.
+        if (v.amountRial < BigInt(rateRow.min_deposit_toman) * 10n)
+          throw new RouteError(400, "deposit_below_minimum");
         if (quote.usdCents <= 0n) throw new RouteError(400, "quoted_amount_too_small");
         if (quote.usdCents > MAX_USD_CENTS) throw new RouteError(400, "invalid_amount");
         const breach = await checkDepositLimit(tx, telegramUser.id, quote.usd);
@@ -422,7 +440,11 @@ walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => 
       "bank",
     ].includes(method)
   ) {
-    const validated = validateManualTopup(body, method === "manual" ? undefined : method);
+    const validated = validateManualTopup(
+      body,
+      method === "manual" ? undefined : method,
+      await loadMinDepositUsd(sql),
+    );
     if (!validated.ok) return c.json({ error: validated.error }, 400);
     const v = validated.value;
     let row: WalletTopupRequestRow | undefined;
