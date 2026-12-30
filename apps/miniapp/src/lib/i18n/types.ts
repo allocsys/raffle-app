@@ -258,11 +258,9 @@ export interface Strings {
     limitResetsWord: string;
   };
   settings: {
-    verification: string;
     verified: string;
     language: string;
     fromWord: string;
-    referralProgram: string;
     terms: string;
     support: string;
     kycOptional: string;
@@ -272,7 +270,6 @@ export interface Strings {
     kycUnknown: string;
     termsUnavailable: string;
     supportUnavailable: string;
-    limitsTitle: string;
     limitsBody: string;
     dailyDepositLimit: string;
     dailyTicketSpendLimit: string;
@@ -281,7 +278,6 @@ export interface Strings {
     remainingTodayWord: string;
     resetsWord: string;
     saveLimits: string;
-    clearLimits: string;
     limitsSaved: string;
     limitsLoadError: string;
     limitInvalid: string;
@@ -291,23 +287,27 @@ export interface Strings {
     memberSince: string;
     viewWallet: string;
     pendingWord: string;
-    groupAccount: string;
     groupPreferences: string;
     groupHelp: string;
-    forChannelsSub: string;
-    sponsorNone: string;
     referralSub: string;
     invitedWord: string;
-    kycSub: string;
     notifications: string;
     notificationsSub: string;
     notifDrawResults: string;
     notifWalletActivity: string;
     notifMarketing: string;
-    replaySub: string;
-    termsSub: string;
-    supportSub: string;
     versionWord: string;
+    yourMoney: string;
+    addMoney: string;
+    takeOut: string;
+    confirmIdentity: string;
+    inviteFriends: string;
+    spendingLimits: string;
+    ticketsWord: string;
+    depositWord: string;
+    limitsSaveError: string;
+    ownChannel: string;
+    ownChannelSub: string;
   };
   onboarding: {
     title: string;

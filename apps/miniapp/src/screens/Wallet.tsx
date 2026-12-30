@@ -76,6 +76,9 @@ interface WalletProps {
   onTopUp?: () => void;
   onSelectMethod?: (methodId: TopUpMethodId) => void;
   onStarsComplete?: (result: TopUpCompleteResult) => void;
+  /** Open this sheet on arrival (Profile's Add money / Take out). */
+  initialSheet?: "topup" | "withdraw";
+  onInitialSheetUsed?: () => void;
 }
 
 const STARS_POLL_INTERVAL_MS = 4000;
@@ -164,7 +167,7 @@ let walletCache: {
   unreadCount: number;
 } | null = null;
 
-export function Wallet({ onStarsComplete }: WalletProps) {
+export function Wallet({ onStarsComplete, initialSheet, onInitialSheetUsed }: WalletProps) {
   const { strings, dir, language } = useLanguage();
   const usdToTomanRate = usePlatformRate();
   const tonEnabled = useTonEnabled();
@@ -628,6 +631,13 @@ export function Wallet({ onStarsComplete }: WalletProps) {
     setWithdrawResult(null);
     setSheet("withdraw");
   }
+
+  useEffect(() => {
+    if (!initialSheet || loading) return;
+    if (initialSheet === "topup") openTopUp();
+    else if (!withdrawDisabled) openWithdraw();
+    onInitialSheetUsed?.();
+  }, [initialSheet, loading]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
