@@ -16,6 +16,7 @@ export interface Strings {
     retry: string;
     loading: string;
     primaryNav: string;
+    screenError: string;
   };
   tabs: { feed: string; watchlist: string; tickets: string; wallet: string; profile: string };
   feed: {

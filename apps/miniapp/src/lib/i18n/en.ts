@@ -11,6 +11,7 @@ const strings: Strings = {
     retry: "Retry",
     loading: "Loading",
     primaryNav: "Primary",
+    screenError: "Something went wrong on this screen.",
   },
   tabs: { feed: "Feed", watchlist: "Watchlist", tickets: "My tickets", wallet: "Wallet", profile: "Profile" },
   feed: {

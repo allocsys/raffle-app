@@ -40,6 +40,7 @@ import { normalizeEscrowed, normalizeItemSponsor, type ItemSponsor } from "@/lib
 import { getStartParam } from "@/lib/telegram";
 import { hasSeenOnboarding, markOnboardingSeen, shouldShowOnboarding } from "@/lib/onboarding";
 import { AgeGate } from "@/components/AgeGate";
+import { ScreenErrorBoundary } from "@/components/ScreenErrorBoundary";
 import { PlatformRateProvider, usePlatformRate } from "@/lib/platformRate";
 
 type Route =
@@ -391,6 +392,14 @@ function AppInner() {
   return (
     <div className="app-shell">
       <main className="app-content">
+        {/* Keyed so that navigating away clears a failed screen. */}
+        <ScreenErrorBoundary
+          key={route.screen === "tabs" ? `tabs:${activeTab}` : route.screen}
+          onBack={() => {
+            setRoute({ screen: "tabs" });
+            setActiveTab("feed");
+          }}
+        >
         <Suspense fallback={<ScreenFallback />}>
         {route.screen === "itemDetail" && (
           <ItemDetail
@@ -456,6 +465,7 @@ function AppInner() {
         )}
         {route.screen === "tabs" && renderTabContent()}
         </Suspense>
+        </ScreenErrorBoundary>
       </main>
       {route.screen === "tabs" && <BottomTabBar active={activeTab} onChange={(tab) => { setWalletSheet(undefined); setActiveTab(tab); }} />}
       {onboardingMode && (
