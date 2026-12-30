@@ -22,7 +22,12 @@ export const platformRateRoute = new Hono<AppEnv>();
 // submission/request, exactly as before.
 platformRateRoute.get("/", requireAuth("read"), async (c) => {
   const sql = db(c);
-  let body: { usdToTomanRate: number; starsToUsdRate: number; referralBonusUsd: number; minDepositUsd: number };
+  let body: {
+    usdToTomanRate: number;
+    starsToUsdRate: number;
+    referralBonusUsd: number;
+    minDepositUsd: number;
+  };
   try {
     body = await sharedTtlCache.getOrLoad(RATE_CACHE_KEY, RATE_CACHE_TTL_MS, async () => {
       const [row] = await sql<

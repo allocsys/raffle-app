@@ -216,7 +216,10 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
     (!Number.isFinite(minDepositUsd) || minDepositUsd < 0.1 || minDepositUsd > 1000)
   ) {
     return c.json(
-      { error: "invalid_min_deposit", message: "Minimum deposit must be between $0.10 and $1,000." },
+      {
+        error: "invalid_min_deposit",
+        message: "Minimum deposit must be between $0.10 and $1,000.",
+      },
       400,
     );
   }

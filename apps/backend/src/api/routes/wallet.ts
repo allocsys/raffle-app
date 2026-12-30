@@ -167,7 +167,8 @@ walletRoute.post("/topup/stars/quote", requireAuth("write"), walletWriteLimit, a
   if (quoter?.banned_at) return c.json({ error: "account_suspended" }, 403);
   if (!rateRow) return c.json({ error: "settings_not_seeded" }, 500);
   const quote = quoteStars(amount.stars, Number(rateRow.stars_to_usd_rate));
-  if (quote.quotedAmountUsd < Number(rateRow.min_deposit_usd)) return c.json({ error: "deposit_below_minimum" }, 400);
+  if (quote.quotedAmountUsd < Number(rateRow.min_deposit_usd))
+    return c.json({ error: "deposit_below_minimum" }, 400);
   return c.json({ quote, ...quote });
 });
 
@@ -227,7 +228,8 @@ walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => 
         if (!rateRow) throw new RouteError(500, "settings_not_seeded");
         const quotedRate = Number(rateRow.stars_to_usd_rate);
         const quotedAmountUsd = roundUsd(amount.stars * quotedRate);
-        if (quotedAmountUsd < Number(rateRow.min_deposit_usd)) throw new RouteError(400, "deposit_below_minimum");
+        if (quotedAmountUsd < Number(rateRow.min_deposit_usd))
+          throw new RouteError(400, "deposit_below_minimum");
         const breach = await checkDepositLimit(tx, telegramUser.id, quotedAmountUsd);
         if (breach) throw new RouteError(403, breach.error, breach);
         const [row] = await tx<WalletTopupRequestRow[]>`
@@ -376,7 +378,8 @@ walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => 
         if (!rate) throw new RouteError(500, "invalid_rate");
         const quote = quoteRialTopup(v.amountRial, rate);
         // Minimum checked at the rate locked right here.
-        if (quote.usdCents < BigInt(Math.round(Number(rateRow.min_deposit_usd) * 100))) throw new RouteError(400, "deposit_below_minimum");
+        if (quote.usdCents < BigInt(Math.round(Number(rateRow.min_deposit_usd) * 100)))
+          throw new RouteError(400, "deposit_below_minimum");
         if (quote.usdCents > MAX_USD_CENTS) throw new RouteError(400, "invalid_amount");
         const breach = await checkDepositLimit(tx, telegramUser.id, quote.usd);
         if (breach) throw new RouteError(403, breach.error, breach);
