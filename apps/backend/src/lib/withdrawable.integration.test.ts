@@ -27,10 +27,13 @@ suite("withdrawable balance (Postgres integration)", () => {
     await add(10, "first_charge_bonus");
     await add(5, "referral_bonus");
     expect(await withdrawable()).toBe(100);
-    await add(-15, "ticket_purchase");
+    const item = crypto.randomUUID();
+    await sql`insert into wallet_transactions (user_id, amount_usd, type, reference_id)
+      values (${userId}, -15, 'ticket_purchase', ${item})`;
     expect(await withdrawable()).toBe(100);
     // A refunded purchase locks the bonus again.
-    await add(15, "refund");
+    await sql`insert into wallet_transactions (user_id, amount_usd, type, reference_id)
+      values (${userId}, 15, 'refund', ${item})`;
     expect(await withdrawable()).toBe(100);
   });
 });

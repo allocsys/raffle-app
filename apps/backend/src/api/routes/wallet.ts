@@ -361,6 +361,12 @@ walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => 
           select banned_at from users where telegram_id = ${telegramUser.id} for update
         `;
         if (actor?.banned_at) throw new RouteError(403, "account_suspended");
+        await tx`select pg_advisory_xact_lock(hashtext(${v.reference}))`;
+        const [escrow] = await tx`
+          select 1 from campaigns where escrow_receipt_reference = ${v.reference}
+            and escrow_status in ('pending_review','locked','paid_out','released','held')
+        `;
+        if (escrow) throw new RouteError(409, "duplicate_receipt_reference");
         // Item 25: FOR SHARE, not FOR UPDATE. The locked rate must be
         // the rate at submission, serialized against an admin rate
         // change -- a share lock does exactly that: it conflicts with
@@ -454,6 +460,12 @@ walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => 
           select banned_at from users where telegram_id = ${telegramUser.id} for update
         `;
         if (actor?.banned_at) throw new RouteError(403, "account_suspended");
+        await tx`select pg_advisory_xact_lock(hashtext(${v.reference}))`;
+        const [escrow] = await tx`
+          select 1 from campaigns where escrow_receipt_reference = ${v.reference}
+            and escrow_status in ('pending_review','locked','paid_out','released','held')
+        `;
+        if (escrow) throw new RouteError(409, "duplicate_receipt_reference");
         // Duplicate receipt references are blocked (same reference can't be claimed
         // twice while pending/confirmed; DB unique index backs this check).
         const [duplicate] = await tx<{ id: string }[]>`

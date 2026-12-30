@@ -123,11 +123,21 @@ export async function syncTonDeposits(
   const address = env.TON_DEPOSIT_ADDRESS;
   if (!address) return;
   const windowStart = new Date(Date.now() - MATCH_WINDOW_MS);
+  // Confirmed requests stay in the match set: a second payment with the same
+  // comment is real money and gets its own request below.
   const open = await sql<
-    { id: string; provider_ref: string; quoted_rate: string; expires_at: Date }[]
+    {
+      id: string;
+      user_id: string;
+      status: string;
+      provider_ref: string;
+      quoted_rate: string;
+      expires_at: Date;
+    }[]
   >`
-    select id, provider_ref, quoted_rate, expires_at from wallet_topup_requests
-    where method = 'ton' and status in ('pending', 'expired') and created_at >= ${windowStart}
+    select id, user_id, status, provider_ref, quoted_rate, expires_at from wallet_topup_requests
+    where method = 'ton' and status in ('pending', 'expired', 'confirmed')
+      and created_at >= ${windowStart}
   `;
   if (open.length === 0) return;
   // Throws on failure, so nothing is expired while the chain can't be read.
@@ -148,17 +158,39 @@ export async function syncTonDeposits(
     if (rate === null) continue;
     const amountUsd = Math.floor((transfer.nano / NANO) * rate * 100 + 1e-7) / 100;
     if (amountUsd < 0.01) continue;
+    const chargeId = `ton:${transfer.hash}`;
+    const [seen] = await sql`
+      select 1 from wallet_topup_requests where provider_charge_id = ${chargeId}
+    `;
+    if (seen) continue;
+    let requestId = request.id;
+    if (request.status === "confirmed") {
+      const ref = `${request.provider_ref}#${transfer.hash}`;
+      await sql`
+        insert into wallet_topup_requests
+          (user_id, method, status, requested_amount, provider_ref, quoted_rate,
+           quoted_amount_usd, expires_at)
+        values (${request.user_id}, 'ton', 'pending', ${amountUsd}, ${ref},
+                ${rate}, ${amountUsd}, ${request.expires_at})
+        on conflict do nothing
+      `;
+      const [extra] = await sql<{ id: string }[]>`
+        select id from wallet_topup_requests where method = 'ton' and provider_ref = ${ref}
+      `;
+      if (!extra) continue;
+      requestId = extra.id;
+    }
     const applied = await applyTopupConfirmation(sql, {
-      requestId: request.id,
+      requestId,
       amountUsd,
-      providerChargeId: `ton:${transfer.hash}`,
+      providerChargeId: chargeId,
       // Deposit limits read quoted_amount_usd: make it what actually arrived.
       onApplied: async (tx) => {
         await tx`update wallet_topup_requests set quoted_amount_usd = ${amountUsd}
-          where id = ${request.id}`;
+          where id = ${requestId}`;
       },
     });
-    if (applied) byComment.delete(transfer.comment);
+    if (applied) request.status = "confirmed";
   }
   await sql`
     update wallet_topup_requests set status = 'expired'

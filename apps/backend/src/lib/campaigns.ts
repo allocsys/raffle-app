@@ -27,6 +27,7 @@ import { generateDrawSeed, sha256Hex } from "@/lib/draw/fairness";
 import { enqueueNotification, enqueueNotifications } from "@/lib/outbox";
 import { writeAdminAudit } from "@/lib/audit";
 import { RouteError } from "@/lib/errors";
+import { loadWithdrawableBalance } from "@/lib/withdrawable";
 
 type Tx = postgres.TransactionSql;
 type Sql = postgres.Sql | postgres.TransactionSql;
@@ -262,13 +263,11 @@ export async function lockEscrowAndGoLive(
   const dueUsd = Math.round((prizeUsd + feeUsd) * 100) / 100;
 
   if (input.method === "wallet") {
-    const [wallet] = await tx<{ balance: string }[]>`
-      select coalesce(sum(amount_usd), 0) as balance
-      from wallet_transactions where user_id = ${sponsor.user_id}
-    `;
-    if (!wallet || Number(wallet.balance) < dueUsd) {
+    // Spend-only bonus credit cannot fund a prize (it would pay out as cash).
+    const available = Number(await loadWithdrawableBalance(tx, sponsor.user_id));
+    if (available < dueUsd) {
       throw new RouteError(402, "insufficient_balance", undefined, {
-        balanceUsd: Number(wallet?.balance ?? 0),
+        balanceUsd: available,
         escrowDueUsd: dueUsd,
       });
     }

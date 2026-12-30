@@ -1,19 +1,22 @@
-import { describe, expect, it, vi } from "vitest";
-import { loadWithdrawableBalance } from "./withdrawable";
+import { describe, expect, it } from "vitest";
+import { lockedBonusCents } from "./withdrawable";
 
-describe("loadWithdrawableBalance", () => {
-  it("returns row value and excludes tier bonus types in query", async () => {
-    let query = "";
-    const sql = vi.fn(async (strings: TemplateStringsArray) => {
-      query = strings.join("?");
-      return [{ withdrawable: "3.50" }];
-    }) as never;
-    await expect(loadWithdrawableBalance(sql, "u1")).resolves.toBe("3.50");
-    expect(query).toContain("referral_tier_bonus");
-    expect(query).toContain("referral_tier_clawback");
+const e = (type: string, amount: number, ref: string | null = null) => ({
+  type,
+  amount_usd: String(amount),
+  reference_id: ref,
+});
+
+describe("lockedBonusCents", () => {
+  it("ignores spend made before the bonus", () => {
+    expect(lockedBonusCents([e("ticket_purchase", -50, "a"), e("referral_bonus", 5)])).toBe(500);
   });
-  it("defaults to zero", async () => {
-    const sql = vi.fn(async () => []) as never;
-    await expect(loadWithdrawableBalance(sql, 7)).resolves.toBe("0");
+  it("unlocks with later spend and relocks on refund", () => {
+    const spent = [e("referral_bonus", 5), e("ticket_purchase", -3, "a")];
+    expect(lockedBonusCents(spent)).toBe(200);
+    expect(lockedBonusCents([...spent, e("refund", 3, "a")])).toBe(500);
+  });
+  it("does not lock a refund of spend that unlocked nothing", () => {
+    expect(lockedBonusCents([e("ticket_purchase", -3, "a"), e("refund", 3, "a")])).toBe(0);
   });
 });

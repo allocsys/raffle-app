@@ -209,7 +209,7 @@ export function Wallet({ onStarsComplete, initialSheet, onInitialSheetUsed }: Wa
   const [withdrawResult, setWithdrawResult] = useState<Withdrawal | null>(null);
   // One idempotency key per rial-withdrawal attempt, reused on retry of the
   // same attempt (same pattern as ticket purchase in ItemDetail).
-  const withdrawIdempotencyRef = useRef<string | null>(null);
+  const withdrawIdempotencyRef = useRef<{ signature: string; key: string } | null>(null);
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -516,7 +516,6 @@ export function Wallet({ onStarsComplete, initialSheet, onInitialSheetUsed }: Wa
       return;
     }
     setWithdrawError(null);
-    withdrawIdempotencyRef.current = newIdempotencyKey();
     haptic("tap");
     setWithdrawStep("confirm");
   }
@@ -552,14 +551,22 @@ export function Wallet({ onStarsComplete, initialSheet, onInitialSheetUsed }: Wa
               amountRial: rial.amountRial,
               method: "irr",
               destination: withdrawDestination.trim(),
-              idempotencyKey: withdrawIdempotencyRef.current ?? newIdempotencyKey(),
             }
           : {
               amountUsd: usd && usd.ok ? usd.amountUsd : 0,
               method: withdrawMethod,
               destination: withdrawDestination.trim(),
             };
-      const res = await apiFetch("/api/wallet/withdrawals", { method: "POST", body });
+      // Same request -> same key, even after going back to the form, so a retry
+      // after a lost response cannot hold the money twice.
+      const signature = JSON.stringify(body);
+      if (withdrawIdempotencyRef.current?.signature !== signature) {
+        withdrawIdempotencyRef.current = { signature, key: newIdempotencyKey() };
+      }
+      const res = await apiFetch("/api/wallet/withdrawals", {
+        method: "POST",
+        body: { ...body, idempotencyKey: withdrawIdempotencyRef.current.key },
+      });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json().catch(() => null);
       setWithdrawResult(normalizeWithdrawals(data)[0] ?? null);
@@ -1315,10 +1322,10 @@ export function Wallet({ onStarsComplete, initialSheet, onInitialSheetUsed }: Wa
                     ariaLabel={strings.wallet.rialAmountTomanLabel}
                     value={Math.floor(parseAmountInput(withdrawTomanAmount))}
                     min={1_000_000}
-                    max={Math.max(1_000_000, Math.floor(balanceUsd * usdToTomanRate))}
+                    max={Math.max(1_000_000, Math.floor(withdrawableUsd * usdToTomanRate))}
                     step={100_000}
                     log
-                    disabled={balanceUsd * usdToTomanRate < 1_000_000}
+                    disabled={withdrawableUsd * usdToTomanRate < 1_000_000}
                     format={(n) => `${formatGrouped(n, language)} ${strings.wallet.toman}`}
                     onChange={(n) => { setWithdrawTomanAmount(String(n)); setWithdrawError(null); }}
                   />
@@ -1337,7 +1344,7 @@ export function Wallet({ onStarsComplete, initialSheet, onInitialSheetUsed }: Wa
                       style={{ minHeight: 48 }}
                       onClick={() => {
                         haptic("select");
-                        setWithdrawTomanAmount(String(Math.floor(balanceUsd * usdToTomanRate)));
+                        setWithdrawTomanAmount(String(Math.floor(withdrawableUsd * usdToTomanRate)));
                       }}
                     >
                       {strings.wallet.maxWord}
@@ -1378,9 +1385,9 @@ export function Wallet({ onStarsComplete, initialSheet, onInitialSheetUsed }: Wa
                   ariaLabel={strings.wallet.withdrawalAmount}
                   value={Number(withdrawAmount)}
                   min={10}
-                  max={Math.max(10, Math.floor(balanceUsd))}
+                  max={Math.max(10, Math.floor(withdrawableUsd))}
                   step={1}
-                  disabled={balanceUsd < 10}
+                  disabled={withdrawableUsd < 10}
                   format={(n) => `$${n}`}
                   onChange={(n) => { setWithdrawAmount(String(n)); setWithdrawError(null); }}
                 />
@@ -1401,7 +1408,7 @@ export function Wallet({ onStarsComplete, initialSheet, onInitialSheetUsed }: Wa
                     style={{ minHeight: 48 }}
                     onClick={() => {
                       haptic("select");
-                      setWithdrawAmount(balanceUsd.toFixed(2));
+                      setWithdrawAmount(withdrawableUsd.toFixed(2));
                     }}
                   >
                     {strings.wallet.maxWord}

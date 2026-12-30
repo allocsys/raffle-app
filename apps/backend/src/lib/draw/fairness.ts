@@ -50,8 +50,35 @@ export async function selectWinningTicket(
   }
 }
 
+/** Inclusive [first, last] runs of an ascending list of ticket numbers. */
+export type TicketRanges = [number, number][];
+
+export function toTicketRanges(sorted: number[]): TicketRanges {
+  const ranges: TicketRanges = [];
+  for (const n of sorted) {
+    const last = ranges.at(-1);
+    if (last && n === last[1] + 1) last[1] = n;
+    else ranges.push([n, n]);
+  }
+  return ranges;
+}
+
+/** The ticket number at 1-based position `index` of the sold tickets. */
+export function ticketAt(ranges: TicketRanges, index: number): number | null {
+  let left = index;
+  for (const [first, last] of ranges) {
+    const size = last - first + 1;
+    if (left <= size) return first + left - 1;
+    left -= size;
+  }
+  return null;
+}
+
 export interface DrawTranscript {
-  algorithm: "sha256-commit-reveal-rejection-v1";
+  // v1 (past draws) used the selected position as the ticket number. v2 maps it
+  // onto the sold numbers, which lucky picks can leave with gaps.
+  algorithm: "sha256-commit-reveal-rejection-v1" | "sha256-commit-reveal-sold-index-v2";
+  soldRanges?: TicketRanges; // v2 only
   itemId: string;
   seedHash: string | null; // commitment published at creation; null only for legacy items
   seed: string;
@@ -61,5 +88,7 @@ export interface DrawTranscript {
 
 export async function verifyDrawTranscript(t: DrawTranscript): Promise<boolean> {
   if (t.seedHash !== null && (await sha256Hex(t.seed)) !== t.seedHash) return false;
-  return (await selectWinningTicket(t.seed, t.itemId, t.ticketsSold)) === t.winningTicketNumber;
+  const index = await selectWinningTicket(t.seed, t.itemId, t.ticketsSold);
+  if (t.algorithm === "sha256-commit-reveal-rejection-v1") return index === t.winningTicketNumber;
+  return ticketAt(t.soldRanges ?? [], index) === t.winningTicketNumber;
 }

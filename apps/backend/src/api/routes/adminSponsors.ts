@@ -1,3 +1,5 @@
+import { refundTicketBuyers } from "@/lib/draw/refunds";
+import { clawbackReferralTierBonuses } from "@/lib/draw/referralClawback";
 // Raffle Hub admin surface (P1): sponsor/campaign review queues, escrow
 // receipt review, ban/void/release-share, sponsor economics settings.
 // Every mutation is audit-logged in the same transaction and notifies the
@@ -636,17 +638,8 @@ adminCampaignsRoute.post("/:id/void", requireAdminAuth(), async (c) => {
         });
       }
       await tx`update items set status = 'refunded', is_paused = true where id = ${item.id}`;
-      await tx`
-        insert into wallet_transactions (user_id, amount_usd, type, reference_id)
-        select user_id, count(*) * ${Number(item.ticket_price_usd)}::numeric, 'refund', ${item.id}
-        from tickets where item_id = ${item.id}
-        group by user_id
-        on conflict (user_id, type, reference_id) where reference_id is not null
-          and type in ('topup_crypto','topup_stars','topup_irr','topup_manual','refund','payout',
-                       'referral_bonus','first_charge_bonus','withdrawal_hold','withdrawal_refund',
-                       'escrow_hold','escrow_release','escrow_payout','sponsor_share','listing_fee')
-        do nothing
-      `;
+      await refundTicketBuyers(tx, item);
+      await clawbackReferralTierBonuses(tx, item.id);
       await fanOutRefundNotifications(tx, {
         itemId: item.id,
         text: refundNotificationText(item.title, "voided"),
