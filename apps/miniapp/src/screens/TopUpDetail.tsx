@@ -11,7 +11,7 @@
 // handled directly from Wallet.
 //
 // Contract: POST /api/wallet/topup
-//   { amountUsd, method: "bank_transfer"|"crypto"|"other", receiptReference, note? }
+//   { amountUsd, method: "crypto"|"other", receiptReference, note? }
 //   -> { id|requestId, status: "pending" }
 //
 // Rial rail (convert-at-deposit): POST /api/wallet/topup
@@ -38,7 +38,7 @@ import {
   type TopUpPayload,
 } from "@/lib/contracts";
 import { usePaymentConfig } from "@/lib/paymentConfig";
-import { formatGrouped, parseAmountInput, quoteUsdForToman, tomanToRial } from "@/lib/wallet";
+import { formatAmount, formatGrouped, parseAmountInput, quoteUsdForToman, tomanToRial } from "@/lib/wallet";
 import { AmountSlider } from "@/components/AmountSlider";
 
 export type TopUpMethodId = "manual";
@@ -55,7 +55,7 @@ interface TopUpDetailProps {
   onComplete?: (result: TopUpCompleteResult) => void;
 }
 
-type ManualMethod = "bank_transfer" | "crypto" | "other";
+type ManualMethod = "crypto" | "other";
 type SubmitState = "form" | "submitting" | "submitted" | "error";
 
 
@@ -113,16 +113,15 @@ export function ManualTopUpForm({
 }) {
   const { strings, language } = useLanguage();
   const minUsd = useMinDepositUsd();
-  const minUsdMessage = strings.topup.invalidAmount.replace("{min}", String(minUsd));
+  const minUsdMessage = strings.topup.invalidAmount.replace("{min}", formatAmount(minUsd, language));
   const [amount, setAmount] = useState("");
-  const [method, setMethod] = useState<ManualMethod>("bank_transfer");
+  const [method, setMethod] = useState<ManualMethod>("crypto");
   const [receiptReference, setReceiptReference] = useState("");
   const [note, setNote] = useState("");
   const [state, setState] = useState<SubmitState>("form");
   const [error, setError] = useState<string | null>(null);
 
   const methods: Array<{ id: ManualMethod; label: string }> = [
-    { id: "bank_transfer", label: strings.topup.bankTransfer },
     { id: "crypto", label: strings.topup.cryptoTransfer },
     { id: "other", label: strings.topup.otherMethod },
   ];
@@ -539,7 +538,7 @@ interface TonInvoice {
 export function TonTopUpForm({ onSubmitted }: { onSubmitted?: () => void }) {
   const { strings, language } = useLanguage();
   const minUsd = useMinDepositUsd();
-  const minUsdMessage = strings.topup.invalidAmount.replace("{min}", String(minUsd));
+  const minUsdMessage = strings.topup.invalidAmount.replace("{min}", formatAmount(minUsd, language));
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -642,6 +641,7 @@ export function TonTopUpForm({ onSubmitted }: { onSubmitted?: () => void }) {
           onChange={(e) => setAmount(e.target.value)}
           style={inputStyle}
         />
+        <span style={{ fontSize: 12, color: "var(--text-2)" }}>{minUsdMessage}</span>
       </label>
       {error && (
         <div role="alert" style={{ color: "var(--coral-text)", fontSize: 13 }}>

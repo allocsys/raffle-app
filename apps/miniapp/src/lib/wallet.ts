@@ -219,6 +219,13 @@ export function formatGrouped(value: number, language: Language): string {
   }).format(value);
 }
 
+/** Localised amount that keeps cents, e.g. a $1.50 minimum. */
+export function formatAmount(value: number, language: Language): string {
+  return new Intl.NumberFormat(LANGUAGES[language].locale, {
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
 export function isRialEntry(entry: { currency?: string; method?: string }): boolean {
   return entry.currency?.toUpperCase() === "IRR" || entry.method === "irr";
 }
