@@ -33,6 +33,7 @@ const FILTERS: Array<{ key: CampaignStatus | "all"; label: string }> = [
   { key: "cancelled", label: "Cancelled" },
   { key: "rejected", label: "Rejected" },
   { key: "completed", label: "Completed" },
+  { key: "voided", label: "Voided" },
 ];
 
 interface PendingAction {
@@ -94,30 +95,22 @@ export function Campaigns() {
     const { campaign, action } = pending;
     try {
       const updated = await campaignAction(token, campaign.id, action, note);
-      const nextStatus: CampaignStatus =
-        action === "approve" ? "awaiting_escrow" : action === "reject" ? "rejected" : "live";
-      setCampaigns((prev) =>
-        (prev ?? []).map((c) =>
-          c.id === campaign.id
-            ? {
-                ...c,
-                ...(updated ?? {}),
-                status: updated?.status ?? nextStatus,
-                escrowStatus:
-                  updated?.escrowStatus ??
-                  (action === "confirm-escrow" ? "locked" : c.escrowStatus),
-              }
-            : c,
-        ),
-      );
-      toast(
-        "success",
-        action === "approve"
-          ? `"${campaign.title}" approved — waiting on sponsor escrow.`
-          : action === "reject"
-            ? `"${campaign.title}" rejected.`
-            : `Escrow confirmed — "${campaign.title}" can go live.`,
-      );
+      // The reload below is the source of truth; merge the response meanwhile.
+      if (updated) {
+        setCampaigns((prev) =>
+          (prev ?? []).map((c) => (c.id === campaign.id ? { ...c, ...updated, title: c.title } : c)),
+        );
+      }
+      const done: Record<CampaignAction, string> = {
+        approve: "approved — waiting on sponsor escrow",
+        reject: "rejected",
+        "confirm-escrow": "escrow confirmed — it can go live",
+        "reject-escrow": "receipt rejected — the sponsor can submit again",
+        end: "ending now",
+        void: "voided and buyers refunded",
+        "release-share": "held money released",
+      };
+      toast("success", `"${campaign.title}": ${done[action]}.`);
       setPending(null);
       void load();
     } catch (err) {
@@ -142,16 +135,51 @@ export function Campaigns() {
         inputLabel: "Note (optional)",
       };
     }
+    if (action === "reject-escrow") {
+      return {
+        title: `Reject the receipt for "${campaign.title}"?`,
+        body: "Use this for a fake or wrong receipt. The campaign stays approved and the sponsor can submit again.",
+        confirmLabel: "Reject receipt",
+        danger: true,
+        inputLabel: "Reason (shown to the sponsor)",
+        inputRequired: true,
+      };
+    }
+    if (action === "end") {
+      return {
+        title: `End "${campaign.title}" now?`,
+        body: "Sales close now. It draws if enough tickets sold, otherwise buyers are refunded.",
+        confirmLabel: "End now",
+        danger: true,
+        inputLabel: "Note (optional)",
+      };
+    }
+    if (action === "void") {
+      return {
+        title: `Void "${campaign.title}"?`,
+        body: "All buyers are refunded and the sponsor's escrow is held until you release it. This cannot be undone.",
+        confirmLabel: "Void campaign",
+        danger: true,
+        inputLabel: "Reason (shown to the sponsor)",
+        inputRequired: true,
+      };
+    }
+    if (action === "release-share") {
+      return {
+        title: `Release held money for "${campaign.title}"?`,
+        body: "Credits the sponsor's held reimbursement and share to their balance. This cannot be undone.",
+        confirmLabel: "Release",
+        danger: true,
+      };
+    }
     if (action === "reject") {
       return {
         title: `Reject "${campaign.title}"?`,
-        body:
-          campaign.status === "awaiting_escrow"
-            ? "The sponsor will see the reason you enter. Any escrow already deposited must be returned to the sponsor."
-            : "The sponsor will see the reason you enter.",
+        body: "The sponsor will see the reason you enter.",
         confirmLabel: "Reject",
         danger: true,
-        inputLabel: "Rejection reason (shown to the sponsor, optional)",
+        inputLabel: "Rejection reason (shown to the sponsor)",
+        inputRequired: true,
         inputPlaceholder: "e.g. Prize description needs more detail",
       };
     }
@@ -371,6 +399,31 @@ export function Campaigns() {
                           <div>Waiting for the sponsor to pay and submit a receipt.</div>
                         )}
                       </div>
+                      {campaign.status === "live" && campaign.endRequestedAt !== undefined && (
+                        <div><span className="pill pill-gold">Sponsor asked to end</span></div>
+                      )}
+                      {(campaign.status === "live" || campaign.settlementStatus === "held") && (
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          {campaign.status === "live" && (
+                            <>
+                              <button className="btn" disabled={busy} aria-label={`End ${campaign.title}`}
+                                onClick={() => setPending({ campaign, action: "end" })}>
+                                End now
+                              </button>
+                              <button className="btn btn-danger-ghost" disabled={busy} aria-label={`Void ${campaign.title}`}
+                                onClick={() => setPending({ campaign, action: "void" })}>
+                                <IconX size={16} aria-hidden="true" /> Void
+                              </button>
+                            </>
+                          )}
+                          {campaign.settlementStatus === "held" && (
+                            <button className="btn btn-gold" disabled={busy} aria-label={`Release held money for ${campaign.title}`}
+                              onClick={() => setPending({ campaign, action: "release-share" })}>
+                              <IconCash size={16} aria-hidden="true" /> Release held money
+                            </button>
+                          )}
+                        </div>
+                      )}
                       {(campaign.status === "pending_review" || campaign.status === "awaiting_escrow") && (
                         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                           {campaign.status === "pending_review" && (
@@ -393,14 +446,26 @@ export function Campaigns() {
                               <IconCash size={16} aria-hidden="true" /> Confirm escrow
                             </button>
                           )}
-                          <button
-                            className="btn btn-danger-ghost"
-                            disabled={busy}
-                            aria-label={`Reject ${campaign.title}`}
-                            onClick={() => setPending({ campaign, action: "reject" })}
-                          >
-                            <IconX size={16} aria-hidden="true" /> Reject
-                          </button>
+                          {campaign.status === "pending_review" && (
+                            <button
+                              className="btn btn-danger-ghost"
+                              disabled={busy}
+                              aria-label={`Reject ${campaign.title}`}
+                              onClick={() => setPending({ campaign, action: "reject" })}
+                            >
+                              <IconX size={16} aria-hidden="true" /> Reject
+                            </button>
+                          )}
+                          {campaign.status === "awaiting_escrow" && campaign.escrowStatus === "submitted" && (
+                            <button
+                              className="btn btn-danger-ghost"
+                              disabled={busy}
+                              aria-label={`Reject receipt for ${campaign.title}`}
+                              onClick={() => setPending({ campaign, action: "reject-escrow" })}
+                            >
+                              <IconX size={16} aria-hidden="true" /> Reject receipt
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
