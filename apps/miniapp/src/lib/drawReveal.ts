@@ -45,7 +45,15 @@ export function mapDrawState(data: DrawOutcomeLike | null | undefined): DrawReve
 
 /** Winners-wall masking: first name + last initial, never a raw id/full name. */
 export function maskWinnerName(name: string): string {
-  const trimmed = (name ?? "").trim();
+  const full = (name ?? "").trim();
+  // "Sara Ahmadi (@s***)": shorten the name and keep the handle, masked.
+  const withHandle = /^(.+?)\s*\(@([^)])[^)]*\)$/.exec(full);
+  if (withHandle) {
+    const shortName = maskWinnerName(withHandle[1]);
+    const handle = `@${withHandle[2]}***`;
+    return shortName ? `${shortName} (${handle})` : handle;
+  }
+  const trimmed = full;
   if (!trimmed || /^#?\d+$/.test(trimmed)) return "";
   const [first, ...rest] = trimmed.split(/\s+/);
   return rest.length > 0 ? `${first} ${rest[0].charAt(0)}.` : first;
