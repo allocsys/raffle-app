@@ -49,7 +49,7 @@ import {
   type StarsQuote,
   type TopUpPayload,
 } from "@/lib/contracts";
-import { usePlatformRate, useTonEnabled } from "@/lib/platformRate";
+import { usePlatformRate, useStarsToUsdRate, useTonEnabled } from "@/lib/platformRate";
 import {
   formatGrouped,
   isRialEntry,
@@ -62,6 +62,7 @@ import {
   usdToToman,
   validateRialWithdrawal,
   validateStarsAmount,
+  minDepositStars,
   validateWithdrawal,
   type WalletRequest,
   type Withdrawal,
@@ -167,6 +168,8 @@ let walletCache: {
 export function Wallet({ onStarsComplete }: WalletProps) {
   const { strings, dir, language } = useLanguage();
   const usdToTomanRate = usePlatformRate();
+  const starsMin = minDepositStars(useStarsToUsdRate());
+  const starsText = (text: string) => text.replace("{min}", formatGrouped(starsMin, language));
   const tonEnabled = useTonEnabled();
   const [balanceUsd, setBalanceUsd] = useState(walletCache?.balanceUsd ?? 0);
   const [withdrawableUsd, setWithdrawableUsd] = useState(walletCache?.withdrawableUsd ?? walletCache?.balanceUsd ?? 0);
@@ -385,8 +388,8 @@ export function Wallet({ onStarsComplete }: WalletProps) {
 
   async function createStarsQuote() {
     const validated = validateStarsAmount(starsAmount);
-    if (!validated.ok) {
-      setStarsError(strings.wallet.invalidStars);
+    if (!validated.ok || validated.amountStars < starsMin) {
+      setStarsError(starsText(strings.wallet.invalidStars));
       return;
     }
     setStarsError(null);
@@ -484,7 +487,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
   function withdrawValidationError(error: "amount" | "balance" | "destination"): string {
     return error === "amount"
       ? withdrawCurrency === "IRR"
-        ? strings.wallet.invalidRialAmount
+        ? strings.wallet.minRialWithdrawal
         : strings.wallet.amountRequired
       : error === "balance"
         ? strings.wallet.amountExceedsBalance
@@ -1095,7 +1098,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                   {strings.wallet.starsAmountLabel}
                 </label>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {STARS_PRESETS.map((preset) => (
+                  {[starsMin, ...STARS_PRESETS.filter((p) => p > starsMin)].slice(0, 4).map((preset) => (
                     <button
                       key={preset}
                       type="button"
@@ -1114,7 +1117,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                 <input
                   id="stars-amount"
                   type="number"
-                  min="1"
+                  min={starsMin}
                   max="100000"
                   step="1"
                   inputMode="numeric"
@@ -1122,7 +1125,7 @@ export function Wallet({ onStarsComplete }: WalletProps) {
                   onChange={(e) => setStarsAmount(e.target.value)}
                   style={inputStyle}
                 />
-                <span style={{ fontSize: 12, color: "var(--text-2)" }}>{strings.wallet.starsAmountHint}</span>
+                <span style={{ fontSize: 12, color: "var(--text-2)" }}>{starsText(strings.wallet.starsAmountHint)}</span>
               </div>
               {starsError && <InlineError message={starsError} />}
               <button

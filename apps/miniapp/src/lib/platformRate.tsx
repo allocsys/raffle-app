@@ -11,30 +11,35 @@ import { apiFetch } from "@/lib/api";
 // render immediately rather than blocking on a loading state for a background exchange-rate
 // fetch -- errors here shouldn't block ticket-buying/wallet UI, just the toman display line.
 const FALLBACK_USD_TO_TOMAN_RATE = 580_000;
+const FALLBACK_STARS_TO_USD_RATE = 0.013;
 
 interface PlatformRateContextValue {
   usdToTomanRate: number;
   tonEnabled: boolean;
+  starsToUsdRate: number;
 }
 
 const PlatformRateContext = createContext<PlatformRateContextValue>({
   usdToTomanRate: FALLBACK_USD_TO_TOMAN_RATE,
   tonEnabled: false,
+  starsToUsdRate: FALLBACK_STARS_TO_USD_RATE,
 });
 
 export function PlatformRateProvider({ children }: { children: ReactNode }) {
   const [usdToTomanRate, setUsdToTomanRate] = useState(FALLBACK_USD_TO_TOMAN_RATE);
 
   const [tonEnabled, setTonEnabled] = useState(false);
+  const [starsToUsdRate, setStarsToUsdRate] = useState(FALLBACK_STARS_TO_USD_RATE);
 
   useEffect(() => {
     let mounted = true;
     apiFetch("/api/settings/rate", { cacheTtlMs: 60_000 })
       .then(async (res) => {
         if (!res.ok) throw new Error(`Failed to load platform rate (${res.status})`);
-        const data = (await res.json()) as { usdToTomanRate?: number; tonEnabled?: boolean };
+        const data = (await res.json()) as { usdToTomanRate?: number; tonEnabled?: boolean; starsToUsdRate?: number };
         if (!mounted) return;
         setTonEnabled(data.tonEnabled === true);
+        if (typeof data.starsToUsdRate === "number" && data.starsToUsdRate > 0) setStarsToUsdRate(data.starsToUsdRate);
         if (typeof data.usdToTomanRate === "number" && data.usdToTomanRate > 0) {
           setUsdToTomanRate(data.usdToTomanRate);
         }
@@ -51,14 +56,18 @@ export function PlatformRateProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ usdToTomanRate, tonEnabled }),
-    [usdToTomanRate, tonEnabled],
+    () => ({ usdToTomanRate, tonEnabled, starsToUsdRate }),
+    [usdToTomanRate, tonEnabled, starsToUsdRate],
   );
   return <PlatformRateContext.Provider value={value}>{children}</PlatformRateContext.Provider>;
 }
 
 export function usePlatformRate(): number {
   return useContext(PlatformRateContext).usdToTomanRate;
+}
+
+export function useStarsToUsdRate(): number {
+  return useContext(PlatformRateContext).starsToUsdRate;
 }
 
 export function useTonEnabled(): boolean {

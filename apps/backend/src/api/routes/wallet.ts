@@ -13,6 +13,7 @@ import {
   validateRialTopup,
   validateRialWithdrawal,
   validateStarsAmount,
+  MIN_TOPUP_USD,
   validateWithdrawal,
 } from "@/lib/payments/validation";
 import {
@@ -159,6 +160,7 @@ walletRoute.post("/topup/stars/quote", requireAuth("write"), walletWriteLimit, a
   if (quoter?.banned_at) return c.json({ error: "account_suspended" }, 403);
   if (!rateRow) return c.json({ error: "settings_not_seeded" }, 500);
   const quote = quoteStars(amount.stars, Number(rateRow.stars_to_usd_rate));
+  if (quote.quotedAmountUsd < MIN_TOPUP_USD) return c.json({ error: "deposit_below_minimum" }, 400);
   return c.json({ quote, ...quote });
 });
 
@@ -218,6 +220,7 @@ walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => 
         if (!rateRow) throw new RouteError(500, "settings_not_seeded");
         const quotedRate = Number(rateRow.stars_to_usd_rate);
         const quotedAmountUsd = roundUsd(amount.stars * quotedRate);
+        if (quotedAmountUsd < MIN_TOPUP_USD) throw new RouteError(400, "deposit_below_minimum");
         const breach = await checkDepositLimit(tx, telegramUser.id, quotedAmountUsd);
         if (breach) throw new RouteError(403, breach.error, breach);
         const [row] = await tx<WalletTopupRequestRow[]>`
@@ -362,7 +365,8 @@ walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => 
         const rate = parseDecimalRate(rateRow.usd_to_toman_rate);
         if (!rate) throw new RouteError(500, "invalid_rate");
         const quote = quoteRialTopup(v.amountRial, rate);
-        if (quote.usdCents <= 0n) throw new RouteError(400, "quoted_amount_too_small");
+        // $1 minimum at the rate locked right here.
+        if (quote.usdCents < BigInt(MIN_TOPUP_USD * 100)) throw new RouteError(400, "deposit_below_minimum");
         if (quote.usdCents > MAX_USD_CENTS) throw new RouteError(400, "invalid_amount");
         const breach = await checkDepositLimit(tx, telegramUser.id, quote.usd);
         if (breach) throw new RouteError(403, breach.error, breach);

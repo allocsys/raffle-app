@@ -165,6 +165,7 @@ export const ERROR_CODES = [
   "payer_mismatch",
   "payload_too_large",
   "quoted_amount_too_small",
+  "deposit_below_minimum",
   "rate_limited",
   "reference_required",
   "referrer_not_found",

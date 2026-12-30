@@ -38,7 +38,7 @@ import {
   type TopUpPayload,
 } from "@/lib/contracts";
 import { usePaymentConfig } from "@/lib/paymentConfig";
-import { formatGrouped, parseAmountInput, quoteUsdForToman, tomanToRial } from "@/lib/wallet";
+import { formatGrouped, parseAmountInput, quoteUsdForToman, minDepositToman, MIN_DEPOSIT_USD, tomanToRial } from "@/lib/wallet";
 import { AmountSlider } from "@/components/AmountSlider";
 
 export type TopUpMethodId = "manual";
@@ -58,8 +58,6 @@ interface TopUpDetailProps {
 type ManualMethod = "bank_transfer" | "crypto" | "other";
 type SubmitState = "form" | "submitting" | "submitted" | "error";
 
-const MIN_DEPOSIT_USD = 1;
-const MIN_DEPOSIT_TOMAN = 10_000; // 100,000 rials
 
 
 /** Plain-text payment instructions from payment-config. Rendered as text
@@ -327,12 +325,14 @@ export function RialTopUpForm({
   const [quotedUsdAtSubmit, setQuotedUsdAtSubmit] = useState<number | null>(null);
 
   const amountToman = Math.floor(parseAmountInput(amountTomanRaw));
-  const amountValid = Number.isFinite(amountToman) && amountToman >= MIN_DEPOSIT_TOMAN;
+  const minToman = minDepositToman(usdToTomanRate);
+  const minTomanMessage = strings.wallet.invalidRialAmount.replace("{min}", formatGrouped(minToman, language));
+  const amountValid = Number.isFinite(amountToman) && amountToman >= minToman;
   const liveQuoteUsd = amountValid ? quoteUsdForToman(amountToman, usdToTomanRate) : NaN;
 
   async function handleSubmit() {
     if (!amountValid) {
-      setError(strings.wallet.invalidRialAmount);
+      setError(minTomanMessage);
       return;
     }
     if (!receiptReference.trim()) {
@@ -353,10 +353,16 @@ export function RialTopUpForm({
         },
       });
       if (!res.ok) {
-        const limit = parseLimitExceeded(res.status, await res.json().catch(() => null));
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        const limit = parseLimitExceeded(res.status, body);
         if (limit) {
           setState("error");
           setError(limitExceededMessage(limit, strings, language));
+          return;
+        }
+        if (body?.error === "deposit_below_minimum") {
+          setState("error");
+          setError(minTomanMessage);
           return;
         }
         throw new Error(`HTTP ${res.status}`);
@@ -443,7 +449,7 @@ export function RialTopUpForm({
         <AmountSlider
           ariaLabel={strings.wallet.rialAmountTomanLabel}
           value={amountToman}
-          min={MIN_DEPOSIT_TOMAN}
+          min={minToman}
           max={50_000_000}
           step={10_000}
           log
