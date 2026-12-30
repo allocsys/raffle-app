@@ -1,16 +1,14 @@
-// Profile tab — identity header (Telegram photo/name/@handle, member-since
-// when the API exposes it), balance snapshot card into Wallet, grouped menu
-// rows with status chips: Account (For channels + sponsor status, Referral
-// stats, Verification/KYC), daily Limits (unchanged), Preferences (language,
-// notification toggles), Help (replay tutorial, terms, support from
-// payment-config). Sponsor entry lives here only. Skeletons reserve async
-// chip/balance space so nothing shifts as fetches land.
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+// Profile tab, plain-language layout: identity header, money card (Add money /
+// Take out), identity check (hidden once verified), invite friends, settings
+// (language, messages, spending limits sheet), help, and channel owners last.
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { BottomSheet } from "@/components/ui";
 import {
-  IconBell, IconChevronRight, IconFileText, IconHeadset, IconLanguage,
-  IconPlayerPlay, IconShieldCheck, IconSpeakerphone, IconUsers, IconWallet,
+  IconBell, IconChevronRight, IconHandStop, IconFileText, IconHeadset, IconLanguage,
+  IconPlayerPlay, IconShieldCheck, IconSpeakerphone, IconUsers,
 } from "@tabler/icons-react";
-import { useLanguage, Num, LANGUAGES, LANGUAGE_LIST } from "@/lib/i18n";
+import { useLanguage, Num, LANGUAGES, LANGUAGE_LIST, type Strings } from "@/lib/i18n";
 import { getTelegramUser, haptic } from "@/lib/telegram";
 import { apiFetch } from "@/lib/api";
 import { normalizeKycStatus, type KycStatus } from "@/screens/Kyc";
@@ -34,6 +32,8 @@ interface SettingsProps {
   onOpenSponsor?: () => void;
   onReplayTutorial?: () => void;
   onOpenWallet?: () => void;
+  onAddMoney?: () => void;
+  onTakeOut?: () => void;
 }
 
 type LoadState = "loading" | "ready" | "error";
@@ -47,20 +47,24 @@ let profileCache: {
   referral: ReferralSummary | null;
   memberSince: number | null;
   prefs: NotificationPrefs | null;
+  kycStatus?: KycStatus;
 } | null = null;
 
-export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTutorial, onOpenWallet }: SettingsProps) {
+export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTutorial, onOpenWallet, onAddMoney, onTakeOut }: SettingsProps) {
   const { language, strings, setLanguage, dir } = useLanguage();
   const usdToTomanRate = usePlatformRate();
   const identity = telegramIdentity(getTelegramUser(), strings.settings.guest);
   const [photoOk, setPhotoOk] = useState(true);
-  const [kycStatus, setKycStatus] = useState<KycStatus | "loading">("loading");
+  const [kycStatus, setKycStatus] = useState<KycStatus | "loading">(profileCache?.kycStatus ?? "loading");
   const [balance, setBalance] = useState<BalanceSnapshot | null>(profileCache?.balance ?? null);
   const [balanceState, setBalanceState] = useState<LoadState>(profileCache?.balance ? "ready" : "loading");
   const [sponsor, setSponsor] = useState<Sponsor | null>(profileCache?.sponsor ?? null);
   const [sponsorState, setSponsorState] = useState<LoadState>(profileCache?.sponsorState ?? "loading");
   const [referral, setReferral] = useState<ReferralSummary | null>(profileCache?.referral ?? null);
   const [memberSince, setMemberSince] = useState<number | null>(profileCache?.memberSince ?? null);
+  const [limitsOpen, setLimitsOpen] = useState(false);
+  const [spendLimit, setSpendLimit] = useState<LimitsPayload | null>(null);
+  const closeLimits = useCallback(() => setLimitsOpen(false), []);
   const [openInfo, setOpenInfo] = useState<"terms" | "support" | null>(null);
 
   useEffect(() => {
@@ -69,9 +73,13 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTut
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json().catch(() => null);
-        if (!cancelled) setKycStatus(normalizeKycStatus(data).status);
+        if (cancelled) return;
+        const status = normalizeKycStatus(data).status;
+        setKycStatus(status);
+        profileCache = { ...(profileCache ?? emptyCache()), kycStatus: status };
       })
-      .catch(() => { if (!cancelled) setKycStatus("unknown"); });
+      // A failed refresh keeps the last known status.
+      .catch(() => { if (!cancelled) setKycStatus((s) => (s === "loading" ? "unknown" : s)); });
     apiFetch("/api/wallet")
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -85,7 +93,10 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTut
     apiFetch("/api/sponsor/me")
       .then(async (res) => {
         if (res.status === 404) {
-          if (!cancelled) { setSponsor(null); setSponsorState("ready"); }
+          if (cancelled) return;
+          setSponsor(null);
+          setSponsorState("ready");
+          profileCache = { ...(profileCache ?? emptyCache()), sponsor: null, sponsorState: "ready" };
           return;
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -118,6 +129,20 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTut
     return () => { cancelled = true; };
   }, []);
 
+  // Row subtitle; refetched after the limits sheet closes.
+  useEffect(() => {
+    if (limitsOpen) return;
+    let cancelled = false;
+    apiFetch("/api/me/limits")
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = normalizeLimits(await res.json().catch(() => null));
+        if (!cancelled) setSpendLimit(data);
+      })
+      .catch(() => { /* subtitle stays hidden */ });
+    return () => { cancelled = true; };
+  }, [limitsOpen]);
+
   const paymentConfig = usePaymentConfig();
   const termsUrl = safeExternalUrl(paymentConfig?.termsUrl) ?? safeExternalUrl(import.meta.env.VITE_TERMS_URL as string | undefined);
   const supportUrl = supportLink(paymentConfig) ?? safeExternalUrl(import.meta.env.VITE_SUPPORT_URL as string | undefined);
@@ -128,7 +153,6 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTut
     : sponsorChip === "pending" ? strings.sponsor.statusPending
     : sponsorChip === "rejected" ? strings.sponsor.statusRejected
     : sponsorChip === "banned" ? strings.sponsor.statusBanned
-    : sponsorChip === "none" ? strings.settings.sponsorNone
     : sponsorChip === "unknown" ? strings.sponsor.statusUnknown
     : null;
   const kycChipLabel =
@@ -143,6 +167,11 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTut
     <IconChevronRight size={18} stroke={1.75} color="var(--text-muted)" aria-hidden
       style={{ transform: dir === "rtl" ? "scaleX(-1)" : undefined, flexShrink: 0 }} />
   );
+
+  const card: CSSProperties = {
+    background: "var(--surface-2)", border: "1px solid var(--border)",
+    borderRadius: "var(--radius-card)", overflow: "hidden", boxShadow: "var(--shadow-card)",
+  };
 
   return (
     <div className="screen-enter" style={{ display: "flex", flexDirection: "column", gap: 16, marginTop: 16 }}>
@@ -174,16 +203,12 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTut
         </div>
       </div>
 
-      {/* Balance snapshot -> Wallet */}
-      <button onClick={() => { haptic("tap"); onOpenWallet?.(); }} aria-label={strings.settings.viewWallet}
-        style={{
-          display: "flex", alignItems: "center", gap: 12, textAlign: "start",
-          background: "var(--surface-2)", border: "1px solid var(--border)",
-          borderRadius: "var(--radius-card)", padding: "14px 16px", minHeight: 76, boxShadow: "var(--shadow-card)",
-        }}>
-        <IconBadge><IconWallet size={20} stroke={1.75} color="var(--gold-text)" /></IconBadge>
+      {/* Money: balance (tap for Wallet) plus the two main actions */}
+      <div style={{ ...card, padding: 14, display: "flex", flexDirection: "column", gap: 12 }}>
+        <button onClick={() => { haptic("tap"); onOpenWallet?.(); }} aria-label={strings.settings.viewWallet}
+          style={{ display: "flex", alignItems: "center", gap: 12, textAlign: "start", background: "transparent", border: "none", padding: 0, minHeight: 56 }}>
         <span style={{ flex: 1, minWidth: 0 }}>
-          <span style={{ display: "block", fontSize: 12, color: "var(--text-muted)" }}>{strings.wallet.balance}</span>
+          <span style={{ display: "block", fontSize: 12, color: "var(--text-muted)" }}>{strings.settings.yourMoney}</span>
           {balanceState === "loading" ? (
             <span className="skeleton" style={{ display: "block", width: 120, height: 26, marginTop: 4 }} role="status" aria-label={strings.common.loading} />
           ) : balance ? (
@@ -200,44 +225,40 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTut
         {balance != null && balance.pendingCount > 0 && (
           <Chip tone="gold"><Num>{balance.pendingCount}</Num> {strings.settings.pendingWord}</Chip>
         )}
-        {chevron}
-      </button>
+          {chevron}
+        </button>
+        <div style={{ display: "flex", gap: 10 }}>
+          <button className="btn-gold" style={{ flex: 1, minHeight: 48 }} onClick={onAddMoney}>{strings.settings.addMoney}</button>
+          <button className="btn-ghost" style={{ flex: 1, minHeight: 48, opacity: balance != null && balance.balanceUsd <= 0 ? 0.5 : 1 }} onClick={onTakeOut}
+            disabled={balance != null && balance.balanceUsd <= 0}>{strings.settings.takeOut}</button>
+        </div>
+      </div>
 
-      <Group label={strings.settings.groupAccount}>
+      {/* Identity check: hidden while loading (no flash) and once verified */}
+      {kycStatus !== "verified" && kycStatus !== "loading" && (
+        <div style={card}>
         <MenuRow first
-          icon={<IconSpeakerphone size={19} stroke={1.75} color="var(--gold-text)" />}
-          label={strings.sponsor.forChannels}
-          subtitle={strings.settings.forChannelsSub}
-          chip={sponsorChipLabel
-            ? <Chip tone={sponsorChip === "verified" ? "success" : sponsorChip === "banned" || sponsorChip === "rejected" ? "coral" : "muted"}>{sponsorChipLabel}</Chip>
+          icon={<IconShieldCheck size={19} stroke={1.75} color="var(--gold-text)" />}
+          label={strings.settings.confirmIdentity}
+          subtitle={strings.settings.kycOptional}
+          chip={kycChipLabel
+            ? <Chip tone={kycStatus === "rejected" ? "coral" : "muted"}>{kycChipLabel}</Chip>
             : <ChipSkeleton />}
           chevron={chevron}
-          onClick={() => { haptic("tap"); onOpenSponsor?.(); }} />
-        <MenuRow
+          onClick={() => { haptic("tap"); onOpenKyc?.(); }} />
+        </div>
+      )}
+
+      <div style={card}>
+        <MenuRow first
           icon={<IconUsers size={19} stroke={1.75} color="var(--gold-text)" />}
-          label={strings.settings.referralProgram}
+          label={strings.settings.inviteFriends}
           subtitle={referral ? undefined : strings.settings.referralSub}
           subtitleNode={referral ? (
             <span><Num>{referral.invited}</Num> {strings.settings.invitedWord} · <Num>${referral.earnedUsd.toFixed(2)}</Num> {strings.referral.earnedLabel}</span>
           ) : undefined}
           chevron={chevron}
           onClick={() => { haptic("tap"); onOpenReferral?.(); }} />
-        <MenuRow
-          icon={<IconShieldCheck size={19} stroke={1.75} color="var(--gold-text)" />}
-          label={strings.settings.verification}
-          subtitle={strings.settings.kycSub}
-          chip={kycChipLabel
-            ? <Chip tone={kycStatus === "verified" ? "success" : kycStatus === "rejected" ? "coral" : "muted"}>{kycChipLabel}</Chip>
-            : <ChipSkeleton />}
-          chevron={chevron}
-          onClick={() => { haptic("tap"); onOpenKyc?.(); }} />
-      </Group>
-
-      <div style={{
-        background: "var(--surface-2)", border: "1px solid var(--border)",
-        borderRadius: "var(--radius-card)", padding: 16, boxShadow: "var(--shadow-card)",
-      }}>
-        <LimitsSection />
       </div>
 
       <Group label={strings.settings.groupPreferences}>
@@ -254,36 +275,57 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTut
           </div>
         </div>
         <NotificationsRow chevron={chevron} />
+        <MenuRow
+          icon={<IconHandStop size={19} stroke={1.75} color="var(--gold-text)" />}
+          label={strings.settings.spendingLimits}
+          subtitle={spendLimit ? limitsSummary(spendLimit, strings.settings) : undefined}
+          chevron={chevron}
+          onClick={() => { haptic("tap"); setLimitsOpen(true); }} />
       </Group>
 
       <Group label={strings.settings.groupHelp}>
         <MenuRow first
-          icon={<IconPlayerPlay size={19} stroke={1.75} color="var(--gold-text)" />}
-          label={strings.settings.replayTutorial}
-          subtitle={strings.settings.replaySub}
-          chevron={chevron}
-          onClick={() => { haptic("tap"); onReplayTutorial?.(); }} />
-        <MenuRow
-          icon={<IconFileText size={19} stroke={1.75} color="var(--gold-text)" />}
-          label={strings.settings.terms}
-          subtitle={strings.settings.termsSub}
-          chevron={chevron}
-          onClick={() => {
-            haptic("tap");
-            if (termsUrl) window.open(termsUrl, "_blank", "noopener,noreferrer");
-            else setOpenInfo(openInfo === "terms" ? null : "terms");
-          }} />
-        <MenuRow
           icon={<IconHeadset size={19} stroke={1.75} color="var(--gold-text)" />}
           label={strings.settings.support}
-          subtitle={strings.settings.supportSub}
           chevron={chevron}
           onClick={() => {
             haptic("tap");
             if (supportUrl) window.open(supportUrl, "_blank", "noopener,noreferrer");
             else setOpenInfo(openInfo === "support" ? null : "support");
           }} />
+        <MenuRow
+          icon={<IconPlayerPlay size={19} stroke={1.75} color="var(--gold-text)" />}
+          label={strings.settings.replayTutorial}
+          chevron={chevron}
+          onClick={() => { haptic("tap"); onReplayTutorial?.(); }} />
+        <MenuRow
+          icon={<IconFileText size={19} stroke={1.75} color="var(--gold-text)" />}
+          label={strings.settings.terms}
+          chevron={chevron}
+          onClick={() => {
+            haptic("tap");
+            if (termsUrl) window.open(termsUrl, "_blank", "noopener,noreferrer");
+            else setOpenInfo(openInfo === "terms" ? null : "terms");
+          }} />
       </Group>
+
+      <div style={card}>
+        <MenuRow first
+          icon={<IconSpeakerphone size={19} stroke={1.75} color="var(--gold-text)" />}
+          label={strings.settings.ownChannel}
+          subtitle={strings.settings.ownChannelSub}
+          chip={sponsorChip === "none" ? undefined : sponsorChipLabel
+            ? <Chip tone={sponsorChip === "verified" ? "success" : sponsorChip === "banned" || sponsorChip === "rejected" ? "coral" : "muted"}>{sponsorChipLabel}</Chip>
+            : <ChipSkeleton />}
+          chevron={chevron}
+          onClick={() => { haptic("tap"); onOpenSponsor?.(); }} />
+      </div>
+      {limitsOpen && createPortal(
+        <BottomSheet title={strings.settings.spendingLimits} closeLabel={strings.wallet.closeWord} onClose={closeLimits}>
+          <LimitsSection />
+        </BottomSheet>,
+        document.body,
+      )}
       {openInfo && (
         <p style={{ fontSize: 13, color: "var(--text-muted)", margin: 0, lineHeight: 1.5 }}>
           {openInfo === "terms" ? strings.settings.termsUnavailable : strings.settings.supportUnavailable}
@@ -295,6 +337,14 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTut
       </p>
     </div>
   );
+}
+
+function limitsSummary(limits: LimitsPayload, t: Strings["settings"]): string {
+  const parts = [
+    limits.dailyTicketSpendLimitUsd != null ? `${t.ticketsWord} $${limits.dailyTicketSpendLimitUsd}` : null,
+    limits.dailyDepositLimitUsd != null ? `${t.depositWord} $${limits.dailyDepositLimitUsd}` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : t.noLimitWord;
 }
 
 function emptyCache(): NonNullable<typeof profileCache> {
@@ -514,7 +564,7 @@ function LimitsSection() {
       haptic("success");
       setSaved(true);
     } catch {
-      setError(strings.settings.limitsLoadError);
+      setError(strings.settings.limitsSaveError);
     } finally {
       setSaving(false);
     }
@@ -542,8 +592,7 @@ function LimitsSection() {
   };
 
   return (
-    <section aria-label={strings.settings.limitsTitle}>
-      <SectionLabel>{strings.settings.limitsTitle}</SectionLabel>
+    <section aria-label={strings.settings.spendingLimits}>
       <p style={{ fontSize: 12, color: "var(--text-muted)", margin: "4px 0 0", lineHeight: 1.5 }}>
         {strings.settings.limitsBody}
       </p>
@@ -617,14 +666,6 @@ function LimitsSection() {
             >
               {strings.settings.saveLimits}
             </button>
-            <button
-              className="btn-ghost"
-              onClick={() => void save(null, null)}
-              disabled={saving}
-              style={{ flex: 1, minHeight: 48 }}
-            >
-              {strings.settings.clearLimits}
-            </button>
           </div>
         </div>
       )}
@@ -636,6 +677,9 @@ function LimitsSection() {
 function shownLimit(pending: PendingLimit | null | undefined, current: number | null): string {
   return (pending ? pending.valueUsd : current)?.toString() ?? "";
 }
+
+// "" means no limit.
+const QUICK_LIMITS = ["5", "20", ""];
 
 function LimitField({
   id,
@@ -666,6 +710,14 @@ function LimitField({
       <label htmlFor={id} style={{ fontSize: 12, color: "var(--text-secondary)" }}>
         {label}
       </label>
+      <div style={{ display: "flex", gap: 8 }}>
+        {QUICK_LIMITS.map((q) => (
+          <button key={q} type="button" className={value === q ? "btn-gold" : "btn-ghost"} aria-pressed={value === q}
+            style={{ flex: 1, minHeight: 44 }} onClick={() => { haptic("select"); onChange(q); }}>
+            {q ? <Num>${q}</Num> : strings.settings.noLimitWord}
+          </button>
+        ))}
+      </div>
       <input
         id={id}
         type="number"
