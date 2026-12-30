@@ -370,16 +370,17 @@ walletRoute.post("/topup", requireAuth("write"), walletWriteLimit, async (c) => 
         // until the admin commits and READ COMMITTED re-reads the new
         // rate. Concurrent rial submissions share instead of
         // serializing against each other on the singleton settings row.
-        const [rateRow] = await tx<{ usd_to_toman_rate: string; min_deposit_usd: string }[]>`
-          select usd_to_toman_rate, min_deposit_usd from platform_settings where id = true for share
+        const [rateRow] = await tx<{ usd_to_toman_rate: string; min_deposit_toman: number }[]>`
+          select usd_to_toman_rate, min_deposit_toman from platform_settings where id = true for share
         `;
         if (!rateRow) throw new RouteError(500, "settings_not_seeded");
         const rate = parseDecimalRate(rateRow.usd_to_toman_rate);
         if (!rate) throw new RouteError(500, "invalid_rate");
         const quote = quoteRialTopup(v.amountRial, rate);
-        // Minimum checked at the rate locked right here.
-        if (quote.usdCents < BigInt(Math.round(Number(rateRow.min_deposit_usd) * 100)))
+        // Toman minimum is its own setting, independent of the rate. 1 toman = 10 rial.
+        if (v.amountRial < BigInt(rateRow.min_deposit_toman) * 10n)
           throw new RouteError(400, "deposit_below_minimum");
+        if (quote.usdCents <= 0n) throw new RouteError(400, "quoted_amount_too_small");
         if (quote.usdCents > MAX_USD_CENTS) throw new RouteError(400, "invalid_amount");
         const breach = await checkDepositLimit(tx, telegramUser.id, quote.usd);
         if (breach) throw new RouteError(403, breach.error, breach);

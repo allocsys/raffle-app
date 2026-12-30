@@ -18,6 +18,7 @@ interface PlatformRateContextValue {
   tonEnabled: boolean;
   starsToUsdRate: number;
   minDepositUsd: number;
+  minDepositToman: number;
 }
 
 const PlatformRateContext = createContext<PlatformRateContextValue>({
@@ -25,6 +26,7 @@ const PlatformRateContext = createContext<PlatformRateContextValue>({
   tonEnabled: false,
   starsToUsdRate: FALLBACK_STARS_TO_USD_RATE,
   minDepositUsd: 1,
+  minDepositToman: 100_000,
 });
 
 export function PlatformRateProvider({ children }: { children: ReactNode }) {
@@ -33,17 +35,19 @@ export function PlatformRateProvider({ children }: { children: ReactNode }) {
   const [tonEnabled, setTonEnabled] = useState(false);
   const [starsToUsdRate, setStarsToUsdRate] = useState(FALLBACK_STARS_TO_USD_RATE);
   const [minDepositUsd, setMinDepositUsd] = useState(1);
+  const [minDepositToman, setMinDepositToman] = useState(100_000);
 
   useEffect(() => {
     let mounted = true;
     apiFetch("/api/settings/rate", { cacheTtlMs: 60_000 })
       .then(async (res) => {
         if (!res.ok) throw new Error(`Failed to load platform rate (${res.status})`);
-        const data = (await res.json()) as { usdToTomanRate?: number; tonEnabled?: boolean; starsToUsdRate?: number; minDepositUsd?: number };
+        const data = (await res.json()) as { usdToTomanRate?: number; tonEnabled?: boolean; starsToUsdRate?: number; minDepositUsd?: number; minDepositToman?: number };
         if (!mounted) return;
         setTonEnabled(data.tonEnabled === true);
         if (typeof data.starsToUsdRate === "number" && data.starsToUsdRate > 0) setStarsToUsdRate(data.starsToUsdRate);
         if (typeof data.minDepositUsd === "number" && data.minDepositUsd > 0) setMinDepositUsd(data.minDepositUsd);
+        if (typeof data.minDepositToman === "number" && data.minDepositToman > 0) setMinDepositToman(data.minDepositToman);
         if (typeof data.usdToTomanRate === "number" && data.usdToTomanRate > 0) {
           setUsdToTomanRate(data.usdToTomanRate);
         }
@@ -60,8 +64,8 @@ export function PlatformRateProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ usdToTomanRate, tonEnabled, starsToUsdRate, minDepositUsd }),
-    [usdToTomanRate, tonEnabled, starsToUsdRate, minDepositUsd],
+    () => ({ usdToTomanRate, tonEnabled, starsToUsdRate, minDepositUsd, minDepositToman }),
+    [usdToTomanRate, tonEnabled, starsToUsdRate, minDepositUsd, minDepositToman],
   );
   return <PlatformRateContext.Provider value={value}>{children}</PlatformRateContext.Provider>;
 }
@@ -76,6 +80,10 @@ export function useStarsToUsdRate(): number {
 
 export function useMinDepositUsd(): number {
   return useContext(PlatformRateContext).minDepositUsd;
+}
+
+export function useMinDepositToman(): number {
+  return useContext(PlatformRateContext).minDepositToman;
 }
 
 export function useTonEnabled(): boolean {

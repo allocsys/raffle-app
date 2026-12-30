@@ -63,6 +63,7 @@ function toSettingsResponse(row: PlatformSettingsRow & { updated_by_username: st
     starsToUsdRate: Number(row.stars_to_usd_rate),
     referralBonusUsd: Number(row.referral_bonus_usd),
     minDepositUsd: Number(row.min_deposit_usd),
+    minDepositToman: Number(row.min_deposit_toman),
     referralTiers: (() => {
       const e = referralSettingsFromRow(row as unknown as Record<string, unknown>);
       return {
@@ -107,6 +108,7 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
     defaultMarginPct: { type: "number", error: "invalid_margin" },
     starsToUsdRate: { type: "number", error: "invalid_stars_rate" },
     minDepositUsd: { type: "number", nullable: true, error: "invalid_min_deposit" },
+    minDepositToman: { type: "number", nullable: true, error: "invalid_min_deposit_toman" },
     referralBonusUsd: {
       type: "number",
       nullable: true,
@@ -224,6 +226,25 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
     );
   }
 
+  const minDepositToman =
+    body.minDepositToman === undefined || body.minDepositToman === null
+      ? null
+      : num(body.minDepositToman);
+  if (
+    minDepositToman !== null &&
+    (!Number.isInteger(minDepositToman) ||
+      minDepositToman < 10_000 ||
+      minDepositToman > 100_000_000)
+  ) {
+    return c.json(
+      {
+        error: "invalid_min_deposit_toman",
+        message: "Toman minimum must be between 10,000 and 100,000,000.",
+      },
+      400,
+    );
+  }
+
   const sql = db(c);
   // Optional payment/support config fields ride along with the settings save when
   // the admin UI sends them; the dedicated PUT /payment-config does partial updates.
@@ -305,6 +326,7 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
           stars_to_usd_rate = ${starsToUsdRate},
           referral_bonus_usd = coalesce(${referralBonusUsd}, referral_bonus_usd),
           min_deposit_usd = coalesce(${minDepositUsd}, min_deposit_usd),
+          min_deposit_toman = coalesce(${minDepositToman}, min_deposit_toman),
           payment_instructions = coalesce(${paymentConfig ? tx.json(JSON.parse(JSON.stringify(paymentConfig.paymentInstructions))) : null}::jsonb, payment_instructions),
           support_url = case when ${paymentConfig !== null} then ${paymentConfig?.supportUrl ?? null} else support_url end,
           support_username = case when ${paymentConfig !== null} then ${paymentConfig?.supportUsername ?? null} else support_username end,
@@ -327,6 +349,7 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
         starsToUsdRate,
         referralBonusUsd,
         minDepositUsd,
+        minDepositToman,
         e5e6Update,
         paymentConfigChanged,
       },

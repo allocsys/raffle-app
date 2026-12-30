@@ -30,7 +30,7 @@ import { useLanguage, Num } from "@/lib/i18n";
 import { limitExceededMessage } from "@/lib/limitMessage";
 import { apiFetch } from "@/lib/api";
 import { haptic, openExternalLink } from "@/lib/telegram";
-import { usePlatformRate, useMinDepositUsd } from "@/lib/platformRate";
+import { usePlatformRate, useMinDepositUsd, useMinDepositToman } from "@/lib/platformRate";
 import {
   instructionForMethod,
   normalizeTopUps,
@@ -38,7 +38,7 @@ import {
   type TopUpPayload,
 } from "@/lib/contracts";
 import { usePaymentConfig } from "@/lib/paymentConfig";
-import { formatGrouped, parseAmountInput, quoteUsdForToman, minDepositToman, tomanToRial } from "@/lib/wallet";
+import { formatGrouped, parseAmountInput, quoteUsdForToman, tomanToRial } from "@/lib/wallet";
 import { AmountSlider } from "@/components/AmountSlider";
 
 export type TopUpMethodId = "manual";
@@ -333,7 +333,7 @@ export function RialTopUpForm({
   const [quotedUsdAtSubmit, setQuotedUsdAtSubmit] = useState<number | null>(null);
 
   const amountToman = Math.floor(parseAmountInput(amountTomanRaw));
-  const minToman = minDepositToman(usdToTomanRate, useMinDepositUsd());
+  const minToman = useMinDepositToman();
   const minTomanMessage = strings.wallet.invalidRialAmount.replace("{min}", formatGrouped(minToman, language));
   const amountValid = Number.isFinite(amountToman) && amountToman >= minToman;
   const liveQuoteUsd = amountValid ? quoteUsdForToman(amountToman, usdToTomanRate) : NaN;

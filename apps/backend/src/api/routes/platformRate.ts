@@ -27,6 +27,7 @@ platformRateRoute.get("/", requireAuth("read"), async (c) => {
     starsToUsdRate: number;
     referralBonusUsd: number;
     minDepositUsd: number;
+    minDepositToman: number;
   };
   try {
     body = await sharedTtlCache.getOrLoad(RATE_CACHE_KEY, RATE_CACHE_TTL_MS, async () => {
@@ -36,9 +37,10 @@ platformRateRoute.get("/", requireAuth("read"), async (c) => {
           stars_to_usd_rate: string;
           referral_bonus_usd: string;
           min_deposit_usd: string;
+          min_deposit_toman: number;
         }[]
       >`
-        select usd_to_toman_rate, stars_to_usd_rate, referral_bonus_usd, min_deposit_usd from platform_settings where id = true
+        select usd_to_toman_rate, stars_to_usd_rate, referral_bonus_usd, min_deposit_usd, min_deposit_toman from platform_settings where id = true
       `;
       if (!row) throw new Error("settings_not_seeded");
       return {
@@ -46,6 +48,7 @@ platformRateRoute.get("/", requireAuth("read"), async (c) => {
         starsToUsdRate: Number(row.stars_to_usd_rate),
         referralBonusUsd: Number(row.referral_bonus_usd),
         minDepositUsd: Number(row.min_deposit_usd),
+        minDepositToman: Number(row.min_deposit_toman),
       };
     });
   } catch (err) {

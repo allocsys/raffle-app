@@ -45,6 +45,7 @@ suite("wave2 group C (Postgres integration)", () => {
     await sql`delete from item_views where user_id = ${base}`;
     await sql`delete from notifications where user_id = ${base}`;
     await sql`delete from watchlist_items where user_id = ${base}`;
+    await sql`delete from wallet_topup_requests where user_id = ${base}`;
     await sql`delete from outbox_events where payload->>'tag' = ${tag}`;
     await sql`delete from admin_audit_log where entity_id = ${tag}`;
     for (const id of itemIds) await sql`delete from items where id = ${id}`;
@@ -106,6 +107,20 @@ suite("wave2 group C (Postgres integration)", () => {
       await sql`update platform_settings set min_deposit_usd = 1 where id = true`;
     }
     expect((await quote()).status).toBe(200);
+  });
+
+  it("toman deposit minimum defaults to 100,000 and ignores the rate", async () => {
+    const headers = await sessionHeaders(base, env);
+    const submit = (amountToman: number) =>
+      request(
+        env,
+        "/api/wallet/topup",
+        jsonInit({ method: "irr", amountToman, receiptReference: `${tag}-irr` }, headers),
+      );
+    const low = await submit(99_999);
+    expect(low.status).toBe(400);
+    expect(low.json.error).toBe("deposit_below_minimum");
+    expect((await submit(100_000)).status).toBe(201);
   });
 
   it("watchlist add/get round-trip; non-UUID is 400", async () => {

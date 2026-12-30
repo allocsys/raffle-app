@@ -157,6 +157,7 @@ export const PLATFORM_SETTINGS_COLUMNS = [
   "stars_to_usd_rate",
   "referral_bonus_usd",
   "min_deposit_usd",
+  "min_deposit_toman",
   "referral_tier_bronze_min",
   "referral_tier_silver_min",
   "referral_tier_gold_min",
