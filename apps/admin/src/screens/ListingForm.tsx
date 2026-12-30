@@ -65,6 +65,13 @@ function datetimeLocalToIso(value: string): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
+// The input only holds minutes. An untouched time goes back exactly as stored,
+// or the backend reads the dropped seconds as shortening a sold listing.
+function keepOriginalTime(value: string, original?: string | null): string | null {
+  if (original && value === isoToDatetimeLocal(original)) return new Date(original).toISOString();
+  return datetimeLocalToIso(value);
+}
+
 export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
   const { token } = useAuth();
   const isEditMode = listing !== null;
@@ -147,7 +154,7 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const endsAtIso = endsAt ? datetimeLocalToIso(endsAt) : null;
+    const endsAtIso = endsAt ? keepOriginalTime(endsAt, listing?.endsAt) : null;
     const validationError = validateListingInput({
       title,
       description,
@@ -174,7 +181,7 @@ export function ListingForm({ listing, onSaved, onCancel }: ListingFormProps) {
       setError("Tags must be slugs (a-z, 0-9, -, _), separated by commas, max 10.");
       return;
     }
-    const startsAtIso = startsAt ? datetimeLocalToIso(startsAt) : null;
+    const startsAtIso = startsAt ? keepOriginalTime(startsAt, listing?.startsAt) : null;
     if (startsAt && (!startsAtIso || startsAtIso >= (endsAtIso ?? ""))) {
       setError("Start time must be before the end time.");
       return;

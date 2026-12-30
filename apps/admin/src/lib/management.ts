@@ -160,11 +160,12 @@ export async function adjustUserBalance(
   token: string,
   id: string,
   adjustment: BalanceAdjustment,
+  idempotencyKey: string,
 ): Promise<AdminUser | null> {
   const data = await requestJson(
     token,
     `/api/admin/users/${encodeURIComponent(id)}/adjust-balance`,
-    { method: "POST", body: { amountUsd: adjustment.amountUsd, reason: adjustment.reason }, headers: { "Idempotency-Key": crypto.randomUUID() } },
+    { method: "POST", body: { amountUsd: adjustment.amountUsd, reason: adjustment.reason }, headers: { "Idempotency-Key": idempotencyKey } },
     "Couldn't adjust balance.",
   );
   const r = asRecord(data);

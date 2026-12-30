@@ -9,6 +9,7 @@ import { useAuth } from "@/lib/auth";
 import { formatUsd } from "@/lib/charts";
 import {
   adjustUserBalance,
+  IdempotencyAttempt,
   fetchUserDetail,
   fetchUsers,
   setUserBanned,
@@ -168,6 +169,13 @@ function UserDetail({
   const [confirmBan, setConfirmBan] = useState(false);
   const [busy, setBusy] = useState(false);
   const panelRef = useRef<HTMLElement | null>(null);
+  // Retries of an unchanged adjustment reuse the key, so a lost response
+  // can't apply it twice.
+  const attemptRef = useRef(new IdempotencyAttempt());
+
+  useEffect(() => {
+    attemptRef.current.invalidate();
+  }, [user.id, amount, reason]);
 
   useEffect(() => {
     panelRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -179,7 +187,8 @@ function UserDetail({
     if (!parsed.ok) return;
     setBusy(true);
     try {
-      const updated = await adjustUserBalance(token, user.id, parsed.value);
+      const updated = await adjustUserBalance(token, user.id, parsed.value, attemptRef.current.current());
+      attemptRef.current.invalidate();
       onUpdated(updated, {
         ...user,
         balanceUsd: parsed.value.newBalanceUsd ?? user.balanceUsd,
