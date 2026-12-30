@@ -69,6 +69,10 @@ export const en: LanguagePack = {
       title: "Referral bonus",
       body: `You earned a ${formatUsd(p.amountUsd)} referral bonus.`,
     }),
+    referral_free_ticket: () => ({
+      title: "Free ticket earned",
+      body: "5 friends you invited bought tickets. You have a free ticket to use on any raffle.",
+    }),
     admin_adjustment_credit: (p) => ({
       title: "Balance adjusted",
       body: `An admin credited ${formatUsd(p.amountUsd)} to your wallet. Reason: ${p.reason}. New balance: ${formatUsd(p.balanceUsd)}.`,

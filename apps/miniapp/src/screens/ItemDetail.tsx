@@ -10,10 +10,10 @@ import { IconExternalLink, IconShieldCheck } from "@tabler/icons-react";
 import { useLanguage, Ltr, Num, OddsText, Countdown, type Strings } from "@/lib/i18n";
 import { formatGrouped } from "@/lib/wallet";
 import { apiFetch, newIdempotencyKey } from "@/lib/api";
-import { parseLimitExceeded } from "@/lib/contracts";
+import { normalizeReferral, parseLimitExceeded } from "@/lib/contracts";
 import { limitExceededMessage } from "@/lib/limitMessage";
 import { isPurchasable } from "@/screens/Feed";
-import { usePlatformRate } from "@/lib/platformRate";
+import { usePlatformRate, useStarsToUsdRate } from "@/lib/platformRate";
 import { ErrorState, ProgressBar, ProgressRing } from "@/components/ui";
 import { formatPct, isAlmostFull, progressPct, ticketsLeft, winChancePct } from "@/lib/feed";
 import { haptic } from "@/lib/telegram";
@@ -46,6 +46,8 @@ interface ItemDetailProps {
 export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onBack, onPurchased, onViewDraw, onViewOutcome, onOpenSponsor }: ItemDetailProps) {
   const { strings, dir, language } = useLanguage();
   const usdToTomanRate = usePlatformRate();
+  const starsToUsdRate = useStarsToUsdRate();
+  const [freeTickets, setFreeTickets] = useState(0);
   const [qty, setQty] = useState(1);
   const [item, setItem] = useState<Item | null>(null);
   const [loading, setLoading] = useState(true);
@@ -58,24 +60,37 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
   // One Idempotency-Key per purchase attempt (item + quantity). Reused when the
   // same attempt is retried after a network/ambiguous failure so the backend
   // cannot double-charge; a quantity change or a success starts a new attempt.
-  const idempotencyRef = useRef<{ key: string; itemId: string; qty: number } | null>(null);
+  const idempotencyRef = useRef<{ key: string; itemId: string; qty: number; free: boolean } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch("/api/referral")
+      .then(async (res) => {
+        if (res.ok && !cancelled) setFreeTickets(normalizeReferral(await res.json()).freeTickets);
+      })
+      .catch(() => { /* the free-ticket button just stays hidden */ });
+    return () => { cancelled = true; };
+  }, [itemId]);
 
   // Real fetch (POST /api/items/:itemId/tickets -- see tickets.ts's row-locked, wallet-checked
   // transaction). On success, optimistically reflects the purchase locally (the endpoint only
   // returns ticketNumbers, not the updated item, so ticketsSold/status are bumped client-side
   // rather than re-fetched) and calls onPurchased with this item's real data.
-  async function handleBuy() {
+  async function handleBuy(free = false) {
     if (!item || buying || !isPurchasable(item)) return;
     setBuying(true);
     setBuyError(null);
-    if (!idempotencyRef.current || idempotencyRef.current.itemId !== itemId || idempotencyRef.current.qty !== qty) {
-      idempotencyRef.current = { key: newIdempotencyKey(), itemId, qty };
+    const count = free ? 1 : qty;
+    const attempt = idempotencyRef.current;
+    if (!attempt || attempt.itemId !== itemId || attempt.qty !== count || attempt.free !== free) {
+      idempotencyRef.current = { key: newIdempotencyKey(), itemId, qty: count, free };
     }
+    const key = idempotencyRef.current!.key;
     try {
       const res = await apiFetch(`/api/items/${itemId}/tickets`, {
         method: "POST",
-        body: { quantity: qty, idempotencyKey: idempotencyRef.current.key },
-        headers: { "Idempotency-Key": idempotencyRef.current.key },
+        body: { quantity: count, idempotencyKey: key, ...(free ? { useFreeTicket: true } : {}) },
+        headers: { "Idempotency-Key": key },
       });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
@@ -91,10 +106,11 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
       const purchasedItem = item;
       setItem((prev) => {
         if (!prev) return prev;
-        const ticketsSold = prev.ticketsSold + qty;
+        const ticketsSold = prev.ticketsSold + count;
         const status = ticketsSold >= prev.ticketsTotal ? "sold_out" : prev.status;
         return { ...prev, ticketsSold, status };
       });
+      if (free) setFreeTickets((n) => Math.max(0, n - 1));
       setBuying(false);
       onPurchased?.({
         itemTitle: purchasedItem.title,
@@ -126,6 +142,7 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
           description: typeof raw.description === "string" ? raw.description : undefined,
           imageUrl: typeof raw.imageUrl === "string" ? raw.imageUrl : undefined,
           priceUsd,
+          ticketPriceToman: raw.ticketPriceToman != null ? Number(raw.ticketPriceToman) : undefined,
           // Derived at render time below (not baked in here) so a rate arriving after this fetch
           // resolves still applies -- see the priceToman line right before the JSX return.
           priceToman: 0,
@@ -232,7 +249,8 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
     // Deferred to avoid setState during render warnings in concurrent mode.
     queueMicrotask(() => setQty(effectiveQty));
   }
-  const priceToman = Math.round(item.priceUsd * usdToTomanRate);
+  const priceToman = item.ticketPriceToman ?? Math.round(item.priceUsd * usdToTomanRate);
+  const priceStars = Math.ceil(item.priceUsd / starsToUsdRate);
   const total = (effectiveQty * item.priceUsd).toFixed(2);
   const pct = progressPct(item);
   const left = ticketsLeft(item);
@@ -260,7 +278,7 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
             <Num>${item.priceUsd.toFixed(2)}</Num>
           </span>
           <span style={{ fontSize: 13, color: "var(--text-2)" }}>
-            (<Num>{formatGrouped(priceToman, language)}</Num> {strings.itemCard.toman} {strings.itemCard.perTicket})
+            (<Num>{formatGrouped(priceToman, language)}</Num> {strings.itemCard.toman} · ⭐<Num>{priceStars}</Num> {strings.itemCard.perTicket})
           </span>
         </div>
       </div>
@@ -414,7 +432,7 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
             </div>
           <button
             className="btn-gold"
-            onClick={handleBuy}
+            onClick={() => void handleBuy()}
             disabled={buying}
             style={{ flex: 1, padding: "14px 10px", fontSize: 15, opacity: buying ? 0.7 : 1 }}
           >
@@ -427,6 +445,11 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
             )}
           </button>
           </div>
+          {freeTickets > 0 && (
+            <button onClick={() => void handleBuy(true)} disabled={buying} style={secondaryActionBtn}>
+              {strings.itemDetail.useFreeTicket} (<Num>{freeTickets}</Num>)
+            </button>
+          )}
           {buyError && (
             <span style={{ fontSize: 13, color: "var(--coral)", textAlign: "center" }}>{buyError}</span>
           )}

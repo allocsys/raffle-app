@@ -12,6 +12,7 @@
 // sponsor_id/campaign_id so tickets, commit-reveal draw, refund fan-out,
 // watchlist and winners are reused unchanged. Economics snapshot lives
 // on the campaign (locked at approval) and is copied onto the item.
+import { loadTicketPrice } from "@/lib/ticketPrice";
 import { sponsorAvatarPath } from "@/lib/channelMedia";
 import { notificationText } from "@/lib/i18n";
 import type postgres from "postgres";
@@ -69,7 +70,9 @@ export async function loadSettings(tx: Sql): Promise<PlatformSettingsRow> {
     select ${platformSettingsColumns(tx)} from platform_settings where id = true
   `;
   if (!row) throw new RouteError(500, "settings_not_seeded");
-  return row;
+  // Quotes always use the fixed toman price, not the legacy USD setting.
+  const price = await loadTicketPrice(tx);
+  return { ...row, default_ticket_price_usd: price.usd.toFixed(2) };
 }
 
 /** Quote for a campaign row from its snapshot (post-approval) or live settings. */
@@ -319,13 +322,15 @@ export async function lockEscrowAndGoLive(
     insert into items (
       title, description, image_url, value_usd, ticket_price_usd, margin_pct,
       ticket_count, reroll_threshold, ends_at, draw_seed_hash, draw_seed_secret,
-      category, tags, is_featured, featured_at, starts_at, sponsor_id, campaign_id
+      category, tags, is_featured, featured_at, starts_at, sponsor_id, campaign_id,
+      ticket_price_toman
     ) values (
       ${campaign.title}, ${campaign.description}, ${campaign.image_url},
       ${prizeUsd}, ${Number(campaign.ticket_price_usd)}, ${Number(campaign.margin_pct)},
       ${campaign.ticket_count}, ${campaign.reroll_threshold}, ${endsAt}, ${seedHash}, ${seed},
       ${campaign.category}, ${campaign.tags}::text[], false, null, ${startsAt},
-      ${sponsor.id}, ${campaign.id}
+      ${sponsor.id}, ${campaign.id},
+      (select ticket_price_toman from campaigns where id = ${campaign.id})
     )
     returning ${itemColumns(tx)}
   `;

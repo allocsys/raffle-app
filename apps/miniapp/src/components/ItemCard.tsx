@@ -16,6 +16,8 @@ export interface Item {
   description?: string;
   imageUrl?: string;
   priceUsd: number;
+  /** Fixed toman price; absent on raffles created before it. */
+  ticketPriceToman?: number;
   priceToman: number;
   oddsDenominator: number;
   timeLeftLabel: string;

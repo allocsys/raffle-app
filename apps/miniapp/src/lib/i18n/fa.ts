@@ -104,6 +104,7 @@ const strings: Strings = {
     chanceNote: "بر اساس بلیت‌های فروخته‌شده تا کنون به‌علاوه بلیت‌های شما. شانس نهایی به مجموع بلیت‌های فروخته‌شده هنگام قرعه‌کشی بستگی دارد.",
     balanceWord: "موجودی",
     maxWord: "حداکثر",
+    useFreeTicket: "استفاده از بلیت رایگان",
     buyErrors: {
       insufficientBalance: "موجودی کافی نیست. ابتدا کیف پول خود را شارژ کنید.",
       itemNotOpen: "این قرعه‌کشی دیگر برای خرید باز نیست.",
@@ -292,7 +293,7 @@ const strings: Strings = {
     pendingWord: "در انتظار",
     groupPreferences: "تنظیمات",
     groupHelp: "کمک لازم دارید؟",
-    referralSub: "دوستان را دعوت کنید و سهم بگیرید",
+    referralSub: "دوستان را دعوت کنید، بلیت رایگان بگیرید",
     invitedWord: "دعوت‌شده",
     notifications: "پیام‌های ما",
     notificationsSub: "انتخاب کنید ربات درباره چه چیزهایی پیام بدهد",
@@ -350,6 +351,9 @@ const strings: Strings = {
     toppedUpWord: "شارژ کرد",
     loading: "در حال بارگذاری آمار معرفی...",
     loadError: "بارگذاری آمار معرفی با خطا مواجه شد. کمی بعد دوباره امتحان کنید.",
+    freeTicketsLabel: "بلیت رایگان",
+    rewardRule: "۵ دوست دعوت کنید. وقتی هر ۵ نفر بلیت بخرند، یک بلیت رایگان می‌گیرید.",
+    progressLabel: "تا بلیت رایگان بعدی",
     anonymous: "کاربر ناشناس",
   },
   topup: {

@@ -11,7 +11,7 @@
 // Backed by GET/PUT /admin/settings. Response contract: usdToTomanRate,
 // usdRateAuto, usdRateSyncedAt, defaultTicketPriceUsd, defaultMarginPct as a whole percent, updatedBy/updatedAt.
 import { useEffect, useRef, useState } from "react";
-import { IconCash, IconChartBar, IconHeadset, IconRefresh, IconSettings, IconStar, IconTicket } from "@tabler/icons-react";
+import { IconCash, IconChartBar, IconHeadset, IconRefresh, IconStar, IconTicket } from "@tabler/icons-react";
 import { useToast } from "@/components/feedback";
 import { apiErrorMessage, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -43,7 +43,6 @@ interface SettingsApiShape {
   defaultTicketPriceUsd: number;
   defaultMarginPct: number;
   starsToUsdRate: number;
-  referralBonusUsd?: number;
   minDepositUsd?: number;
   minDepositToman?: number;
   usdRateAuto?: boolean;
@@ -79,7 +78,6 @@ export function Settings() {
   const [ticketPriceInput, setTicketPriceInput] = useState("");
   const [marginInput, setMarginInput] = useState("");
   const [starsRateInput, setStarsRateInput] = useState("");
-  const [referralBonusInput, setReferralBonusInput] = useState("");
   const [minDepositInput, setMinDepositInput] = useState("");
   const [minTomanInput, setMinTomanInput] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -132,7 +130,6 @@ export function Settings() {
         setTicketPriceInput(String(loaded.defaultTicketPriceUsd));
         setMarginInput(String(loaded.defaultMarginPct));
         setStarsRateInput(String(loaded.starsToUsdRate));
-        setReferralBonusInput(String(loaded.referralBonusUsd ?? 0));
         setMinDepositInput(String(loaded.minDepositUsd ?? 1));
         setMinTomanInput(String(loaded.minDepositToman ?? 100000));
         const loadedEconomics = normalizeEconomics(data);
@@ -171,7 +168,6 @@ export function Settings() {
     const ticketPrice = Number(ticketPriceInput);
     const margin = Number(marginInput);
     const starsRate = Number(starsRateInput);
-    const referralBonus = Number(referralBonusInput);
 
     if (!Number.isFinite(rate) || rate <= 0 || rate > 100_000_000) {
       setGroup("rates");
@@ -203,11 +199,6 @@ export function Settings() {
     if (!Number.isInteger(minToman) || minToman < 10_000 || minToman > 100_000_000) {
       setGroup("rates");
       setError("Toman minimum must be between 10,000 and 100,000,000.");
-      return;
-    }
-    if (!Number.isFinite(referralBonus) || referralBonus < 0 || referralBonus > 1000) {
-      setGroup("listings");
-      setError("Referral bonus must be between $0 and $1,000.");
       return;
     }
     const economicsResult = validateEconomics(economicsInput);
@@ -243,7 +234,6 @@ export function Settings() {
           defaultTicketPriceUsd: ticketPrice,
           defaultMarginPct: margin,
           starsToUsdRate: starsRate,
-          referralBonusUsd: referralBonus,
           minDepositUsd: minDeposit,
           minDepositToman: minToman,
           // Only economics keys the admin changed (see lib/sponsorAdmin.ts).
@@ -320,7 +310,6 @@ export function Settings() {
     ticketPriceInput !== String(settings.defaultTicketPriceUsd) ||
     marginInput !== String(settings.defaultMarginPct) ||
     starsRateInput !== String(settings.starsToUsdRate) ||
-    referralBonusInput !== String(settings.referralBonusUsd ?? 0) ||
     minDepositInput !== String(settings.minDepositUsd ?? 1) ||
     minTomanInput !== String(settings.minDepositToman ?? 100000) ||
     PAYMENT_INSTRUCTION_KEYS.some(
@@ -481,12 +470,13 @@ export function Settings() {
           }}
         >
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-            <Field label="Default ticket price (USD)">
+            <Field label="Ticket price (USD, fixed in toman)">
               <input
                 type="number"
                 min="0"
                 step="0.01"
                 value={ticketPriceInput}
+                disabled
                 onChange={(e) => setTicketPriceInput(e.target.value)}
                 style={inputStyle}
               />
@@ -509,27 +499,6 @@ export function Settings() {
         </div>
       </section>
 
-      <section>
-        <h2 className="section-title" style={{ margin: "0 0 8px", display: "flex", alignItems: "center", gap: 7 }}>
-          <IconSettings size={16} color="var(--gold-text)" /> Referral bonus
-        </h2>
-        <div className="card" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 10 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ fontSize: 13, color: "var(--text-muted)" }}>Bonus =</span>
-            <input
-              type="number" min="0" max="1000" step="0.01"
-              value={referralBonusInput}
-              onChange={(e) => setReferralBonusInput(e.target.value)}
-              aria-label="Referral bonus in USD"
-              style={{ ...inputStyle, flex: 1 }}
-            />
-            <span style={{ fontSize: 13, color: "var(--text-muted)" }}>USD</span>
-          </div>
-          <p style={{ fontSize: 11.5, color: "var(--text-muted)", margin: 0, lineHeight: 1.55 }}>
-            Credited for each qualifying referral. Set to $0 to pause referral bonuses.
-          </p>
-        </div>
-      </section>
       </>
       )}
 

@@ -1,3 +1,4 @@
+import { loadTicketPrice } from "@/lib/ticketPrice";
 import { notificationText } from "@/lib/i18n";
 import { deleteBlockReason } from "@/lib/itemDeletion";
 import { displayImageUrl } from "@/lib/channelMedia";
@@ -115,6 +116,7 @@ export const ITEM_WRITE_SCHEMA: Schema = {
   imageUrl: { type: "string", nullable: true, error: "invalid_image_url" },
   valueUsd: { type: "number", error: "invalid_value" },
   marginPct: { type: "number", error: "invalid_margin" },
+  // Accepted for older clients and ignored: the ticket price is fixed.
   ticketPriceUsd: { type: "number", error: "invalid_ticket_price" },
   ticketCountOverride: { type: "integer", nullable: true, error: "invalid_ticket_count" },
   endsAt: { type: "string", error: "invalid_ends_at" },
@@ -126,7 +128,7 @@ export const ITEM_WRITE_SCHEMA: Schema = {
 
 function validateItemFields(
   body: ItemWriteBody | null,
-  opts: { requireFutureEndsAt: boolean },
+  opts: { requireFutureEndsAt: boolean; ticketPriceUsd: number },
 ): ValidatedItemFields {
   const title = typeof body?.title === "string" ? body.title.trim() : "";
   if (!title || title.length > 200) {
@@ -150,13 +152,7 @@ function validateItemFields(
   if (!Number.isFinite(marginPct) || marginPct < 0 || marginPct > 200) {
     throw new ValidationError("invalid_margin", "Margin must be between 0% and 200%.");
   }
-  const ticketPriceUsd = typeof body?.ticketPriceUsd === "number" ? body.ticketPriceUsd : NaN;
-  if (!Number.isFinite(ticketPriceUsd) || ticketPriceUsd < 0.01 || ticketPriceUsd > 10_000) {
-    throw new ValidationError(
-      "invalid_ticket_price",
-      "Ticket price must be between $0.01 and $10,000.",
-    );
-  }
+  const ticketPriceUsd = opts.ticketPriceUsd;
 
   // Canonical economics (audit P0-1): counts divide by ticket price; threshold is the
   // required ticket count to cover the payout. Server-derived, never client-trusted.
@@ -324,9 +320,11 @@ adminItemsRoute.post("/", requireAdminAuth(), async (c) => {
   const parsedBody = await parseSchemaBody(c.req, ITEM_WRITE_SCHEMA);
   if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
   const body = parsedBody.body as ItemWriteBody & Record<string, unknown>;
+  const sql = db(c);
+  const price = await loadTicketPrice(sql);
   let fields: ValidatedItemFields;
   try {
-    fields = validateItemFields(body, { requireFutureEndsAt: true });
+    fields = validateItemFields(body, { requireFutureEndsAt: true, ticketPriceUsd: price.usd });
   } catch (err) {
     if (err instanceof ValidationError)
       return c.json({ error: err.code, message: err.message }, 400);
@@ -336,19 +334,18 @@ adminItemsRoute.post("/", requireAdminAuth(), async (c) => {
   // Commit-reveal: generate the draw seed now, publish only its hash.
   const seed = generateDrawSeed();
   const seedHash = await sha256Hex(seed);
-  const sql = db(c);
   const item = await sql.begin(async (tx) => {
     const [created] = await tx<ItemRow[]>`
       insert into items (
         title, description, image_url, value_usd, ticket_price_usd, margin_pct,
         ticket_count, reroll_threshold, ends_at, draw_seed_hash, draw_seed_secret,
-        category, tags, is_featured, featured_at, starts_at
+        category, tags, is_featured, featured_at, starts_at, ticket_price_toman
       ) values (
         ${fields.title}, ${fields.description}, ${fields.imageUrl}, ${fields.valueUsd},
         ${fields.ticketPriceUsd}, ${fields.marginPct / FRACTION_TO_PERCENT},
         ${fields.ticketCount}, ${fields.rerollThreshold}, ${fields.endsAt}, ${seedHash}, ${seed},
         ${fields.category}, ${fields.tags}::text[], ${fields.isFeatured},
-        ${fields.isFeatured ? new Date() : null}, ${fields.startsAt}
+        ${fields.isFeatured ? new Date() : null}, ${fields.startsAt}, ${price.toman}
       )
       returning ${itemColumns(tx)}
     `;
@@ -381,16 +378,22 @@ adminItemsRoute.put("/:id", requireAdminAuth(), async (c) => {
   const parsedBody = await parseSchemaBody(c.req, ITEM_WRITE_SCHEMA);
   if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
   const body = parsedBody.body as ItemWriteBody & Record<string, unknown>;
+  const sql = db(c);
+  const [current] = await sql<{ ticket_price_usd: string }[]>`
+    select ticket_price_usd from items where id = ${id}`;
+  if (!current) return c.json({ error: "not_found" }, 404);
   let fields: ValidatedItemFields;
   try {
-    fields = validateItemFields(body, { requireFutureEndsAt: false });
+    fields = validateItemFields(body, {
+      requireFutureEndsAt: false,
+      ticketPriceUsd: Number(current.ticket_price_usd),
+    });
   } catch (err) {
     if (err instanceof ValidationError)
       return c.json({ error: err.code, message: err.message }, 400);
     throw err;
   }
 
-  const sql = db(c);
   const result = await sql.begin(async (tx) => {
     const [existing] = await tx<
       ItemRow[]
@@ -665,18 +668,25 @@ adminItemsRoute.post("/:id/clone", requireAdminAuth(), async (c) => {
 
   const seed = generateDrawSeed();
   const seedHash = await sha256Hex(seed);
+  const price = await loadTicketPrice(sql);
+  const valueUsd = Number(source.value_usd);
+  const ticketCount = deriveTicketCount(
+    valueUsd,
+    Number(source.margin_pct) * FRACTION_TO_PERCENT,
+    price.usd,
+  );
   const item = await sql.begin(async (tx) => {
     const [created] = await tx<ItemRow[]>`
       insert into items (
         title, description, image_url, value_usd, ticket_price_usd, margin_pct,
         ticket_count, reroll_threshold, ends_at, draw_seed_hash, draw_seed_secret,
-        category, tags, is_featured, featured_at, starts_at
+        category, tags, is_featured, featured_at, starts_at, ticket_price_toman
       ) values (
         ${title}, ${source.description}, ${source.image_url}, ${source.value_usd},
-        ${source.ticket_price_usd}, ${source.margin_pct},
-        ${source.ticket_count}, ${source.reroll_threshold}, ${endsAt}, ${seedHash}, ${seed},
+        ${price.usd}, ${source.margin_pct},
+        ${ticketCount}, ${requiredTicketCount(valueUsd, price.usd)}, ${endsAt}, ${seedHash}, ${seed},
         ${source.category}, ${source.tags ?? []}::text[], ${isFeatured},
-        ${isFeatured ? new Date() : null}, ${startsAt}
+        ${isFeatured ? new Date() : null}, ${startsAt}, ${price.toman}
       )
       returning ${itemColumns(tx)}
     `;

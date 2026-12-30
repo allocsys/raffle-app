@@ -255,7 +255,7 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTut
           label={strings.settings.inviteFriends}
           subtitle={referral ? undefined : strings.settings.referralSub}
           subtitleNode={referral ? (
-            <span><Num>{referral.invited}</Num> {strings.settings.invitedWord} · <Num>${referral.earnedUsd.toFixed(2)}</Num> {strings.referral.earnedLabel}</span>
+            <span><Num>{referral.invited}</Num> {strings.settings.invitedWord}</span>
           ) : undefined}
           chevron={chevron}
           onClick={() => { haptic("tap"); onOpenReferral?.(); }} />

@@ -102,6 +102,7 @@ export interface Strings {
     chanceNote: string;
     balanceWord: string;
     maxWord: string;
+    useFreeTicket: string;
     buyErrors: {
       insufficientBalance: string;
       itemNotOpen: string;
@@ -348,6 +349,9 @@ export interface Strings {
     toppedUpWord: string;
     loading: string;
     loadError: string;
+    freeTicketsLabel: string;
+    rewardRule: string;
+    progressLabel: string;
     anonymous: string;
   };
   topup: {
