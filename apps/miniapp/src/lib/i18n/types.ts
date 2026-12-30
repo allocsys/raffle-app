@@ -140,6 +140,8 @@ export interface Strings {
     refundedBody: string;
     replayReveal: string;
     youWon: string;
+    partialSale: string;
+    ticketsSold: string;
   };
   wallet: {
     balance: string;
@@ -473,6 +475,7 @@ export interface Strings {
     drawIn: string;
     statusOpen: string;
     statusWon: string;
+    statusDrawn: string;
     statusLost: string;
     statusRefunded: string;
     statusPending: string;

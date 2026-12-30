@@ -158,3 +158,13 @@ describe("normalizeMyTickets (proposed contract)", () => {
     expect(normalizeMyTickets({ tickets: "nope" })).toEqual([]);
   });
 });
+
+describe("normalizeMyTickets outcome", () => {
+  it("never shows a losing ticket as won", () => {
+    const row = (outcome: string, status: string) =>
+      normalizeMyTickets({ tickets: [{ item: { id: "a", status }, quantity: 1, outcome }] })[0]?.status;
+    expect(row("lost", "completed")).toBe("lost");
+    expect(row("won", "rerolled")).toBe("won");
+    expect(row("active", "open")).toBe("open");
+  });
+});

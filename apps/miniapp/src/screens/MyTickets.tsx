@@ -58,10 +58,13 @@ export function MyTickets({ onSelectItem, onNavigateToFeed, onViewDraw }: MyTick
   const statusLabel = (status: string): { text: string; color: string } => {
     switch (status) {
       case "won":
-      case "completed":
         return { text: strings.myTickets.statusWon, color: "var(--teal)" };
       case "lost":
         return { text: strings.myTickets.statusLost, color: "var(--text-3)" };
+      case "completed":
+      case "rerolled":
+        // Settled, but the server sent no outcome: never claim a win.
+        return { text: strings.myTickets.statusDrawn, color: "var(--text-3)" };
       case "refunded":
         return { text: strings.myTickets.statusRefunded, color: "var(--coral)" };
       case "pending":
@@ -178,7 +181,7 @@ export function MyTickets({ onSelectItem, onNavigateToFeed, onViewDraw }: MyTick
                     </>
                   )}
                 </div>
-                {onViewDraw && ["won", "lost", "completed", "drawn", "settled"].includes(entry.status) && (
+                {onViewDraw && ["won", "lost", "completed", "rerolled", "drawn", "settled"].includes(entry.status) && (
                   <button
                     onClick={(e) => { e.stopPropagation(); haptic("tap"); onViewDraw(entry.itemId); }}
                     style={{ alignSelf: "flex-start", background: "none", border: "1px solid var(--hairline)", borderRadius: 100, padding: "6px 14px", minHeight: 36, fontSize: 12, fontWeight: 700, color: "var(--gold)", cursor: "pointer" }}

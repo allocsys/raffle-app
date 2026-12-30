@@ -472,6 +472,12 @@ export interface MyTicketEntry {
   priceUsd?: number;
 }
 
+/** The server's per-user outcome wins over the item's status: a finished item is not a win. */
+function ticketStatus(outcome: unknown, itemStatus: string): string {
+  if (outcome === "won" || outcome === "lost" || outcome === "refunded") return outcome;
+  return itemStatus;
+}
+
 /**
  * Proposed contract (needs Charlie): GET /api/me/tickets ->
  * { tickets: [{ itemId, itemTitle, imageUrl?, status, endsAt,
@@ -510,7 +516,7 @@ export function normalizeMyTickets(data: unknown): MyTicketEntry[] {
       itemId,
       itemTitle: String(entry.itemTitle ?? entry.title ?? nested.title ?? ""),
       imageUrl: str(entry.imageUrl) ?? str(nested.imageUrl),
-      status: String(entry.status ?? nested.status ?? "open"),
+      status: ticketStatus(entry.outcome, String(entry.status ?? nested.status ?? "open")),
       endsAt: endsAtRaw != null ? num(endsAtRaw) || undefined : undefined,
       ticketNumbers: numbers,
       quantity: Math.max(num(entry.quantity, numbers.length), numbers.length),
