@@ -178,3 +178,14 @@ describe("templates EN/FA + masked winner", () => {
     expect(CHANNEL_POST_MAX_ATTEMPTS).toBe(5);
   });
 });
+
+describe("live post waits for a scheduled start", () => {
+  it("holds the post until the item has started", () => {
+    expect(shouldPostEvent(input({ startsAt: new Date(NOW.getTime() + 3600_000) }))).toEqual({
+      ok: false,
+      reason: "not_started",
+    });
+    expect(shouldPostEvent(input({ startsAt: NOW })).ok).toBe(true);
+    expect(shouldPostEvent(input({ startsAt: null })).ok).toBe(true);
+  });
+});
