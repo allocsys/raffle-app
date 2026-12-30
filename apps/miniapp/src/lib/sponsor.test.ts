@@ -418,9 +418,9 @@ describe("validateCampaignForm", () => {
 
 describe("escrow validation", () => {
   it("manual receipt required, note bounded", () => {
-    expect(validateManualEscrow("TXN-123", "")).toEqual([]);
-    expect(validateManualEscrow("  ", "")).toEqual(["receipt"]);
-    expect(validateManualEscrow("x".repeat(121), "y".repeat(501))).toEqual(["receipt", "note"]);
+    expect(validateManualEscrow("TXN-123")).toEqual([]);
+    expect(validateManualEscrow("  ")).toEqual(["receipt"]);
+    expect(validateManualEscrow("x".repeat(121))).toEqual(["receipt"]);
   });
 
   it("wallet balance check", () => {

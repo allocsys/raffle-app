@@ -1569,7 +1569,6 @@ function EscrowPanel({
 }) {
   const [method, setMethod] = useState<"wallet" | "manual">("wallet");
   const [receipt, setReceipt] = useState("");
-  const [note, setNote] = useState("");
   const [errors, setErrors] = useState<Set<string>>(new Set());
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
@@ -1582,7 +1581,7 @@ function EscrowPanel({
 
   async function submit() {
     if (method === "manual") {
-      const errs = validateManualEscrow(receipt, note);
+      const errs = validateManualEscrow(receipt);
       if (errs.length > 0) {
         setErrors(new Set(errs));
         haptic("warning");
@@ -1603,7 +1602,7 @@ function EscrowPanel({
         body:
           method === "wallet"
             ? { method: "wallet" }
-            : { method: "manual", receiptReference: receipt.trim(), note: note.trim() || undefined },
+            : { method: "manual", receiptReference: receipt.trim() },
       });
       if (res.status === 404 || res.status === 501) {
         onUnavailable();
@@ -1702,19 +1701,6 @@ function EscrowPanel({
               style={inputStyle}
             />
             <span style={{ fontSize: 11, color: "var(--text-3)" }}>{t.escrowReceiptHint}</span>
-          </Field>
-          <Field
-            id={`escrow-note-${campaign.id}`}
-            label={`${t.escrowNote} (${t.optionalWord})`}
-            error={errors.has("note") ? t.errNote : undefined}
-          >
-            <input
-              id={`escrow-note-${campaign.id}`}
-              value={note}
-              aria-invalid={errors.has("note")}
-              onChange={(e) => setNote(e.target.value)}
-              style={inputStyle}
-            />
           </Field>
         </>
       )}

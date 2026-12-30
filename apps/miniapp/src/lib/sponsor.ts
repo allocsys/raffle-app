@@ -654,13 +654,12 @@ export function validateCampaignForm(
   return errors.length === 0 ? { ok: true, tags } : { ok: false, errors };
 }
 
-export type EscrowFormError = "receipt" | "note" | "balance";
+export type EscrowFormError = "receipt" | "balance";
 
-export function validateManualEscrow(receiptReference: string, note: string): EscrowFormError[] {
+export function validateManualEscrow(receiptReference: string): EscrowFormError[] {
   const errors: EscrowFormError[] = [];
   const receipt = receiptReference.trim();
   if (!receipt || receipt.length > 120) errors.push("receipt");
-  if (note.trim().length > 500) errors.push("note");
   return errors;
 }
 

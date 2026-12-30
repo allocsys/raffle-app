@@ -576,7 +576,6 @@ export interface Strings {
     escrowInsufficient: string;
     escrowReceipt: string;
     escrowReceiptHint: string;
-    escrowNote: string;
     escrowPayWallet: string;
     escrowSubmitManual: string;
     escrowSubmitting: string;
@@ -584,7 +583,6 @@ export interface Strings {
     escrowSuccessManual: string;
     escrowFailed: string;
     errReceipt: string;
-    errNote: string;
     shareTitle: string;
     shareLinkLabel: string;
     copyLink: string;
