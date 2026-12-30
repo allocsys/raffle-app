@@ -17,6 +17,12 @@ Test locally with `npx wrangler@4 dev --test-scheduled`, then open
 
 Check it under Workers > raffle-ping > Observability.
 
+Pause it (let the Render backend sleep): Workers > raffle-ping > Settings >
+Variables, set `PAUSED` to `true`. Set back to `false` to resume. No
+redeploy needed for dashboard changes; editing `wrangler.jsonc` needs one.
+While paused, deadline draws/refunds wait for the next real request to wake
+the backend.
+
 Render gives each workspace 750 free instance hours a month, and one service
 kept awake uses up to 744. A second free web service in the same workspace
 would exhaust them. Delete this Worker after moving to a paid plan.

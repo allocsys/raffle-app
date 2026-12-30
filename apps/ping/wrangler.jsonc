@@ -15,7 +15,9 @@
 
   // Public health check URL, not a secret.
   "vars": {
-    "TARGET_URL": "https://raffle-backend-3h3i.onrender.com/healthz"
+    "TARGET_URL": "https://raffle-backend-3h3i.onrender.com/healthz",
+    // Pause switch: "true" stops pinging, Render backend sleeps.
+    "PAUSED": "false"
   },
 
   "observability": {
