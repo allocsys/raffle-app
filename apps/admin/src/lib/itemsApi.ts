@@ -215,8 +215,13 @@ export async function setListingFeatured(
 }
 
 /** POST /api/admin/items/:id/clone — fresh copy, new draw seed, 0 sold. */
-export async function cloneListing(token: string, id: string): Promise<Listing> {
-  const res = await apiFetch(`/api/admin/items/${id}/clone`, { method: "POST", token, body: {} });
+export async function cloneListing(token: string, id: string, idempotencyKey: string): Promise<Listing> {
+  const res = await apiFetch(`/api/admin/items/${id}/clone`, {
+    method: "POST",
+    token,
+    body: {},
+    headers: { "Idempotency-Key": idempotencyKey },
+  });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(extractMessage(data, "Couldn't clone listing."));
   return toListing(data.item as RawItem);

@@ -646,6 +646,10 @@ adminItemsRoute.post("/:id/clone", requireAdminAuth(), async (c) => {
   );
   if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
   const body = parsedBody.body;
+  const key = c.req.header("Idempotency-Key") ?? null;
+  if (key !== null && !isValidIdempotencyKey(key)) {
+    return c.json({ error: "invalid_idempotency_key" }, 400);
+  }
   const sql = db(c);
   const [source] = await sql<ItemRow[]>`select ${itemColumns(sql)} from items where id = ${id}`;
   if (!source) return c.json({ error: "not_found" }, 404);
@@ -689,17 +693,26 @@ adminItemsRoute.post("/:id/clone", requireAdminAuth(), async (c) => {
     price.usd,
   );
   const item = await sql.begin(async (tx) => {
+    // A retried or double-tapped clone returns the first copy.
+    if (key !== null) {
+      await tx`select pg_advisory_xact_lock(hashtext(${"item-create:" + key}))`;
+      const [existing] = await tx<ItemRow[]>`
+        select ${itemColumns(tx)} from items where create_idempotency_key = ${key}`;
+      if (existing) return existing;
+    }
     const [created] = await tx<ItemRow[]>`
       insert into items (
         title, description, image_url, value_usd, ticket_price_usd, margin_pct,
         ticket_count, reroll_threshold, ends_at, draw_seed_hash, draw_seed_secret,
-        category, tags, is_featured, featured_at, starts_at, ticket_price_toman
+        category, tags, is_featured, featured_at, starts_at, ticket_price_toman,
+        create_idempotency_key
       ) values (
         ${title}, ${source.description}, ${source.image_url}, ${source.value_usd},
         ${price.usd}, ${source.margin_pct},
         ${ticketCount}, ${requiredTicketCount(valueUsd, price.usd)}, ${endsAt}, ${seedHash}, ${seed},
         ${source.category}, ${source.tags ?? []}::text[], ${isFeatured},
-        ${isFeatured ? new Date() : null}, ${startsAt}, ${price.toman}
+        ${isFeatured ? new Date() : null}, ${startsAt}, ${price.toman},
+        ${key}
       )
       returning ${itemColumns(tx)}
     `;

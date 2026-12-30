@@ -47,4 +47,27 @@ suite("item create idempotency (Postgres integration)", () => {
     expect(b).toBe(a);
     expect(await create(`${tag}-two`)).not.toBe(a);
   });
+
+  it("a repeated clone key returns the first copy", async () => {
+    const post = async (path: string, body: object, key?: string) => {
+      const headers = {
+        ...(await adminHeaders(adminId, env)),
+        ...(key ? { "Idempotency-Key": key } : {}),
+      };
+      const res = await request(env, path, { ...jsonInit(body, headers), method: "POST" });
+      expect(res.status).toBe(201);
+      return (res.json.item as { id: string }).id;
+    };
+    const source = await post("/api/admin/items", {
+      title: tag,
+      valueUsd: 100,
+      marginPct: 15,
+      endsAt: new Date(Date.now() + 86_400_000).toISOString(),
+    });
+    const clone = (key: string) => post(`/api/admin/items/${source}/clone`, { title: tag }, key);
+    const [a, b] = await Promise.all([clone(`${tag}-clone`), clone(`${tag}-clone`)]);
+    expect(b).toBe(a);
+    expect(a).not.toBe(source);
+    expect(await clone(`${tag}-clone-2`)).not.toBe(a);
+  });
 });
