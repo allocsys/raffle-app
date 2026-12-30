@@ -18,6 +18,7 @@ const strings: Strings = {
     retry: "تلاش مجدد",
     loading: "در حال بارگذاری",
     primaryNav: "ناوبری اصلی",
+    screenError: "مشکلی در این صفحه پیش آمد.",
   },
   tabs: { feed: "خانه", watchlist: "علاقه‌مندی‌ها", tickets: "بلیت‌های من", wallet: "کیف پول", profile: "پروفایل" },
   feed: {

@@ -45,7 +45,8 @@ interface DrawData {
   winnerFirstName: string | null;
   seed?: string;
   seedHash?: string;
-  transcript?: string;
+  // jsonb on the backend, so it arrives as an object -- never render it directly as a React child.
+  transcript?: Record<string, unknown>;
 }
 
 export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
@@ -204,9 +205,6 @@ export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
         {data.seedHash && (
           <FactRow label={strings.draw.seedHash} value={<Ltr mono>{data.seedHash}</Ltr>} mono />
         )}
-        {data.transcript && (
-          <FactRow label={strings.draw.transcript} value={<Ltr mono>{data.transcript}</Ltr>} mono />
-        )}
       </div>
 
       <button
@@ -225,6 +223,27 @@ export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
             </>
           ) : null}
         </p>
+      )}
+      {showVerify && data.transcript && (
+        <div style={{ width: "100%" }}>
+          <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: "0 0 4px" }}>{strings.draw.transcript}</p>
+          <pre
+            dir="ltr"
+            style={{
+              margin: 0,
+              padding: 12,
+              background: "var(--surface-1)",
+              borderRadius: "var(--radius-sm)",
+              fontFamily: "var(--font-mono)",
+              fontSize: 11,
+              textAlign: "left",
+              whiteSpace: "pre-wrap",
+              wordBreak: "break-all",
+            }}
+          >
+            {JSON.stringify(data.transcript)}
+          </pre>
+        </div>
       )}
 
       {isMyWin && onShareWin && (
