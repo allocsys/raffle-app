@@ -167,6 +167,16 @@ export interface Strings {
       firstChargeBonus: string;
       withdrawal: string;
       topupManual: string;
+      referralTierBonus: string;
+      referralTierClawback: string;
+      withdrawalHold: string;
+      withdrawalRefund: string;
+      adminAdjustment: string;
+      escrowHold: string;
+      escrowRelease: string;
+      escrowPayout: string;
+      sponsorShare: string;
+      listingFee: string;
     };
     manualTopUp: string;
     manualTopUpDesc: string;
@@ -248,6 +258,7 @@ export interface Strings {
     usdHeldWord: string;
     rialPayoutWord: string;
     withdrawCurrencyLabel: string;
+    usdLabel: string;
     invalidRialAmount: string;
     minRialWithdrawal: string;
     markAllRead: string;

@@ -222,11 +222,8 @@ manual withdrawals/KYC, animations always on, Persian + English copy.
 - [x] Tier by referred active buyers: Bronze/Silver/Gold thresholds in
       admin settings; reward = % of referred users' ticket spend credited
       as bonus (spend-only, never withdrawable, existing bonus rule).
-- [ ] Credit at ticket purchase, exactly-once per purchase (idempotency
-      key from purchase id), reversal if purchase refunded (draw refund
-      path claws back unspent bonus; spent bonus = platform loss, capped
-      by tier %). [Helper landed; refund-path call + withdrawable
-      exclusion wire-up pending waley — E5/E6 report.]
+- [x] Credit at ticket purchase, refund clawback and withdrawable
+      exclusion are wired. Superseded by the free-ticket referral reward (#158).
 - [x] Self-referral and circular referral blocked; sponsor self-buy rule
       unchanged; leaderboard shows tier badges.
 - [x] Admin settings: tier thresholds + percents, defaults conservative

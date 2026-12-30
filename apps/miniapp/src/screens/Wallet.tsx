@@ -97,7 +97,17 @@ type TxType =
   | "referral_bonus"
   | "first_charge_bonus"
   | "withdrawal"
-  | "topup_manual";
+  | "topup_manual"
+  | "referral_tier_bonus"
+  | "referral_tier_clawback"
+  | "withdrawal_hold"
+  | "withdrawal_refund"
+  | "admin_adjustment"
+  | "escrow_hold"
+  | "escrow_release"
+  | "escrow_payout"
+  | "sponsor_share"
+  | "listing_fee";
 
 interface Transaction {
   id: string;
@@ -137,6 +147,26 @@ function txLabel(type: TxType, txType: Strings["wallet"]["txType"]): string {
       return txType.withdrawal;
     case "topup_manual":
       return txType.topupManual;
+    case "referral_tier_bonus":
+      return txType.referralTierBonus;
+    case "referral_tier_clawback":
+      return txType.referralTierClawback;
+    case "withdrawal_hold":
+      return txType.withdrawalHold;
+    case "withdrawal_refund":
+      return txType.withdrawalRefund;
+    case "admin_adjustment":
+      return txType.adminAdjustment;
+    case "escrow_hold":
+      return txType.escrowHold;
+    case "escrow_release":
+      return txType.escrowRelease;
+    case "escrow_payout":
+      return txType.escrowPayout;
+    case "sponsor_share":
+      return txType.sponsorShare;
+    case "listing_fee":
+      return txType.listingFee;
     default:
       return type;
   }
@@ -1282,7 +1312,7 @@ export function Wallet({ onStarsComplete, initialSheet, onInitialSheetUsed }: Wa
                 <div style={{ display: "flex", gap: 8 }} role="group" aria-label={strings.wallet.withdrawCurrencyLabel}>
                   {(
                     [
-                      ["USD", "USD"],
+                      ["USD", strings.wallet.usdLabel],
                       ["IRR", strings.wallet.rialTopUp],
                     ] as const
                   ).map(([id, label]) => (
@@ -1388,7 +1418,7 @@ export function Wallet({ onStarsComplete, initialSheet, onInitialSheetUsed }: Wa
                   max={Math.max(10, Math.floor(withdrawableUsd))}
                   step={1}
                   disabled={withdrawableUsd < 10}
-                  format={(n) => `$${n}`}
+                  format={(n) => `$${formatGrouped(n, language)}`}
                   onChange={(n) => { setWithdrawAmount(String(n)); setWithdrawError(null); }}
                 />
                 <div style={{ display: "flex", gap: 8 }}>
