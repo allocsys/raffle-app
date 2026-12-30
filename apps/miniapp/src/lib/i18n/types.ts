@@ -371,7 +371,6 @@ export interface Strings {
     manualIntro: string;
     amountUsdLabel: string;
     methodLabel: string;
-    bankTransfer: string;
     cryptoTransfer: string;
     otherMethod: string;
     receiptReference: string;

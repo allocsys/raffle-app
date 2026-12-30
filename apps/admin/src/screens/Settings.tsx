@@ -599,7 +599,8 @@ export function Settings() {
             Shown to users as plain text in the matching top-up sheet. Leave a field blank to
             hide it (users then see the generic support-instructions note).
           </p>
-          {PAYMENT_INSTRUCTION_KEYS.map((key) => (
+          {/* Bank transfers go through the toman form, which shows the irr text. */}
+          {PAYMENT_INSTRUCTION_KEYS.filter((k) => k !== "bank_transfer").map((key) => (
             <Field key={key} label={PAYMENT_INSTRUCTION_LABELS[key]}>
               <textarea
                 value={instructionInputs[key]}

@@ -1053,6 +1053,8 @@ export function Wallet({ onStarsComplete, initialSheet, onInitialSheetUsed }: Wa
                 onClick={() => {
                   haptic("tap");
                   setStarsError(null);
+                  // Keep the prefilled amount at or above the minimum.
+                  setStarsAmount((v) => (Number(v) < starsMin ? String(starsMin) : v));
                   setTopUpStep("stars-amount");
                 }}
               />

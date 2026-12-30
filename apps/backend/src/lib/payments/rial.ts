@@ -11,7 +11,7 @@
 // All math is BigInt rational arithmetic on the decimal rate string exactly as
 // stored in Postgres numeric(12,2); no float ever touches a rial amount or rate.
 
-export const MIN_AMOUNT_RIAL = 100_000n; // minimum deposit: 100,000 rials = 10,000 toman
+export const MIN_AMOUNT_RIAL = 100_000n; // hard floor only; the deposit minimum is platform_settings.min_deposit_toman
 export const MIN_WITHDRAWAL_RIAL = 10_000_000n; // minimum withdrawal: 1,000,000 toman
 export const MAX_AMOUNT_RIAL = 1_000_000_000_000n; // 10^12 rial
 /** numeric(12,2) capacity in cents: 9,999,999,999.99 USD. */
