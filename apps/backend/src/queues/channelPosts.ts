@@ -38,8 +38,8 @@ export function channelPostDeepLink(
 export function normalizeLanguage(value: unknown): ChannelPostLanguage {
   return value === "fa" ? "fa" : "en";
 }
-/** Masked winner: first name + first letter of username only (stricter than
- *  winners.ts full @username; channel audience is public). Never telegram id. */
+/** Masked winner: first name + first letter of username only. Used by
+ *  channel posts and the winners list. Never telegram id. */
 export function maskWinnerName(
   firstName: string | null | undefined,
   username: string | null | undefined,

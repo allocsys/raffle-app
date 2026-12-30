@@ -10,7 +10,6 @@ import type { AppEnv } from "@/lib/appEnv";
 const KNOWN_APP_ORIGINS = [
   "https://raffle-app-8uts.onrender.com",
   "https://raffle-miniapp.onrender.com",
-  "https://raffle-admin-y19o.onrender.com",
   "https://raffle-backend-3h3i.onrender.com",
 ];
 

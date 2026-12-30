@@ -14,6 +14,34 @@ import { dispatchOutboxSoon, enqueueNotification } from "@/lib/outbox";
 import { classifyTelegramError, telegramFetch, telegramPacer } from "@/lib/telegramDelivery";
 import { recordChannelPostOptOutsForSponsor } from "../queues/channelPosts";
 
+const BOT_TEXT = {
+  en: {
+    campaign: "Open the raffle campaign below to buy tickets.",
+    campaignButton: "Open campaign",
+    welcome: "Welcome to Spinlet! Tap below to browse items and enter to win.",
+    openButton: "Open Spinlet",
+    invalidTopup: "This top-up request is no longer valid.",
+    wrongAccount: "This top-up request does not match your account.",
+    expired: "This invoice has expired. Please create a new top-up.",
+  },
+  fa: {
+    campaign: "برای خرید بلیت، کمپین قرعه‌کشی را از دکمه زیر باز کنید.",
+    campaignButton: "باز کردن کمپین",
+    welcome: "به Spinlet خوش آمدید! برای دیدن جایزه‌ها و شرکت در قرعه‌کشی، دکمه زیر را بزنید.",
+    openButton: "باز کردن Spinlet",
+    invalidTopup: "این درخواست افزایش موجودی دیگر معتبر نیست.",
+    wrongAccount: "این درخواست افزایش موجودی متعلق به حساب شما نیست.",
+    expired: "این صورت‌حساب منقضی شده است. لطفاً دوباره درخواست دهید.",
+  },
+} as const;
+
+async function botText(sql: ReturnType<typeof createDbClient>, telegramId: number) {
+  const [user] = await sql<{ language: string | null }[]>`
+    select language from users where telegram_id = ${telegramId}
+  `;
+  return BOT_TEXT[effectiveLanguage(user?.language)];
+}
+
 // Thin bot: /start (+ referral attribution), Stars pre-checkout + successful_payment.
 // Webhook authenticity: Telegram secret_token header, validated by grammy
 // (createBotWebhookHandler fails closed when TELEGRAM_WEBHOOK_SECRET is unset).
@@ -72,15 +100,16 @@ export function createBot(env: Env) {
     // attributeReferral validates the referrer exists and the user is genuinely new;
     // a bad code no longer breaks /start with an FK violation.
     const payload = ctx.match?.toString() ?? "";
+    const text = await botText(sql, from.id);
     if (payload.startsWith("campaign_")) {
       // Raffle Hub share link: open the Mini App on the campaign item.
       const itemId = payload.slice("campaign_".length);
-      await ctx.reply("Open the raffle campaign below to buy tickets.", {
+      await ctx.reply(text.campaign, {
         reply_markup: {
           inline_keyboard: [
             [
               {
-                text: "Open campaign",
+                text: text.campaignButton,
                 web_app: { url: `${env.MINIAPP_ORIGIN}?startapp=campaign_${itemId}` },
               },
             ],
@@ -91,9 +120,9 @@ export function createBot(env: Env) {
     }
     if (payload) await attributeReferral(sql, from.id, payload);
 
-    await ctx.reply("Welcome to Spinlet! Tap below to browse items and enter to win.", {
+    await ctx.reply(text.welcome, {
       reply_markup: {
-        inline_keyboard: [[{ text: "Open Spinlet", web_app: { url: env.MINIAPP_ORIGIN } }]],
+        inline_keyboard: [[{ text: text.openButton, web_app: { url: env.MINIAPP_ORIGIN } }]],
       },
     });
   });
@@ -105,8 +134,9 @@ export function createBot(env: Env) {
       select ${topupColumns(sql)} from wallet_topup_requests
       where provider_ref = ${query.invoice_payload} and method = 'stars'
     `;
+    const text = await botText(sql, query.from.id);
     if (!request) {
-      await ctx.answerPreCheckoutQuery(false, "This top-up request is no longer valid.");
+      await ctx.answerPreCheckoutQuery(false, text.invalidTopup);
       return;
     }
     const binding = validateStarsBinding(
@@ -118,14 +148,11 @@ export function createBot(env: Env) {
       },
     );
     if (!binding.ok) {
-      await ctx.answerPreCheckoutQuery(false, "This top-up request does not match your account.");
+      await ctx.answerPreCheckoutQuery(false, text.wrongAccount);
       return;
     }
     if (request.expires_at && new Date(request.expires_at).getTime() <= Date.now()) {
-      await ctx.answerPreCheckoutQuery(
-        false,
-        "This invoice has expired. Please create a new top-up.",
-      );
+      await ctx.answerPreCheckoutQuery(false, text.expired);
       return;
     }
     await ctx.answerPreCheckoutQuery(true);

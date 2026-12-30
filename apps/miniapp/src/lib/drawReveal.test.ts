@@ -36,6 +36,8 @@ describe("winner masking", () => {
   it("masks like the winners wall", () => {
     expect(maskWinnerName("Sara Ahmadi")).toBe("Sara A.");
     expect(maskWinnerName("12345")).toBe("");
+    expect(maskWinnerName("Sara Ahmadi (@sara_k)")).toBe("Sara A. (@s***)");
+    expect(maskWinnerName("Sara (@s***)")).toBe("Sara (@s***)");
     expect(maskedWinnerLabel({ winnerFirstName: "Sara Ahmadi" }, "A player")).toBe("Sara A.");
     expect(maskedWinnerLabel({ winnerUsername: "sara_ahmadi" }, "A player")).toBe("@sar•••");
     expect(maskedWinnerLabel({ winnerUsername: "12345" }, "A player")).toBe("A player");

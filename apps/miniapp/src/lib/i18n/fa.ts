@@ -465,6 +465,7 @@ const strings: Strings = {
     styleWord: "سبک کارت",
   },
   myTickets: {
+    loadMore: "نمایش بیشتر",
     title: "بلیت‌های من",
     subtitle: "همه قرعه‌کشی‌هایی که در آن‌ها شرکت کرده‌اید",
     emptyHeadline: "هنوز بلیتی ندارید",

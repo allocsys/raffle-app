@@ -184,7 +184,8 @@ describe("campaign quote (corrected threshold)", () => {
       id: "1", title: "A", prizeUsd: 100, ticketCount: 130, thresholdTickets: 100, escrowAmountUsd: 100,
     })!;
     expect(resolveCampaignQuote(withQuote)?.derived).toBe(false);
-    const bare = normalizeCampaign({ id: "2", title: "B", prizeUsd: 100 })!;
+    expect(resolveCampaignQuote(normalizeCampaign({ id: "4", title: "D", prizeUsd: 100 })!)).toBeNull();
+    const bare = normalizeCampaign({ id: "2", title: "B", prizeUsd: 100, ticketPriceUsd: 1 })!;
     const resolved = resolveCampaignQuote(bare)!;
     expect(resolved.derived).toBe(true);
     expect(resolved.thresholdTickets).toBe(100);

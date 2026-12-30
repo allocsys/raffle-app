@@ -76,7 +76,7 @@ activityRoute.get("/tickets", requireAuth("read"), async (c) => {
   const sql = db(c);
   type Row = ItemRow & {
     quantity: string;
-    free_count: string;
+    spent_usd: string;
     ticket_numbers: number[];
     first_purchased_at: Date;
     last_purchased_at: Date;
@@ -90,8 +90,8 @@ activityRoute.get("/tickets", requireAuth("read"), async (c) => {
       array_agg(t.ticket_number order by t.ticket_number) as ticket_numbers,
       min(t.created_at) as first_purchased_at, max(t.created_at) as last_purchased_at,
       d.status as draw_status, d.winner_user_id,
-      (select count(*) from wallet_transactions w where w.user_id = ${me}
-        and w.type = 'ticket_purchase' and w.reference_id = i.id and w.amount_usd = 0) as free_count,
+      (select coalesce(-sum(w.amount_usd), 0) from wallet_transactions w where w.user_id = ${me}
+        and w.type = 'ticket_purchase' and w.reference_id = i.id) as spent_usd,
       to_char(max(t.created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_ts
     from tickets t
     join items i on i.id = t.item_id
@@ -115,10 +115,7 @@ activityRoute.get("/tickets", requireAuth("read"), async (c) => {
       item: toItemResponse(r),
       quantity: Number(r.quantity),
       ticketNumbers: r.ticket_numbers,
-      totalSpentUsd:
-        Math.round(
-          (Number(r.quantity) - Number(r.free_count ?? 0)) * Number(r.ticket_price_usd) * 100,
-        ) / 100,
+      totalSpentUsd: Math.round(Number(r.spent_usd) * 100) / 100,
       outcome:
         r.status === "refunded"
           ? "refunded"

@@ -45,7 +45,8 @@ drawRoute.get("/:itemId/draw", requireAuth("read"), async (c) => {
     ticketsSold: draw.tickets_sold,
     winningTicketNumber: draw.winning_ticket_number,
     isWinner: draw.is_winner,
-    winnerUsername: draw.winner_username,
+    // Only the start of the handle leaves the server.
+    winnerUsername: draw.winner_username?.slice(0, 3) ?? null,
     winnerFirstName: draw.winner_first_name,
     seed: resolved ? draw.seed : undefined,
     seedHash: draw.seed_hash,

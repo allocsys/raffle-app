@@ -11,6 +11,7 @@ import {
   WINNERS_CACHE_TTL_MS,
   jsonWithEtag,
 } from "@/lib/displayCache";
+import { maskWinnerName } from "../../queues/channelPosts";
 
 export const winnersRoute = new Hono<AppEnv>();
 
@@ -88,13 +89,7 @@ winnersRoute.get("/", requireAuth("read"), async (c) => {
         itemImageUrl: displayImageUrl(w.item_image_url, w.sponsor_username) ?? undefined,
         itemValueUsd: Number(w.item_value_usd),
         winningTicketNumber: w.winning_ticket_number,
-        winnerName: w.winner_first_name
-          ? w.winner_username
-            ? `${w.winner_first_name} (@${w.winner_username})`
-            : w.winner_first_name
-          : w.winner_username
-            ? `@${w.winner_username}`
-            : "Winner",
+        winnerName: maskWinnerName(w.winner_first_name, w.winner_username),
         completedAt: w.completed_at ? new Date(w.completed_at).getTime() : undefined,
         sponsor: w.sponsor_username
           ? { username: w.sponsor_username, channelTitle: w.sponsor_title }

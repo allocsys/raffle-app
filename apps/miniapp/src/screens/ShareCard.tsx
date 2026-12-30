@@ -10,8 +10,10 @@
 // otherwise downloaded as PNG, otherwise text/clipboard fallback. Item image
 // is drawn with crossOrigin="anonymous"; if CORS/taint blocks it, the export
 // still succeeds with a placeholder panel instead of failing.
+import { apiFetch } from "@/lib/api";
 import { mediaUrl } from "@/lib/apiBase";
-import { useState } from "react";
+import { normalizeReferral } from "@/lib/contracts";
+import { useEffect, useState } from "react";
 import { IconPhoto, IconTrophy } from "@tabler/icons-react";
 import { ItemImage } from "@/components/ItemCard";
 import { useLanguage, OddsText } from "@/lib/i18n";
@@ -172,8 +174,25 @@ export function ShareCard({ variant, itemTitle, imageUrl, oddsDenominator, onBac
   const [exporting, setExporting] = useState(false);
   const [style, setStyle] = useState<ShareCardStyle>(isWin ? "teal" : "gold");
 
+  // Fetched ahead of the tap: navigator.share needs the user gesture to be fresh.
+  const [link, setLink] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch("/api/referral")
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = normalizeReferral(await res.json());
+        if (!cancelled) setLink(data.referralLink);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   async function handleShare() {
-    const text = `${isWin ? strings.share.winCaption : strings.share.purchaseCaption}: ${itemTitle}`;
+    const caption = `${isWin ? strings.share.winCaption : strings.share.purchaseCaption}: ${itemTitle}`;
+    const text = link ? `${caption}\n${link}` : caption;
     setExporting(true);
     try {
       const blob = await renderShareCardPng({

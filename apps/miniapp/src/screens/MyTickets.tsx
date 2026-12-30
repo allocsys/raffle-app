@@ -24,12 +24,40 @@ type LoadState = "loading" | "ready" | "error" | "unavailable";
 // replayed skeleton -> cards and the layout jumped. Cached entries render
 // instantly in place; the fetch refreshes silently behind them.
 let cachedEntries: MyTicketEntry[] | null = null;
+let cachedCursor: string | null = null;
+
+const readCursor = (body: unknown): string | null => {
+  const next = (body as { nextCursor?: unknown } | null)?.nextCursor;
+  return typeof next === "string" && next ? next : null;
+};
 
 export function MyTickets({ onSelectItem, onNavigateToFeed, onViewDraw }: MyTicketsProps) {
   const { strings } = useLanguage();
   const [state, setState] = useState<LoadState>(cachedEntries ? "ready" : "loading");
   const [entries, setEntries] = useState<MyTicketEntry[]>(cachedEntries ?? []);
   const [reloadKey, setReloadKey] = useState(0);
+  const [cursor, setCursor] = useState<string | null>(cachedCursor);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const loadMore = async () => {
+    if (!cursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const res = await apiFetch(`/api/me/tickets?cursor=${encodeURIComponent(cursor)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const body: unknown = await res.json();
+      const more = normalizeMyTickets(body);
+      setEntries((prev) => {
+        const seen = new Set(prev.map((e) => e.itemId));
+        return [...prev, ...more.filter((e) => !seen.has(e.itemId))];
+      });
+      setCursor(readCursor(body));
+    } catch {
+      // The button stays, so the person can try again.
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -42,8 +70,11 @@ export function MyTickets({ onSelectItem, onNavigateToFeed, onViewDraw }: MyTick
           return;
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const next = normalizeMyTickets(await res.json().catch(() => null));
+        const body: unknown = await res.json().catch(() => null);
+        const next = normalizeMyTickets(body);
         cachedEntries = next;
+        cachedCursor = readCursor(body);
+        setCursor(cachedCursor);
         setEntries(next);
         setState("ready");
       })
@@ -218,6 +249,11 @@ export function MyTickets({ onSelectItem, onNavigateToFeed, onViewDraw }: MyTick
             </div>
           );
         })}
+      {state === "ready" && cursor && (
+        <button className="chip" onClick={() => void loadMore()} disabled={loadingMore} style={{ alignSelf: "center" }}>
+          {strings.myTickets.loadMore}
+        </button>
+      )}
     </div>
   );
 }
