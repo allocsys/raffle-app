@@ -305,6 +305,7 @@ export interface Strings {
     spendingLimits: string;
     ticketsWord: string;
     depositWord: string;
+    limitsSaveError: string;
     ownChannel: string;
     ownChannelSub: string;
   };

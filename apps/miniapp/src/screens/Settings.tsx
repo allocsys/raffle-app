@@ -47,6 +47,7 @@ let profileCache: {
   referral: ReferralSummary | null;
   memberSince: number | null;
   prefs: NotificationPrefs | null;
+  kycStatus?: KycStatus;
 } | null = null;
 
 export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTutorial, onOpenWallet, onAddMoney, onTakeOut }: SettingsProps) {
@@ -54,7 +55,7 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTut
   const usdToTomanRate = usePlatformRate();
   const identity = telegramIdentity(getTelegramUser(), strings.settings.guest);
   const [photoOk, setPhotoOk] = useState(true);
-  const [kycStatus, setKycStatus] = useState<KycStatus | "loading">("loading");
+  const [kycStatus, setKycStatus] = useState<KycStatus | "loading">(profileCache?.kycStatus ?? "loading");
   const [balance, setBalance] = useState<BalanceSnapshot | null>(profileCache?.balance ?? null);
   const [balanceState, setBalanceState] = useState<LoadState>(profileCache?.balance ? "ready" : "loading");
   const [sponsor, setSponsor] = useState<Sponsor | null>(profileCache?.sponsor ?? null);
@@ -72,9 +73,13 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTut
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json().catch(() => null);
-        if (!cancelled) setKycStatus(normalizeKycStatus(data).status);
+        if (cancelled) return;
+        const status = normalizeKycStatus(data).status;
+        setKycStatus(status);
+        profileCache = { ...(profileCache ?? emptyCache()), kycStatus: status };
       })
-      .catch(() => { if (!cancelled) setKycStatus("unknown"); });
+      // A failed refresh keeps the last known status.
+      .catch(() => { if (!cancelled) setKycStatus((s) => (s === "loading" ? "unknown" : s)); });
     apiFetch("/api/wallet")
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -88,7 +93,10 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTut
     apiFetch("/api/sponsor/me")
       .then(async (res) => {
         if (res.status === 404) {
-          if (!cancelled) { setSponsor(null); setSponsorState("ready"); }
+          if (cancelled) return;
+          setSponsor(null);
+          setSponsorState("ready");
+          profileCache = { ...(profileCache ?? emptyCache()), sponsor: null, sponsorState: "ready" };
           return;
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -221,16 +229,18 @@ export function Settings({ onOpenReferral, onOpenKyc, onOpenSponsor, onReplayTut
         </button>
         <div style={{ display: "flex", gap: 10 }}>
           <button className="btn-gold" style={{ flex: 1, minHeight: 48 }} onClick={onAddMoney}>{strings.settings.addMoney}</button>
-          <button className="btn-ghost" style={{ flex: 1, minHeight: 48 }} onClick={onTakeOut}>{strings.settings.takeOut}</button>
+          <button className="btn-ghost" style={{ flex: 1, minHeight: 48, opacity: balance != null && balance.balanceUsd <= 0 ? 0.5 : 1 }} onClick={onTakeOut}
+            disabled={balance != null && balance.balanceUsd <= 0}>{strings.settings.takeOut}</button>
         </div>
       </div>
 
-      {/* Identity check: hidden once verified */}
-      {kycStatus !== "verified" && (
+      {/* Identity check: hidden while loading (no flash) and once verified */}
+      {kycStatus !== "verified" && kycStatus !== "loading" && (
         <div style={card}>
         <MenuRow first
           icon={<IconShieldCheck size={19} stroke={1.75} color="var(--gold-text)" />}
           label={strings.settings.confirmIdentity}
+          subtitle={strings.settings.kycOptional}
           chip={kycChipLabel
             ? <Chip tone={kycStatus === "rejected" ? "coral" : "muted"}>{kycChipLabel}</Chip>
             : <ChipSkeleton />}
@@ -554,7 +564,7 @@ function LimitsSection() {
       haptic("success");
       setSaved(true);
     } catch {
-      setError(strings.settings.limitsLoadError);
+      setError(strings.settings.limitsSaveError);
     } finally {
       setSaving(false);
     }

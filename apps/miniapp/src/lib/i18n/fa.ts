@@ -307,6 +307,7 @@ const strings: Strings = {
     spendingLimits: "سقف خرج کردن",
     ticketsWord: "بلیت",
     depositWord: "واریز",
+    limitsSaveError: "ذخیره نشد. دوباره تلاش کنید.",
     ownChannel: "کانال تلگرام دارم",
     ownChannelSub: "قرعه‌کشی خودتان را برگزار کنید",
   },

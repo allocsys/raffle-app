@@ -457,7 +457,7 @@ function AppInner() {
         {route.screen === "tabs" && renderTabContent()}
         </Suspense>
       </main>
-      {route.screen === "tabs" && <BottomTabBar active={activeTab} onChange={setActiveTab} />}
+      {route.screen === "tabs" && <BottomTabBar active={activeTab} onChange={(tab) => { setWalletSheet(undefined); setActiveTab(tab); }} />}
       {onboardingMode && (
         <Suspense fallback={null}>
           <Onboarding onClose={handleOnboardingClose} />

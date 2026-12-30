@@ -300,6 +300,7 @@ const strings: Strings = {
     spendingLimits: "Spending limits",
     ticketsWord: "Tickets",
     depositWord: "Adding",
+    limitsSaveError: "Couldn't save. Please try again.",
     ownChannel: "I own a Telegram channel",
     ownChannelSub: "Run your own raffles",
   },
