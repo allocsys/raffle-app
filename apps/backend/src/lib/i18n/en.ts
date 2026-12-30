@@ -19,6 +19,14 @@ export const en: LanguagePack = {
       title: "Draw completed (reroll pool)",
       body: `The draw for "${p.title}" is complete. Winning ticket: #${p.ticketNumber}.`,
     }),
+    draw_starting: (p) => ({
+      title: "Draw starting",
+      body: `The draw for "${p.title}" is starting now. Good luck!`,
+    }),
+    draw_refunded_watcher: (p) => ({
+      title: "Draw refunded",
+      body: `"${p.title}" did not reach its required ticket count, so ticket buyers were refunded in full.`,
+    }),
     topup_confirmed: (p) => ({
       title: "Top-up confirmed",
       body: `Your wallet was credited ${formatUsd(p.amountUsd)}.`,

@@ -25,10 +25,11 @@ export const OUTBOX_TIME_BUDGET_MS = 25_000;
 export const OUTBOX_LEASE_MS = 5 * 60_000;
 export const OUTBOX_MAX_ATTEMPTS = 20;
 
-/** Priority lanes, lower = sooner: draw > poll > transactional > broadcast/watchlist. */
+/** Priority lanes, lower = sooner: executeDraw > poll > draw push > transactional > broadcast/watchlist. */
 export const OUTBOX_PRIORITY = {
   executeDraw: 0,
   poll: 10,
+  draw: 15,
   transactional: 20,
   broadcast: 30,
 } as const;
@@ -59,6 +60,7 @@ export function priorityForMessage(message: DrawQueueMessage, notificationType?:
     case "poll_payment_confirmation":
       return OUTBOX_PRIORITY.poll;
     case "send_notification":
+      if (notificationType?.startsWith("draw_")) return OUTBOX_PRIORITY.draw;
       return notificationType === "announcement" ||
         notificationType?.startsWith("marketing") ||
         notificationType?.startsWith("promo") ||

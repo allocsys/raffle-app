@@ -25,6 +25,8 @@ export interface NotificationTemplateParams {
   draw_won: { ticketNumber: number; title: string; valueUsd: number };
   draw_completed: { title: string; ticketNumber: number };
   draw_rerolled: { title: string; ticketNumber: number };
+  draw_starting: TitleParams;
+  draw_refunded_watcher: TitleParams;
   // Fan-out body is prefix + per-buyer ticket count + suffix, built in SQL;
   // see refundNotificationText below.
   topup_confirmed: { amountUsd: number };

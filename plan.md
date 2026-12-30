@@ -197,7 +197,7 @@ manual withdrawals/KYC, animations always on, Persian + English copy.
 - [x] Draw reveal screen: paper-fold winner reveal (mock approved in chat
       28 Dec), winner name masked like winners wall, ticket number,
       confetti-lite, haptic; replayable from winners wall / My Tickets.
-- [ ] Push at draw start + result to ticket holders and watchers
+- [x] Push at draw start + result to ticket holders and watchers
       (existing outbox/Telegram lanes, localized at creation, dedupe keys).
 - [x] States: drawing (spinner, no fake winner), rerolled, refunded
       (reveal explains refund), sold_out early draw. No winner shown

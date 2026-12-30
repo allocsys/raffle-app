@@ -230,16 +230,17 @@ suite("wave1 group B (Postgres integration)", () => {
       select type, status, count(*) as n from notifications
       where metadata->>'itemId' = ${itemId} group by type, status`;
     const total = notes.reduce((sum, r) => sum + Number(r.n), 0);
-    expect(total).toBe(count); // winner + all losers, no 1000 cap
+    expect(total).toBe(count * 2); // E3 start push to all holders + winner/losers result
     expect(notes.filter((r) => r.type === "draw_won").reduce((s, r) => s + Number(r.n), 0)).toBe(1);
     expect(
       notes.filter((r) => r.type === "draw_completed").reduce((s, r) => s + Number(r.n), 0),
     ).toBe(count - 1);
 
-    const [muted] = await sql<{ status: string }[]>`
+    const mutedRows = await sql<{ status: string }[]>`
       select status from notifications
       where metadata->>'itemId' = ${itemId} and user_id = ${start}`;
-    expect(muted?.status).toBe("skipped");
+    expect(mutedRows.length).toBeGreaterThan(0);
+    expect(mutedRows.every((r) => r.status === "skipped")).toBe(true);
 
     const jobs = await sql<{ priority: number; n: string }[]>`
       select o.priority, count(*) as n from outbox_events o
@@ -249,7 +250,7 @@ suite("wave1 group B (Postgres integration)", () => {
       .filter((r) => r.status === "pending")
       .reduce((s, r) => s + Number(r.n), 0);
     expect(jobs).toHaveLength(1);
-    expect(jobs[0]?.priority).toBe(20); // transactional lane
+    expect(jobs[0]?.priority).toBe(15); // E3 draw lane
     expect(Number(jobs[0]?.n)).toBe(pending); // skipped get no job
 
     const [payout] = await sql<{ n: string }[]>`
