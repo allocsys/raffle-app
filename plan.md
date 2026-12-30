@@ -125,6 +125,14 @@ sponsor hub, admin queues and bot checks. Data model and API: see the code and
 - [ ] Later: subscriber giveaways (join-gated), sponsor tiers/badges, campaign
       analytics export, auto-approve trusted sponsors, multi-channel per sponsor.
 
+### Proposed (31 Dec 2026, not approved: do not build without Joe's OK)
+- [ ] Admin Telegram alerts (small): ping admins about new top-ups, withdrawals, KYC and campaign requests, so manual queues don't wait.
+- [ ] Request status timeline (small): top-ups and withdrawals show submitted, in review, done or rejected, with the usual waiting time.
+- [ ] Take a break (small): self-exclusion for 1, 7 or 30 days, blocking deposits and ticket buys, next to the daily limits.
+- [ ] Follow a channel (medium): opt-in notice when a followed sponsor starts a new campaign.
+- [ ] Verify this draw (medium): one tap on the result screen re-checks the seed, hash and winning ticket on the user's device.
+- [ ] Report a problem (medium): send a message from a transaction or raffle to an admin queue, with the reference attached.
+
 ## Campaign scenarios (prepared 27 Dec 2026, from code read)
 
 Existing machinery: item statuses open/drawing/sold_out/completed/rerolled/refunded;
