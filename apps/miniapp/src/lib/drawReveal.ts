@@ -18,7 +18,7 @@ export function finalHourCountdown(msRemaining: number): string | null {
 
 export type DrawRevealState =
   | "drawing" // queued/running/sold_out early draw: spinner, no winner
-  | "reveal" // completed + persisted winning ticket
+  | "reveal" // completed or rerolled + persisted winning ticket
   | "rerolled"
   | "refunded";
 
@@ -29,12 +29,13 @@ export interface DrawOutcomeLike {
 
 export function mapDrawState(data: DrawOutcomeLike | null | undefined): DrawRevealState {
   const status = (data?.status ?? "").toLowerCase();
-  if (status === "rerolled" || status === "reroll") return "rerolled";
+  const hasTicket = data?.winningTicketNumber != null && Number.isFinite(data.winningTicketNumber);
+  // An under-sold ("rerolled") draw still has a real winner once a ticket is persisted.
+  if (status === "rerolled" || status === "reroll") return hasTicket ? "reveal" : "rerolled";
   if (status === "refunded" || status === "refund") return "refunded";
   if (
     (status === "completed" || status === "complete" || status === "drawn" || status === "settled") &&
-    data?.winningTicketNumber != null &&
-    Number.isFinite(data.winningTicketNumber)
+    hasTicket
   ) {
     return "reveal";
   }

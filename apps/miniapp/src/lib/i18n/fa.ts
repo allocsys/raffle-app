@@ -142,6 +142,8 @@ const strings: Strings = {
     refundedBody: "بلیت کافی فروخته نشد، پس این قرعه‌کشی لغو شد و مبلغ همه بلیت‌ها به‌طور کامل برگشت. برنده‌ای برای نمایش وجود ندارد.",
     replayReveal: "پخش دوباره",
     youWon: "شما برنده شدید!",
+    partialSale: "همه بلیت‌ها فروخته نشد، بنابراین برنده فقط از بین بلیت‌های فروخته‌شده انتخاب شد.",
+    ticketsSold: "بلیت‌های فروخته‌شده",
   },
   wallet: {
     balance: "موجودی",
@@ -475,6 +477,7 @@ const strings: Strings = {
     drawIn: "تا قرعه‌کشی",
     statusOpen: "در انتظار قرعه‌کشی",
     statusWon: "برنده",
+    statusDrawn: "قرعه‌کشی شد",
     statusLost: "برنده نشد",
     statusRefunded: "بازپرداخت شد",
     statusPending: "در انتظار",

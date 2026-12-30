@@ -42,3 +42,9 @@ describe("winner masking", () => {
     expect(maskedWinnerLabel({}, "A player")).toBe("A player");
   });
 });
+
+describe("rerolled draws with a winner", () => {
+  it("reveals them", () => {
+    expect(mapDrawState({ status: "rerolled", winningTicketNumber: 3 })).toBe("reveal");
+  });
+});

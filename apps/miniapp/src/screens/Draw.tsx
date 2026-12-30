@@ -6,26 +6,17 @@
 // executed by the queue consumer) there is no designed UI, so it shows a plain status line rather
 // than fabricating a reveal that hasn't happened.
 //
-// `rerolled` is handled differently: Outcome.tsx's reroll variant is the CANONICAL screen for a
-// rerolled item (it carries the odds-narrowing context -- original vs. new odds -- which matters
-// more for a reroll than a bare winning-ticket reveal, and a refunded item never even gets a
-// `draws` row to hang a Draw-screen reveal off in the first place). So instead of rendering its
-// own status line for `rerolled`, this screen calls `onRerolled` once and lets the caller (see
-// App.tsx) redirect to Outcome -- this keeps a single source of truth for "what happened to this
-// item" rather than two screens telling different halves of the same story.
+// `rerolled` (not every ticket sold) has a winner too, so it gets the same reveal, plus a line
+// saying the winner was drawn from the sold tickets only. Refunds live on Outcome.tsx.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLanguage, Ltr, Num } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
-import { getTelegramUser, haptic } from "@/lib/telegram";
+import { haptic } from "@/lib/telegram";
 import { mapDrawState, maskedWinnerLabel } from "@/lib/drawReveal";
 
 interface DrawProps {
   itemId: string;
   onBack?: () => void;
-  // Called once, as soon as a `rerolled` status is fetched, so the caller can redirect to
-  // Outcome.tsx (the canonical screen for that status -- see file header comment). Not called for
-  // `pending`/`completed`/`error`/`notFound`, which this screen still renders itself.
-  onRerolled?: (itemId: string) => void;
   // Real trigger -- only offered when the CURRENT Telegram user is the winner (see isMyWin below).
   // Caller (see App.tsx) routes to ShareCard's win variant with this item's real title. totalTickets
   // stands in for ShareCard's required oddsDenominator prop, which the win variant never actually
@@ -40,7 +31,8 @@ interface DrawData {
   itemTitle: string;
   totalTickets: number;
   winningTicketNumber: number | null;
-  winnerUserId: string | null;
+  isWinner?: boolean;
+  ticketsSold?: number;
   winnerUsername: string | null;
   winnerFirstName: string | null;
   seed?: string;
@@ -49,7 +41,7 @@ interface DrawData {
   transcript?: Record<string, unknown>;
 }
 
-export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
+export function Draw({ itemId, onBack, onShareWin }: DrawProps) {
   const { strings } = useLanguage();
   const [data, setData] = useState<DrawData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -73,17 +65,13 @@ export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
       }
       if (!res.ok) throw new Error(`draw fetch failed: ${res.status}`);
       const json = (await res.json()) as DrawData;
-      if (mapDrawState(json) === "rerolled" && onRerolled) {
-        onRerolled(itemId);
-        return;
-      }
       setData(json);
     } catch {
       if (initial) setError(true);
     } finally {
       if (initial) setLoading(false);
     }
-  }, [itemId, onRerolled]);
+  }, [itemId]);
 
   useEffect(() => {
     void load(true);
@@ -130,7 +118,7 @@ export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
   }
   if (state !== "reveal") {
     // drawing (pending/drawing/sold_out early draw): spinner, no fake winner.
-    // rerolled without an onRerolled caller also lands here as a safe default.
+    // rerolled without a persisted ticket also lands here as a safe default.
     const soldOut = data.status === "sold_out";
     return (
       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, padding: "48px 0" }} role="status">
@@ -147,10 +135,8 @@ export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
     );
   }
 
-  // Confirmed via telegram.ts: winner_user_id comes back as a string from postgres.js (bigint), so
-  // the current Telegram user's numeric id needs String()-ing before comparing.
-  const telegramUser = getTelegramUser();
-  const isMyWin = data.winnerUserId != null && telegramUser != null && String(telegramUser.id) === data.winnerUserId;
+  const isMyWin = data.isWinner === true;
+  const partialSale = data.status === "rerolled";
 
   return (
     <div key={replayKey} className="draw-reveal fold-in" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, padding: "24px 0" }}>
@@ -176,6 +162,12 @@ export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
         {isMyWin ? strings.draw.youWon : <><Ltr>{maskedWinnerLabel(data, strings.draw.anonymousWinner)}</Ltr> {strings.draw.wonSuffix}</>}
       </p>
 
+      {partialSale && (
+        <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: 0, textAlign: "center", lineHeight: 1.5 }}>
+          {strings.draw.partialSale}
+        </p>
+      )}
+
       <div
         style={{
           width: "100%",
@@ -195,6 +187,9 @@ export function Draw({ itemId, onBack, onRerolled, onShareWin }: DrawProps) {
           label={strings.draw.totalTickets}
           value={<Num>{data.totalTickets}</Num>}
         />
+        {partialSale && data.ticketsSold != null && (
+          <FactRow label={strings.draw.ticketsSold} value={<Num>{data.ticketsSold}</Num>} />
+        )}
         {data.seed && (
           <FactRow
             label={strings.draw.drawSeed}

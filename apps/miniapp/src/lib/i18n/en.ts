@@ -135,6 +135,8 @@ const strings: Strings = {
     refundedBody: "Too few tickets sold, so this draw was cancelled and every ticket was refunded in full. There is no winner to reveal.",
     replayReveal: "Replay reveal",
     youWon: "You won!",
+    partialSale: "Not every ticket sold, so the winner was drawn from the sold tickets only.",
+    ticketsSold: "Tickets sold",
   },
   wallet: {
     balance: "Balance",
@@ -468,6 +470,7 @@ const strings: Strings = {
     drawIn: "Draw in",
     statusOpen: "In the draw",
     statusWon: "Won",
+    statusDrawn: "Drawn",
     statusLost: "Not drawn",
     statusRefunded: "Refunded",
     statusPending: "Pending",

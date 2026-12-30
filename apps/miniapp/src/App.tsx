@@ -421,7 +421,6 @@ function AppInner() {
           <Draw
             itemId={route.itemId}
             onBack={() => setRoute({ screen: "tabs" })}
-            onRerolled={(itemId) => setRoute({ screen: "outcome", itemId })}
             onShareWin={(data) =>
               setRoute({ screen: "share", variant: "win", itemTitle: data.itemTitle, oddsDenominator: data.totalTickets })
             }

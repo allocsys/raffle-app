@@ -15,6 +15,7 @@ interface DrawWithContextRow {
   item_title: string;
   total_tickets: number;
   tickets_sold: number;
+  is_winner: boolean;
   winner_username: string | null;
   winner_first_name: string | null;
 }
@@ -28,6 +29,7 @@ drawRoute.get("/:itemId/draw", requireAuth("read"), async (c) => {
   const [draw] = await sql<DrawWithContextRow[]>`
     select d.status, d.winning_ticket_number, d.seed, d.seed_hash, d.transcript,
       i.title as item_title, i.ticket_count as total_tickets, i.tickets_sold,
+      coalesce(d.winner_user_id = ${c.var.telegramUser.id}, false) as is_winner,
       u.username as winner_username, u.first_name as winner_first_name
     from draws d
     join items i on i.id = d.item_id
@@ -42,6 +44,7 @@ drawRoute.get("/:itemId/draw", requireAuth("read"), async (c) => {
     totalTickets: draw.total_tickets,
     ticketsSold: draw.tickets_sold,
     winningTicketNumber: draw.winning_ticket_number,
+    isWinner: draw.is_winner,
     winnerUsername: draw.winner_username,
     winnerFirstName: draw.winner_first_name,
     seed: resolved ? draw.seed : undefined,
