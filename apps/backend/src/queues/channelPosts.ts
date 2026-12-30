@@ -436,7 +436,8 @@ export async function enqueueChannelPostEvent(
   }
 }
 
-/** Live campaigns that may need live/ending_soon/sold_out posts (limit 100). */
+/** Live campaigns that may need live/ending_soon/sold_out posts. 100 per
+ *  scan, in random order so already-posted ones can't starve the rest. */
 export async function scanChannelPostCandidates(
   tx: ChannelPostSql,
   now: Date = new Date(),
@@ -461,7 +462,7 @@ export async function scanChannelPostCandidates(
         or (select metadata->>'enabled' from notifications
             where type = 'platform_channel_posts'
             order by created_at desc, id desc limit 1) = 'true')
-    order by i.ends_at asc limit 100`;
+    order by random() limit 100`;
   return rows.map((row) => {
     const events: ChannelPostEvent[] = ["live"];
     const remaining = new Date(row.ends_at).getTime() - now.getTime();
