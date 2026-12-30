@@ -10,7 +10,7 @@ import { parseSchemaBody } from "@/lib/schema";
 import { actorAdminId, auditActor, writeAdminAudit } from "@/lib/audit";
 import { invalidateSettingsDisplayCache } from "@/lib/displayCache";
 import { sponsorEconomicsFromSettings } from "@/lib/campaigns";
-import { referralSettingsFromRow } from "@/lib/economics";
+import { bundleSettingsFromRow, type BundleSettings } from "@/lib/economics";
 import type { SponsorEconomicsSettings } from "@/lib/sponsor";
 import {
   parsePaymentConfigUpdate,
@@ -69,27 +69,9 @@ function toSettingsResponse(row: PlatformSettingsRow & { updated_by_username: st
         : Number(row.default_ticket_price_usd),
     defaultMarginPct: Number(row.default_margin_pct) * FRACTION_TO_PERCENT,
     starsToUsdRate: Number(row.stars_to_usd_rate),
-    referralBonusUsd: Number(row.referral_bonus_usd),
     minDepositUsd: Number(row.min_deposit_usd),
     minDepositToman: Number(row.min_deposit_toman),
-    referralTiers: (() => {
-      const e = referralSettingsFromRow(row as unknown as Record<string, unknown>);
-      return {
-        bronzeMinActiveBuyers: e.bronzeMinActiveBuyers,
-        silverMinActiveBuyers: e.silverMinActiveBuyers,
-        goldMinActiveBuyers: e.goldMinActiveBuyers,
-        bronzeBps: e.bronzeBps,
-        silverBps: e.silverBps,
-        goldBps: e.goldBps,
-      };
-    })(),
-    bundleDiscounts: (() => {
-      const e = referralSettingsFromRow(row as unknown as Record<string, unknown>);
-      return {
-        bundle5DiscountBps: e.bundle5DiscountBps,
-        bundle10DiscountBps: e.bundle10DiscountBps,
-      };
-    })(),
+    bundleDiscounts: bundleSettingsFromRow(row as unknown as Record<string, unknown>),
     sponsorEconomics: sponsorEconomicsFromSettings(row),
     ...toPaymentConfigResponse(paymentConfigFromRow(row)),
     usdRateAuto: row.usd_rate_auto,
@@ -117,11 +99,6 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
     starsToUsdRate: { type: "number", error: "invalid_stars_rate" },
     minDepositUsd: { type: "number", nullable: true, error: "invalid_min_deposit" },
     minDepositToman: { type: "number", nullable: true, error: "invalid_min_deposit_toman" },
-    referralBonusUsd: {
-      type: "number",
-      nullable: true,
-      error: "invalid_referral_bonus",
-    },
     paymentInstructions: {
       type: "object",
       error: "invalid_payment_instructions",
@@ -143,7 +120,6 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
     },
     termsUrl: { type: "string", nullable: true, error: "invalid_terms_url" },
     sponsorEconomics: { type: "object", error: "invalid_sponsor_economics" },
-    referralTiers: { type: "object", error: "invalid_referral_tiers" },
     bundleDiscounts: { type: "object", error: "invalid_bundle_discounts" },
   });
   if (!parsedBody.ok) return c.json({ error: parsedBody.error, field: parsedBody.field }, 400);
@@ -158,10 +134,6 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
   const starsToUsdRate = num(body.starsToUsdRate);
   // Optional for backward compatibility with the existing admin UI payload;
   // absent/null keeps the stored value (coalesce in the UPDATE below).
-  const referralBonusUsd =
-    body.referralBonusUsd === undefined || body.referralBonusUsd === null
-      ? null
-      : num(body.referralBonusUsd);
 
   if (!Number.isFinite(usdToTomanRate) || usdToTomanRate <= 0 || usdToTomanRate > 100_000_000) {
     return c.json(
@@ -199,18 +171,6 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
       {
         error: "invalid_stars_rate",
         message: "Stars-to-USD rate must be between 0 and 1.",
-      },
-      400,
-    );
-  }
-  if (
-    referralBonusUsd !== null &&
-    (!Number.isFinite(referralBonusUsd) || referralBonusUsd < 0 || referralBonusUsd > 1000)
-  ) {
-    return c.json(
-      {
-        error: "invalid_referral_bonus",
-        message: "Referral bonus must be between $0 and $1,000.",
       },
       400,
     );
@@ -286,43 +246,27 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
     if (!parsed.ok) return c.json({ error: "invalid_sponsor_economics" }, 400);
     sponsorEconomics = parsed.value;
   }
-  // E5/E6 settings: partial objects, future purchases only (credits snapshot bps).
-  let e5e6Update: ReturnType<typeof referralSettingsFromRow> | null = null;
-  if (body.referralTiers !== undefined || body.bundleDiscounts !== undefined) {
+  // Bundle discounts: partial object, future purchases only.
+  let bundleUpdate: BundleSettings | null = null;
+  if (body.bundleDiscounts !== undefined) {
     const current = await loadSettingsWithUpdaterName(sql);
     if (!current) return c.json({ error: "settings_not_seeded" }, 500);
-    const cur = referralSettingsFromRow(current as unknown as Record<string, unknown>);
     const merged = {
-      ...cur,
-      ...((body.referralTiers as object) ?? {}),
-      ...((body.bundleDiscounts as object) ?? {}),
-    } as typeof cur;
-    const ints = Object.values(merged).every((v) => Number.isInteger(v));
-    const valid =
-      ints &&
-      merged.bronzeMinActiveBuyers >= 1 &&
-      merged.silverMinActiveBuyers > merged.bronzeMinActiveBuyers &&
-      merged.goldMinActiveBuyers > merged.silverMinActiveBuyers &&
-      merged.goldMinActiveBuyers <= 100000 &&
-      [merged.bronzeBps, merged.silverBps, merged.goldBps].every((v) => v >= 0 && v <= 2000) &&
-      merged.bronzeBps <= merged.silverBps &&
-      merged.silverBps <= merged.goldBps &&
-      [merged.bundle5DiscountBps, merged.bundle10DiscountBps].every((v) => v >= 0 && v <= 5000);
-    if (!valid) return c.json({ error: "invalid_referral_tiers" }, 400);
-    e5e6Update = merged;
+      ...bundleSettingsFromRow(current as unknown as Record<string, unknown>),
+      ...(body.bundleDiscounts as object),
+    } as BundleSettings;
+    const valid = [merged.bundle5DiscountBps, merged.bundle10DiscountBps].every(
+      (v) => Number.isInteger(v) && v >= 0 && v <= 5000,
+    );
+    if (!valid) return c.json({ error: "invalid_bundle_discounts" }, 400);
+    bundleUpdate = merged;
   }
   await sql.begin(async (tx) => {
-    if (e5e6Update)
+    if (bundleUpdate)
       await tx`
       update platform_settings set
-        referral_tier_bronze_min = ${e5e6Update.bronzeMinActiveBuyers},
-        referral_tier_silver_min = ${e5e6Update.silverMinActiveBuyers},
-        referral_tier_gold_min = ${e5e6Update.goldMinActiveBuyers},
-        referral_tier_bronze_bps = ${e5e6Update.bronzeBps},
-        referral_tier_silver_bps = ${e5e6Update.silverBps},
-        referral_tier_gold_bps = ${e5e6Update.goldBps},
-        bundle5_discount_bps = ${e5e6Update.bundle5DiscountBps},
-        bundle10_discount_bps = ${e5e6Update.bundle10DiscountBps}
+        bundle5_discount_bps = ${bundleUpdate.bundle5DiscountBps},
+        bundle10_discount_bps = ${bundleUpdate.bundle10DiscountBps}
       where id = true`;
     await tx`
       update platform_settings
@@ -332,7 +276,6 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
           default_ticket_price_usd = ${defaultTicketPriceUsd},
           default_margin_pct = ${defaultMarginPct / FRACTION_TO_PERCENT},
           stars_to_usd_rate = ${starsToUsdRate},
-          referral_bonus_usd = coalesce(${referralBonusUsd}, referral_bonus_usd),
           min_deposit_usd = coalesce(${minDepositUsd}, min_deposit_usd),
           min_deposit_toman = coalesce(${minDepositToman}, min_deposit_toman),
           payment_instructions = coalesce(${paymentConfig ? tx.json(JSON.parse(JSON.stringify(paymentConfig.paymentInstructions))) : null}::jsonb, payment_instructions),
@@ -355,10 +298,9 @@ adminSettingsRoute.put("/", requireAdminAuth(), async (c) => {
         defaultTicketPriceUsd,
         defaultMarginPct,
         starsToUsdRate,
-        referralBonusUsd,
         minDepositUsd,
         minDepositToman,
-        e5e6Update,
+        bundleUpdate,
         paymentConfigChanged,
       },
     });
@@ -416,44 +358,7 @@ adminSettingsRoute.put("/payment-config", requireAdminAuth(), async (c) => {
   const parsed = parsePaymentConfigUpdate(body, paymentConfigFromRow(current));
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   const config = parsed.value;
-  // E5/E6 settings: partial objects, future purchases only (credits snapshot bps).
-  let e5e6Update: ReturnType<typeof referralSettingsFromRow> | null = null;
-  if (body.referralTiers !== undefined || body.bundleDiscounts !== undefined) {
-    const current = await loadSettingsWithUpdaterName(sql);
-    if (!current) return c.json({ error: "settings_not_seeded" }, 500);
-    const cur = referralSettingsFromRow(current as unknown as Record<string, unknown>);
-    const merged = {
-      ...cur,
-      ...((body.referralTiers as object) ?? {}),
-      ...((body.bundleDiscounts as object) ?? {}),
-    } as typeof cur;
-    const ints = Object.values(merged).every((v) => Number.isInteger(v));
-    const valid =
-      ints &&
-      merged.bronzeMinActiveBuyers >= 1 &&
-      merged.silverMinActiveBuyers > merged.bronzeMinActiveBuyers &&
-      merged.goldMinActiveBuyers > merged.silverMinActiveBuyers &&
-      merged.goldMinActiveBuyers <= 100000 &&
-      [merged.bronzeBps, merged.silverBps, merged.goldBps].every((v) => v >= 0 && v <= 2000) &&
-      merged.bronzeBps <= merged.silverBps &&
-      merged.silverBps <= merged.goldBps &&
-      [merged.bundle5DiscountBps, merged.bundle10DiscountBps].every((v) => v >= 0 && v <= 5000);
-    if (!valid) return c.json({ error: "invalid_referral_tiers" }, 400);
-    e5e6Update = merged;
-  }
   await sql.begin(async (tx) => {
-    if (e5e6Update)
-      await tx`
-      update platform_settings set
-        referral_tier_bronze_min = ${e5e6Update.bronzeMinActiveBuyers},
-        referral_tier_silver_min = ${e5e6Update.silverMinActiveBuyers},
-        referral_tier_gold_min = ${e5e6Update.goldMinActiveBuyers},
-        referral_tier_bronze_bps = ${e5e6Update.bronzeBps},
-        referral_tier_silver_bps = ${e5e6Update.silverBps},
-        referral_tier_gold_bps = ${e5e6Update.goldBps},
-        bundle5_discount_bps = ${e5e6Update.bundle5DiscountBps},
-        bundle10_discount_bps = ${e5e6Update.bundle10DiscountBps}
-      where id = true`;
     await tx`
       update platform_settings
       set payment_instructions = ${tx.json(JSON.parse(JSON.stringify(config.paymentInstructions)))},

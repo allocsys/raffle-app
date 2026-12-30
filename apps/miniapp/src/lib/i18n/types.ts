@@ -463,6 +463,7 @@ export interface Strings {
     styleWord: string;
   };
   myTickets: {
+    loadMore: string;
     title: string;
     subtitle: string;
     emptyHeadline: string;

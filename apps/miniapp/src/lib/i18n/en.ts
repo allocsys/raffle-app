@@ -458,6 +458,7 @@ const strings: Strings = {
     styleWord: "Card style",
   },
   myTickets: {
+    loadMore: "Load more",
     title: "My tickets",
     subtitle: "Every raffle you have entered",
     emptyHeadline: "No tickets yet",

@@ -25,7 +25,6 @@ platformRateRoute.get("/", requireAuth("read"), async (c) => {
   let body: {
     usdToTomanRate: number;
     starsToUsdRate: number;
-    referralBonusUsd: number;
     minDepositUsd: number;
     minDepositToman: number;
   };
@@ -35,18 +34,16 @@ platformRateRoute.get("/", requireAuth("read"), async (c) => {
         {
           usd_to_toman_rate: string;
           stars_to_usd_rate: string;
-          referral_bonus_usd: string;
           min_deposit_usd: string;
           min_deposit_toman: number;
         }[]
       >`
-        select usd_to_toman_rate, stars_to_usd_rate, referral_bonus_usd, min_deposit_usd, min_deposit_toman from platform_settings where id = true
+        select usd_to_toman_rate, stars_to_usd_rate, min_deposit_usd, min_deposit_toman from platform_settings where id = true
       `;
       if (!row) throw new Error("settings_not_seeded");
       return {
         usdToTomanRate: Number(row.usd_to_toman_rate),
         starsToUsdRate: Number(row.stars_to_usd_rate),
-        referralBonusUsd: Number(row.referral_bonus_usd),
         minDepositUsd: Number(row.min_deposit_usd),
         minDepositToman: Number(row.min_deposit_toman),
       };

@@ -228,8 +228,8 @@ function AppInner() {
 
   useEffect(() => {
     const feedIds = new Set(rawItems.map((i) => i.id));
-    const extraIds = new Set(watchlistExtraItems.map((i) => i.id));
-    const missing = [...watchlistedIds].filter((id) => !feedIds.has(id) && !extraIds.has(id));
+    // Re-fetched whenever the feed refreshes, so saved items do not go stale.
+    const missing = [...watchlistedIds].filter((id) => !feedIds.has(id));
     if (missing.length === 0) return;
     let cancelled = false;
     Promise.allSettled(
@@ -246,15 +246,15 @@ function AppInner() {
         .map((r) => r.value);
       if (fetched.length > 0) {
         setWatchlistExtraItems((prev) => {
-          const known = new Set(prev.map((i) => i.id));
-          return [...prev, ...fetched.filter((i) => !known.has(i.id))];
+          const fresh = new Set(fetched.map((i) => i.id));
+          return [...prev.filter((i) => !fresh.has(i.id)), ...fetched];
         });
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [rawItems, watchlistedIds, watchlistExtraItems]);
+  }, [rawItems, watchlistedIds]);
 
   // Memoized so React.memo(ItemCard) rows only re-render when data changes.
   const items: Item[] = useMemo(

@@ -58,7 +58,7 @@ export const CLEANUP_SECTIONS: Record<string, Section> = {
   users: {
     label: "Users",
     description: "Telegram users, referrals and preferences",
-    tables: ["users", "referrals", "notification_preferences"],
+    tables: ["users", "referrals", "referral_free_tickets", "notification_preferences"],
     requires: ["money", "listings", "sponsors", "kyc", "notifications"],
   },
 };

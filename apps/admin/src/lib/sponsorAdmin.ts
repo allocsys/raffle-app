@@ -617,6 +617,8 @@ export function resolveCampaignQuote(campaign: Campaign): CampaignQuote | null {
     campaign.ticketCount !== undefined &&
     campaign.thresholdTickets !== undefined &&
     campaign.escrowAmountUsd !== undefined;
+  // Never guess a ticket price: without one there is nothing to derive from.
+  if (!hasServerQuote && !campaign.ticketPriceUsd) return null;
   return {
     ...local,
     ticketCount: campaign.ticketCount ?? local.ticketCount,

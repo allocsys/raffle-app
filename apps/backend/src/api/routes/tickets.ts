@@ -9,7 +9,7 @@ import { parseSchemaBody } from "@/lib/schema";
 import {
   bundleDiscountBps,
   bundlePriceUsd,
-  referralSettingsFromRow,
+  bundleSettingsFromRow,
   roundUsd,
 } from "@/lib/economics";
 import { syncFreeTickets } from "@/lib/referralRewards";
@@ -157,7 +157,7 @@ ticketsRoute.post(
         const [settingsRow] = await tx<
           Record<string, unknown>[]
         >`select * from platform_settings where id = true`;
-        const e5e6 = referralSettingsFromRow(settingsRow ?? {});
+        const e5e6 = bundleSettingsFromRow(settingsRow ?? {});
         const discountBps = bundle ? bundleDiscountBps(quantity, e5e6) : 0;
         const totalCostUsd = useFreeTicket
           ? 0

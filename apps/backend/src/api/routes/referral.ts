@@ -28,15 +28,11 @@ referralRoute.get("/", requireAuth("read"), async (c) => {
         referred: string;
         earned: string;
         active_referred: string;
-        bonuses_awarded: string;
-        pending_bonuses: string;
         rank: string | null;
       }[]
     >`
       with mine as (
         select count(*) as referred,
-               count(*) filter (where r.bonus_awarded_at is not null) as bonuses_awarded,
-               count(*) filter (where r.bonus_awarded_at is null) as pending_bonuses,
                count(*) filter (where exists (
                  select 1 from wallet_transactions wt where wt.user_id = r.referred_id
                    and wt.type in ('topup_crypto','topup_stars','topup_irr','topup_manual')
@@ -52,8 +48,7 @@ referralRoute.get("/", requireAuth("read"), async (c) => {
           having count(*) > (select referred from mine)
         ) ahead
       )
-      select mine.referred, mine.active_referred, mine.bonuses_awarded,
-             mine.pending_bonuses, earned.earned, ranked.rank
+      select mine.referred, mine.active_referred, earned.earned, ranked.rank
       from mine, earned, ranked
     `,
     sql<
@@ -91,8 +86,6 @@ referralRoute.get("/", requireAuth("read"), async (c) => {
     referredCount: Number(stats?.referred ?? 0),
     earnedUsd: Number(stats?.earned ?? 0),
     activeReferredCount: Number(stats?.active_referred ?? 0),
-    bonusesAwardedCount: Number(stats?.bonuses_awarded ?? 0),
-    pendingBonusCount: Number(stats?.pending_bonuses ?? 0),
     conversionRate:
       Number(stats?.referred ?? 0) > 0
         ? Math.round((Number(stats?.active_referred ?? 0) / Number(stats?.referred ?? 1)) * 10000) /
@@ -137,7 +130,7 @@ referralRoute.post("/attribute", requireAuth("write"), async (c) => {
 
 /**
  * GET /api/referral/leaderboard?limit=&cursor=
- * Ranked by referredCount desc, then earnedUsd desc. Display names only — never
+ * Ranked by referredCount desc, then active buyers desc. Display names only — never
  * Telegram IDs or usernames. `isMe` marks the caller's own row.
  * { leaderboard: [{ rank, displayName, referredCount, activeReferredCount,
  *                   earnedUsd, isMe }], nextCursor }
@@ -197,26 +190,26 @@ referralRoute.get("/leaderboard", requireAuth("read"), async (c) => {
       group by u.telegram_id, u.referral_code, u.first_name
     ), ranked as (
       select telegram_id, referral_code, first_name, referred_count, active_count, active_buyers,
-             earned_usd, rank() over (order by referred_count desc, earned_usd desc) as rank from agg
+             earned_usd, rank() over (order by referred_count desc, active_buyers desc) as rank from agg
     )
     select telegram_id, referral_code, first_name, referred_count, active_count, active_buyers, earned_usd, rank
     from ranked
     ${
       k
         ? sql`where referred_count < ${String(k[0])}::bigint
-            or (referred_count = ${String(k[0])}::bigint and earned_usd < ${String(k[1])}::numeric)
-            or (referred_count = ${String(k[0])}::bigint and earned_usd = ${String(k[1])}::numeric
+            or (referred_count = ${String(k[0])}::bigint and active_buyers < ${String(k[1])}::numeric)
+            or (referred_count = ${String(k[0])}::bigint and active_buyers = ${String(k[1])}::numeric
                 and referral_code > ${k[2] as string})`
         : sql``
     }
-    order by referred_count desc, earned_usd desc, referral_code asc
+    order by referred_count desc, active_buyers desc, referral_code asc
     limit ${page.limit + 1}
   `,
   );
   // Exact bigint/numeric text keys (legacy numeric cursors still parse).
   const { page: pageRows, nextCursor } = pageResult(rows, page.limit, (r) => [
     String(r.referred_count),
-    String(r.earned_usd),
+    String(r.active_buyers),
     r.referral_code,
   ]);
   return c.json({

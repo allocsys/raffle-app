@@ -43,6 +43,9 @@ interface ItemDetailProps {
   onOpenSponsor?: (username: string, summary: ItemSponsor) => void;
 }
 
+/** Server cap per purchase (tickets route). */
+const MAX_TICKETS_PER_PURCHASE = 1000;
+
 export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onBack, onPurchased, onViewDraw, onViewOutcome, onOpenSponsor }: ItemDetailProps) {
   const { strings, dir, language } = useLanguage();
   const usdToTomanRate = usePlatformRate();
@@ -242,7 +245,7 @@ export function ItemDetail({ itemId, watchlisted = false, onToggleWatchlist, onB
   const remaining = Math.max(0, item.ticketsTotal - item.ticketsSold);
   const affordable =
     balanceUsd != null && item.priceUsd > 0 ? Math.floor(balanceUsd / item.priceUsd) : remaining;
-  const maxQty = Math.max(1, Math.min(remaining, affordable));
+  const maxQty = Math.max(1, Math.min(remaining, affordable, MAX_TICKETS_PER_PURCHASE));
   const effectiveQty = Math.min(qty, maxQty);
   // Keep the stored quantity (used by handleBuy) inside the cap after refreshes.
   if (qty !== effectiveQty && purchasable) {

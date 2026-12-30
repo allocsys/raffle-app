@@ -118,7 +118,6 @@ export const ERROR_CODES = [
   "invalid_rate",
   "invalid_reason",
   "invalid_receipt_url",
-  "invalid_referral_bonus",
   "invalid_referral_code",
   "invalid_rial_request",
   "invalid_sort",
