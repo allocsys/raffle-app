@@ -121,7 +121,7 @@ describe("Campaigns queue", () => {
     ).toHaveTextContent("2 pending");
     expect(screen.getByLabelText("Approve Campaign 1")).toBeInTheDocument();
     expect(screen.getByLabelText("Confirm escrow for Campaign 2")).toBeInTheDocument();
-    expect(screen.getByLabelText("Reject Campaign 2")).toBeInTheDocument();
+    expect(screen.getByLabelText("Reject receipt for Campaign 2")).toBeInTheDocument();
     expect(screen.getByLabelText("Awaiting escrow, 1 campaign")).toBeInTheDocument();
   });
 
@@ -137,7 +137,8 @@ describe("Campaigns queue", () => {
     );
     expect(await screen.findByText(/Waiting for the sponsor to pay/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Confirm escrow for Campaign 2")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Reject Campaign 2")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Reject receipt for Campaign 2")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Reject Campaign 2")).not.toBeInTheDocument();
   });
 
   it("first-load failure is an error state with retry, not an empty queue", async () => {

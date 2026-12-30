@@ -140,13 +140,16 @@ describe("campaign normalizer", () => {
 });
 
 describe("action bodies follow existing admin patterns", () => {
-  it("approve {note}, reject {reason}, ban toggle {banned, reason?}", () => {
+  it("approve {note}, reject {reason}, ban {reason}, unban {}", () => {
     expect(sponsorActionBody("approve", " ok ")).toEqual({ note: "ok" });
     expect(sponsorActionBody("approve")).toEqual({ note: undefined });
     expect(sponsorActionBody("reject", "not a channel admin")).toEqual({ reason: "not a channel admin" });
-    expect(sponsorActionBody("ban", "spam")).toEqual({ banned: true, reason: "spam" });
-    expect(sponsorActionBody("ban")).toEqual({ banned: true });
-    expect(sponsorActionBody("unban")).toEqual({ banned: false });
+    expect(sponsorActionBody("ban", "spam")).toEqual({ reason: "spam" });
+    expect(sponsorActionBody("ban")).toEqual({ reason: undefined });
+    expect(sponsorActionBody("unban")).toEqual({});
+    expect(campaignActionBody("reject-escrow", "fake")).toEqual({ reason: "fake" });
+    expect(campaignActionBody("void", "fraud")).toEqual({ reason: "fraud" });
+    expect(campaignActionBody("release-share")).toEqual({});
     expect(campaignActionBody("approve", "go")).toEqual({ note: "go" });
     expect(campaignActionBody("reject", "prize unclear")).toEqual({ reason: "prize unclear" });
     expect(campaignActionBody("confirm-escrow")).toEqual({ note: undefined });

@@ -126,7 +126,8 @@ export function Sponsors() {
           body: "The applicant will see the reason you enter. They can apply again later.",
           confirmLabel: "Reject",
           danger: true,
-          inputLabel: "Rejection reason (shown to the applicant, optional)",
+          inputLabel: "Rejection reason (shown to the applicant)",
+          inputRequired: true,
           inputPlaceholder: "e.g. Couldn't verify channel ownership",
         };
       case "ban":
@@ -135,7 +136,8 @@ export function Sponsors() {
           body: "They will be blocked from requesting new campaigns. Any live campaign and its escrow stay protected — handle those separately.",
           confirmLabel: "Ban sponsor",
           danger: true,
-          inputLabel: "Reason (optional)",
+          inputLabel: "Reason",
+          inputRequired: true,
           inputPlaceholder: "Shown in audit activity",
         };
       case "unban":

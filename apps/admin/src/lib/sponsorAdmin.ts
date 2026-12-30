@@ -12,9 +12,8 @@
 //   GET  /api/admin/sponsors   -> { sponsors: [...] } (or bare array)
 //   POST /api/admin/sponsors/:id/approve  body { note? }
 //   POST /api/admin/sponsors/:id/reject   body { reason? }
-//   POST /api/admin/sponsors/:id/ban      body { banned: boolean, reason? }
-//        (toggle, following the existing user-ban pattern in management.ts,
-//         so unban = POST .../ban { banned: false })
+//   POST /api/admin/sponsors/:id/ban      body { reason }
+//   POST /api/admin/sponsors/:id/unban    body {}
 //   GET  /api/admin/campaigns  -> { campaigns: [...] } (or bare array)
 //   POST /api/admin/campaigns/:id/approve         body { note? }
 //   POST /api/admin/campaigns/:id/reject          body { reason? }
@@ -215,8 +214,7 @@ export function filterSponsors(
 
 export type SponsorAction = "approve" | "reject" | "ban" | "unban";
 
-/** Body per existing admin patterns: approve {note}, reject {reason},
- *  ban/unban toggle {banned, reason?} (management.ts setUserBanned). */
+/** approve {note}, reject/ban {reason}, unban {}. The backend rejects unknown fields. */
 export function sponsorActionBody(action: SponsorAction, note?: string): Record<string, unknown> {
   const text = note?.trim() || undefined;
   switch (action) {
@@ -225,9 +223,9 @@ export function sponsorActionBody(action: SponsorAction, note?: string): Record<
     case "reject":
       return { reason: text };
     case "ban":
-      return { banned: true, ...(text ? { reason: text } : {}) };
+      return { reason: text };
     case "unban":
-      return { banned: false };
+      return {};
   }
 }
 
@@ -241,6 +239,7 @@ export type CampaignStatus =
   | "cancelled"
   | "rejected"
   | "completed"
+  | "voided"
   | "unknown";
 
 export type EscrowStatus =
@@ -280,6 +279,8 @@ export interface Campaign {
   listingFeeUsd?: number;
   createdAt?: string;
   reviewNote?: string;
+  settlementStatus?: string;
+  endRequestedAt?: number;
 }
 
 const CAMPAIGN_STATUS_ALIASES: Record<string, CampaignStatus> = {
@@ -306,6 +307,9 @@ const CAMPAIGN_STATUS_ALIASES: Record<string, CampaignStatus> = {
   ended: "completed",
   refunded: "completed",
   finished: "completed",
+  settled: "completed",
+  expired: "cancelled",
+  voided: "voided",
 };
 
 export function normalizeCampaignStatus(raw: unknown): CampaignStatus {
@@ -422,6 +426,8 @@ export function normalizeCampaign(raw: unknown): Campaign | null {
     listingFeeUsd: num(pick(r, ["listingFeeUsd", "listing_fee_usd"]) ?? pick(quote, ["listingFeeUsd"])),
     createdAt: str(pick(r, ["createdAt", "created_at", "submittedAt"])),
     reviewNote: str(pick(r, ["reviewNote", "note", "rejectionReason", "reason"])),
+    settlementStatus: str(pick(r, ["settlementStatus"])),
+    endRequestedAt: num(pick(r, ["endRequestedAt"])),
   };
 }
 
@@ -439,6 +445,7 @@ export const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
   cancelled: "Cancelled",
   rejected: "Rejected",
   completed: "Completed",
+  voided: "Voided",
   unknown: "Unknown",
 };
 
@@ -453,6 +460,7 @@ export function campaignStatusPill(status: CampaignStatus): string {
       return "pill-violet";
     case "cancelled":
     case "rejected":
+    case "voided":
       return "pill-coral";
     default:
       return "pill-muted";
@@ -495,6 +503,7 @@ export function sortCampaigns(campaigns: Campaign[]): Campaign[] {
     completed: 5,
     cancelled: 6,
     rejected: 7,
+    voided: 8,
   };
   return [...campaigns].sort((a, b) => rank[a.status] - rank[b.status]);
 }
@@ -517,12 +526,22 @@ export function filterCampaigns(
   });
 }
 
-export type CampaignAction = "approve" | "reject" | "confirm-escrow";
+export type CampaignAction =
+  | "approve"
+  | "reject"
+  | "confirm-escrow"
+  | "reject-escrow"
+  | "end"
+  | "void"
+  | "release-share";
 
-/** Same body pattern as review queues: approve/confirm {note}, reject {reason}. */
+/** approve/confirm/end {note}, rejections and void {reason}, release-share {}. */
 export function campaignActionBody(action: CampaignAction, note?: string): Record<string, unknown> {
   const text = note?.trim() || undefined;
-  return action === "reject" ? { reason: text } : { note: text };
+  if (action === "release-share") return {};
+  return action === "reject" || action === "reject-escrow" || action === "void"
+    ? { reason: text }
+    : { note: text };
 }
 
 // --- Quote / economics model ------------------------------------------------
@@ -853,10 +872,9 @@ export function sponsorAction(
   action: SponsorAction,
   note?: string,
 ): Promise<Sponsor | null> {
-  const endpoint = action === "ban" || action === "unban" ? "ban" : action;
   return postAction(
     token,
-    `/api/admin/sponsors/${encodeURIComponent(id)}/${endpoint}`,
+    `/api/admin/sponsors/${encodeURIComponent(id)}/${action}`,
     sponsorActionBody(action, note),
     (data) => normalizeSponsor(asRecord(data).sponsor ?? data),
     `Couldn't ${action} this sponsor.`,
@@ -869,11 +887,13 @@ export function campaignAction(
   action: CampaignAction,
   note?: string,
 ): Promise<Campaign | null> {
+  const path =
+    action === "confirm-escrow" ? "escrow/confirm" : action === "reject-escrow" ? "escrow/reject" : action;
   return postAction(
     token,
-    `/api/admin/campaigns/${encodeURIComponent(id)}/${action === "confirm-escrow" ? "escrow/confirm" : action}`,
+    `/api/admin/campaigns/${encodeURIComponent(id)}/${path}`,
     campaignActionBody(action, note),
     (data) => normalizeCampaign(asRecord(data).campaign ?? data),
-    action === "confirm-escrow" ? "Couldn't confirm escrow." : `Couldn't ${action} this campaign.`,
+    "Couldn't update this campaign.",
   );
 }
