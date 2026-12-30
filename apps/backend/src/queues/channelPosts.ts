@@ -76,6 +76,7 @@ export interface ShouldPostInput {
   campaignStatus: string;
   itemStatus: string | null;
   endsAt: Date | string | null;
+  startsAt?: Date | string | null;
   now?: Date;
   ticketsSold: number;
   ticketCount: number;
@@ -97,8 +98,12 @@ export function shouldPostEvent(input: ShouldPostInput): ShouldPostResult {
     if (!botAdminVerified(input.sponsor)) return no("bot_not_admin");
   }
   switch (input.event) {
-    case "live":
-      return input.campaignStatus === "live" ? ok : no("campaign_not_live");
+    case "live": {
+      if (input.campaignStatus !== "live") return no("campaign_not_live");
+      // Scheduled start: the reconciler scan posts once buying opens.
+      const starts = input.startsAt ? new Date(input.startsAt).getTime() : 0;
+      return starts > (input.now ?? new Date()).getTime() ? no("not_started") : ok;
+    }
     case "ending_soon": {
       if (input.campaignStatus !== "live" || input.itemStatus !== "open")
         return no("campaign_not_live");
@@ -323,6 +328,7 @@ interface ChannelPostContext {
   ticket_count: number | null;
   tickets_sold: number | null;
   ends_at: Date | null;
+  starts_at: Date | null;
   winner_first_name: string | null;
   winner_username: string | null;
   winner_present: boolean;
@@ -333,7 +339,7 @@ async function loadContext(tx: ChannelPostSql, campaignId: string) {
       c.prize_value_usd, c.sponsor_id, s.user_id as sponsor_user_id,
       s.status as sponsor_status, s.reverify_required, s.bot_verified_at,
       s.channel_id, s.channel_username, i.id as item_id, i.status as item_status,
-      i.ticket_price_usd, i.ticket_count, i.tickets_sold, i.ends_at,
+      i.ticket_price_usd, i.ticket_count, i.tickets_sold, i.ends_at, i.starts_at,
       u.first_name as winner_first_name, u.username as winner_username,
       (d.winner_user_id is not null) as winner_present
     from campaigns c
@@ -373,6 +379,7 @@ export async function enqueueChannelPostEvent(
         campaignStatus: ctx.campaign_status,
         itemStatus: ctx.item_status,
         endsAt: ctx.ends_at,
+        startsAt: ctx.starts_at,
         ticketsSold: ctx.tickets_sold ?? 0,
         ticketCount: ctx.ticket_count ?? 0,
         winnerPresent: ctx.winner_present,
