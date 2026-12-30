@@ -27,6 +27,7 @@ import type { Listing } from "@/lib/listings";
 import { fetchListings, pauseListing, resumeListing, endListing, deleteListing, cloneListing, setListingFeatured } from "@/lib/itemsApi";
 import { fetchStats, type PlatformStats } from "@/lib/reviewsApi";
 import { hubPendingCounts, pendingTotal } from "@/lib/charts";
+import { IdempotencyAttempt } from "@/lib/management";
 import { ConfirmDialog, ToastProvider, useToast } from "@/components/feedback";
 
 // Mirrors apps/miniapp/src/App.tsx's lightweight state-based Route type — no react-router in
@@ -60,6 +61,11 @@ function AppInner() {
   const [deleteTarget, setDeleteTarget] = useState<Listing | null>(null);
   const [pauseTarget, setPauseTarget] = useState<Listing | null>(null);
   const [cloneTarget, setCloneTarget] = useState<Listing | null>(null);
+  const [cloneBusy, setCloneBusy] = useState(false);
+  // Ref, not state: blocks a second tap before React re-renders.
+  const cloneInFlight = useRef(false);
+  // One key per source listing until a clone succeeds, so a retry after a timeout replays.
+  const cloneAttempts = useRef(new Map<string, IdempotencyAttempt>());
   const [endTarget, setEndTarget] = useState<Listing | null>(null);
   // Stats live here so the nav pending badge and Overview share one fetch;
   // refreshed on tab change (e.g. after clearing review queues).
@@ -201,15 +207,23 @@ function AppInner() {
   }
 
   async function confirmCloneListing() {
-    if (!token || !cloneTarget) return;
+    if (!token || !cloneTarget || cloneInFlight.current) return;
+    cloneInFlight.current = true;
+    setCloneBusy(true);
+    const attempt = cloneAttempts.current.get(cloneTarget.id) ?? new IdempotencyAttempt();
+    cloneAttempts.current.set(cloneTarget.id, attempt);
     try {
-      const created = await cloneListing(token, cloneTarget.id);
-      setListings((prev) => [created, ...prev]);
+      const created = await cloneListing(token, cloneTarget.id, attempt.current());
+      attempt.invalidate();
+      setListings((prev) => [created, ...prev.filter((l) => l.id !== created.id)]);
       toast("success", `Cloned as "${created.title}".`);
       setCloneTarget(null);
     } catch (err) {
       toast("error", err instanceof Error ? err.message : "Couldn't clone listing.");
       setCloneTarget(null);
+    } finally {
+      cloneInFlight.current = false;
+      setCloneBusy(false);
     }
   }
 
@@ -387,6 +401,7 @@ function AppInner() {
             body: `Creates a fresh copy of "${cloneTarget.title}" with the same economics, 0 tickets sold and a new draw seed. The original is untouched.`,
             confirmLabel: "Clone listing",
           }}
+          busy={cloneBusy}
           onCancel={() => setCloneTarget(null)}
           onConfirm={() => void confirmCloneListing()}
         />
