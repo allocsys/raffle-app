@@ -312,7 +312,7 @@ const strings: Strings = {
     addMoney: "Add money",
     takeOut: "Take out",
     confirmIdentity: "Confirm your identity",
-    inviteFriends: "Invite friends, earn money",
+    inviteFriends: "Invite friends, get free tickets",
     spendingLimits: "Spending limits",
     ticketsWord: "Tickets",
     depositWord: "Adding",
@@ -334,7 +334,7 @@ const strings: Strings = {
     card3Title: "Fair draw, paid to wallet",
     card3Body: "Sold out or deadline reached: a verifiable draw picks the winner. Too few tickets sold? You're refunded. More tickets mean better odds.",
     card4Title: "Add money your way",
-    card4Body: "Add money with toman, TON, Stars or a manual transfer. Tickets start from $1. Minimum withdrawal is $10, and bonus credit can't be withdrawn.",
+    card4Body: "Add money with toman, TON, Stars or a manual transfer. Each ticket is 100,000 toman. Minimum withdrawal is $10, and bonus credit can't be withdrawn.",
     back: "Back",
     langTitle: "Choose your language",
     langBody: "You can change it any time in Profile.",
@@ -703,14 +703,14 @@ export const en: LanguagePack = {
   },
   posts: {
     short: (c) =>
-      [`🎟 ${c.title}${c.prize ? ` — ${c.prize} prize` : ""}`, `$1 tickets, prize held in escrow: ${c.link}`].join("\n"),
+      [`🎟 ${c.title}${c.prize ? ` — ${c.prize} prize` : ""}`, `100,000-toman tickets, prize held in escrow: ${c.link}`].join("\n"),
     prize: (c) =>
       [
         `🎟 New raffle: ${c.title}`,
         c.prize
           ? `Prize: ${c.prize} — the prize money is already held in escrow by the platform.`
           : "The prize money is already held in escrow by the platform.",
-        "Tickets are $1 and the winner is picked in a verifiable draw.",
+        "Tickets are 100,000 toman and the winner is picked in a verifiable draw.",
         `Enter here: ${c.link}`,
       ].join("\n"),
     deadline: (c) => {
@@ -725,7 +725,7 @@ export const en: LanguagePack = {
       ];
       if (c.prize) lines.push(`The ${c.prize} prize is already held in escrow by the platform.`);
       if (c.ticketsLeft != null && c.ticketsLeft > 0) lines.push(`Only ${c.ticketsLeft} tickets left.`);
-      lines.push(`Grab your $1 ticket now: ${c.link}`);
+      lines.push(`Grab your ticket now: ${c.link}`);
       return lines.join("\n");
     },
   },
