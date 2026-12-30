@@ -58,7 +58,7 @@ describe("Profile redesign", () => {
     expect(await screen.findByText(/\$25\.50/)).toBeInTheDocument();
     expect(await screen.findByText("Approved sponsor")).toBeInTheDocument();
     expect(await screen.findByText(/invited/)).toBeInTheDocument();
-    expect(await screen.findByText("Verified")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Confirm your identity")).not.toBeInTheDocument());
     expect(screen.getByText(/Member since/)).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("View wallet"));
     expect(onOpenWallet).toHaveBeenCalled();
@@ -72,8 +72,33 @@ describe("Profile redesign", () => {
       </LanguageProvider>,
     );
     fireEvent.click(screen.getByText("فارسی"));
-    expect(await screen.findByText("برای کانال‌ها")).toBeInTheDocument();
-    expect(screen.getByText("اعلان‌ها")).toBeInTheDocument();
+    expect(await screen.findByText("کانال تلگرام دارم")).toBeInTheDocument();
+    expect(screen.getByText("پیام‌های ما")).toBeInTheDocument();
+  });
+
+  it("money buttons and the limits sheet", async () => {
+    const puts = mockFetch();
+    const onAddMoney = vi.fn();
+    const onTakeOut = vi.fn();
+    render(
+      <LanguageProvider>
+        <Settings onAddMoney={onAddMoney} onTakeOut={onTakeOut} />
+      </LanguageProvider>,
+    );
+    fireEvent.click(screen.getByText("Add money"));
+    fireEvent.click(screen.getByText("Take out"));
+    expect(onAddMoney).toHaveBeenCalled();
+    expect(onTakeOut).toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Spending limits"));
+    const quick = await screen.findAllByRole("button", { name: "$5" });
+    fireEvent.click(quick[1]!);
+    fireEvent.click(screen.getByText("Save"));
+    await waitFor(() =>
+      expect(puts.find((p) => p.url.endsWith("/api/me/limits"))?.body).toEqual({
+        dailyDepositLimitUsd: null,
+        dailyTicketSpendLimitUsd: 5,
+      }),
+    );
   });
 
   it("notification toggles load and PUT partial updates", async () => {
@@ -83,7 +108,7 @@ describe("Profile redesign", () => {
         <Settings />
       </LanguageProvider>,
     );
-    fireEvent.click(screen.getByText("Notifications"));
+    fireEvent.click(screen.getByText("Messages from us"));
     const marketing = await screen.findByRole("switch", { name: "Offers & news" });
     expect(marketing).toHaveAttribute("aria-checked", "false");
     fireEvent.click(marketing);

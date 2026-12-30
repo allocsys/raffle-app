@@ -68,6 +68,7 @@ export function App() {
 function AppInner() {
   const usdToTomanRate = usePlatformRate();
   const [activeTab, setActiveTab] = useState<TabKey>("feed");
+  const [walletSheet, setWalletSheet] = useState<"topup" | "withdraw">();
   const [route, setRoute] = useState<Route>({ screen: "tabs" });
   const [bonusDetails, setBonusDetails] = useState<{ topUpUsd: number; bonusUsd: number } | null>(null);
   // Onboarding tutorial: "first" = first-open run, "replay" = from Profile.
@@ -368,6 +369,8 @@ function AppInner() {
             onTopUp={() => setRoute({ screen: "topup", methodId: "manual" })}
             onSelectMethod={(methodId) => setRoute({ screen: "topup", methodId })}
             onStarsComplete={handleTopUpComplete}
+            initialSheet={walletSheet}
+            onInitialSheetUsed={() => setWalletSheet(undefined)}
           />
         );
       case "profile":
@@ -378,6 +381,8 @@ function AppInner() {
             onOpenSponsor={() => setRoute({ screen: "sponsor" })}
             onReplayTutorial={() => setOnboardingMode("replay")}
             onOpenWallet={() => setActiveTab("wallet")}
+            onAddMoney={() => { setWalletSheet("topup"); setActiveTab("wallet"); }}
+            onTakeOut={() => { setWalletSheet("withdraw"); setActiveTab("wallet"); }}
           />
         );
     }
