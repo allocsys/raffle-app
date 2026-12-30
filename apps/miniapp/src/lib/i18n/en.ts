@@ -376,7 +376,7 @@ const strings: Strings = {
     submitting: "Submitting...",
     submittedTitle: "Submitted for review",
     submittedBody: "An admin will check your receipt and credit your wallet if it matches. This can take a while.",
-    invalidAmount: "Minimum deposit is $1.",
+    invalidAmount: "Minimum deposit is ${min}.",
     receiptRequired: "Enter the receipt or transaction reference.",
     submitFailed: "Couldn't submit. Check your connection and try again.",
     paymentInstructionsTitle: "Payment instructions",

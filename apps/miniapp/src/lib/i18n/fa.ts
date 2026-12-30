@@ -383,7 +383,7 @@ const strings: Strings = {
     submitting: "در حال ارسال...",
     submittedTitle: "برای بررسی ارسال شد",
     submittedBody: "مدیر رسید شما را بررسی می‌کند و در صورت تطابق، کیف پول شما شارژ می‌شود. این کار ممکن است کمی طول بکشد.",
-    invalidAmount: "حداقل واریز ۱ دلار است.",
+    invalidAmount: "حداقل واریز {min} دلار است.",
     receiptRequired: "شماره رسید یا تراکنش را وارد کنید.",
     submitFailed: "ارسال انجام نشد. اتصال خود را بررسی و دوباره امتحان کنید.",
     paymentInstructionsTitle: "راهنمای پرداخت",

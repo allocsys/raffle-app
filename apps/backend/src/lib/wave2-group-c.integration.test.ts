@@ -87,6 +87,27 @@ suite("wave2 group C (Postgres integration)", () => {
     expect(ok.json.amountStars).toBe(100);
   });
 
+  it("deposit minimum follows platform_settings.min_deposit_usd", async () => {
+    const headers = await sessionHeaders(base, env);
+    const quote = () =>
+      request(env, "/api/wallet/topup/stars/quote", jsonInit({ amountStars: 100 }, headers)); // $1.30
+    await sql`update platform_settings set min_deposit_usd = 5 where id = true`;
+    try {
+      const rejected = await quote();
+      expect(rejected.status).toBe(400);
+      expect(rejected.json.error).toBe("deposit_below_minimum");
+      const manual = await request(
+        env,
+        "/api/wallet/topup",
+        jsonInit({ method: "bank_transfer", amountUsd: 4, receiptReference: tag }, headers),
+      );
+      expect(manual.json.error).toBe("deposit_below_minimum");
+    } finally {
+      await sql`update platform_settings set min_deposit_usd = 1 where id = true`;
+    }
+    expect((await quote()).status).toBe(200);
+  });
+
   it("watchlist add/get round-trip; non-UUID is 400", async () => {
     const headers = await sessionHeaders(base, env);
     const itemId = await seedItem();

@@ -30,7 +30,7 @@ import { useLanguage, Num } from "@/lib/i18n";
 import { limitExceededMessage } from "@/lib/limitMessage";
 import { apiFetch } from "@/lib/api";
 import { haptic, openExternalLink } from "@/lib/telegram";
-import { usePlatformRate } from "@/lib/platformRate";
+import { usePlatformRate, useMinDepositUsd } from "@/lib/platformRate";
 import {
   instructionForMethod,
   normalizeTopUps,
@@ -38,7 +38,7 @@ import {
   type TopUpPayload,
 } from "@/lib/contracts";
 import { usePaymentConfig } from "@/lib/paymentConfig";
-import { formatGrouped, parseAmountInput, quoteUsdForToman, minDepositToman, MIN_DEPOSIT_USD, tomanToRial } from "@/lib/wallet";
+import { formatGrouped, parseAmountInput, quoteUsdForToman, minDepositToman, tomanToRial } from "@/lib/wallet";
 import { AmountSlider } from "@/components/AmountSlider";
 
 export type TopUpMethodId = "manual";
@@ -112,6 +112,8 @@ export function ManualTopUpForm({
   doneLabel?: string;
 }) {
   const { strings, language } = useLanguage();
+  const minUsd = useMinDepositUsd();
+  const minUsdMessage = strings.topup.invalidAmount.replace("{min}", String(minUsd));
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState<ManualMethod>("bank_transfer");
   const [receiptReference, setReceiptReference] = useState("");
@@ -127,8 +129,8 @@ export function ManualTopUpForm({
 
   async function handleSubmit() {
     const amountUsd = Number(amount);
-    if (!Number.isFinite(amountUsd) || amountUsd < MIN_DEPOSIT_USD) {
-      setError(strings.topup.invalidAmount);
+    if (!Number.isFinite(amountUsd) || amountUsd < minUsd) {
+      setError(minUsdMessage);
       return;
     }
     if (!receiptReference.trim()) {
@@ -148,10 +150,16 @@ export function ManualTopUpForm({
         },
       });
       if (!res.ok) {
-        const limit = parseLimitExceeded(res.status, await res.json().catch(() => null));
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        const limit = parseLimitExceeded(res.status, body);
         if (limit) {
           setState("error");
           setError(limitExceededMessage(limit, strings, language));
+          return;
+        }
+        if (body?.error === "deposit_below_minimum") {
+          setState("error");
+          setError(minUsdMessage);
           return;
         }
         throw new Error(`HTTP ${res.status}`);
@@ -210,8 +218,8 @@ export function ManualTopUpForm({
         <AmountSlider
           ariaLabel={strings.topup.amountUsdLabel}
           value={Number(amount)}
-          min={MIN_DEPOSIT_USD}
-          max={100}
+          min={minUsd}
+          max={Math.max(100, minUsd * 10)}
           step={1}
           format={(n) => `$${n}`}
           onChange={(n) => setAmount(String(n))}
@@ -219,7 +227,7 @@ export function ManualTopUpForm({
         <input
           id="manual-topup-amount"
           type="number"
-          min="1"
+          min={minUsd}
           step="0.01"
           inputMode="decimal"
           value={amount}
@@ -325,7 +333,7 @@ export function RialTopUpForm({
   const [quotedUsdAtSubmit, setQuotedUsdAtSubmit] = useState<number | null>(null);
 
   const amountToman = Math.floor(parseAmountInput(amountTomanRaw));
-  const minToman = minDepositToman(usdToTomanRate);
+  const minToman = minDepositToman(usdToTomanRate, useMinDepositUsd());
   const minTomanMessage = strings.wallet.invalidRialAmount.replace("{min}", formatGrouped(minToman, language));
   const amountValid = Number.isFinite(amountToman) && amountToman >= minToman;
   const liveQuoteUsd = amountValid ? quoteUsdForToman(amountToman, usdToTomanRate) : NaN;
@@ -530,6 +538,8 @@ interface TonInvoice {
 /** TON top-up: the backend returns an address + comment and credits on-chain. */
 export function TonTopUpForm({ onSubmitted }: { onSubmitted?: () => void }) {
   const { strings, language } = useLanguage();
+  const minUsd = useMinDepositUsd();
+  const minUsdMessage = strings.topup.invalidAmount.replace("{min}", String(minUsd));
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -537,8 +547,8 @@ export function TonTopUpForm({ onSubmitted }: { onSubmitted?: () => void }) {
 
   async function handleSubmit() {
     const amountUsd = Number(amount);
-    if (!Number.isFinite(amountUsd) || amountUsd < MIN_DEPOSIT_USD) {
-      setError(strings.topup.invalidAmount);
+    if (!Number.isFinite(amountUsd) || amountUsd < minUsd) {
+      setError(minUsdMessage);
       return;
     }
     setError(null);
@@ -552,7 +562,11 @@ export function TonTopUpForm({ onSubmitted }: { onSubmitted?: () => void }) {
       if (!res.ok) {
         const limit = parseLimitExceeded(res.status, data);
         setError(
-          limit ? limitExceededMessage(limit, strings, language) : strings.wallet.tonUnavailable,
+          limit
+            ? limitExceededMessage(limit, strings, language)
+            : (data as { error?: string } | null)?.error === "deposit_below_minimum"
+              ? minUsdMessage
+              : strings.wallet.tonUnavailable,
         );
         return;
       }
@@ -621,7 +635,7 @@ export function TonTopUpForm({ onSubmitted }: { onSubmitted?: () => void }) {
         <span style={fieldLabel}>{strings.topup.amountUsdLabel}</span>
         <input
           type="number"
-          min="1"
+          min={minUsd}
           step="0.01"
           inputMode="decimal"
           value={amount}

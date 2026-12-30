@@ -194,6 +194,7 @@ export interface PlatformSettingsRow {
   default_margin_pct: string;
   stars_to_usd_rate: string;
   referral_bonus_usd: string;
+  min_deposit_usd: string;
   /** Migration 0022 E5/E6. */
   referral_tier_bronze_min: number;
   referral_tier_silver_min: number;

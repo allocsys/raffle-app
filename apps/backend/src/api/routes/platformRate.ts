@@ -22,19 +22,25 @@ export const platformRateRoute = new Hono<AppEnv>();
 // submission/request, exactly as before.
 platformRateRoute.get("/", requireAuth("read"), async (c) => {
   const sql = db(c);
-  let body: { usdToTomanRate: number; starsToUsdRate: number; referralBonusUsd: number };
+  let body: { usdToTomanRate: number; starsToUsdRate: number; referralBonusUsd: number; minDepositUsd: number };
   try {
     body = await sharedTtlCache.getOrLoad(RATE_CACHE_KEY, RATE_CACHE_TTL_MS, async () => {
       const [row] = await sql<
-        { usd_to_toman_rate: string; stars_to_usd_rate: string; referral_bonus_usd: string }[]
+        {
+          usd_to_toman_rate: string;
+          stars_to_usd_rate: string;
+          referral_bonus_usd: string;
+          min_deposit_usd: string;
+        }[]
       >`
-        select usd_to_toman_rate, stars_to_usd_rate, referral_bonus_usd from platform_settings where id = true
+        select usd_to_toman_rate, stars_to_usd_rate, referral_bonus_usd, min_deposit_usd from platform_settings where id = true
       `;
       if (!row) throw new Error("settings_not_seeded");
       return {
         usdToTomanRate: Number(row.usd_to_toman_rate),
         starsToUsdRate: Number(row.stars_to_usd_rate),
         referralBonusUsd: Number(row.referral_bonus_usd),
+        minDepositUsd: Number(row.min_deposit_usd),
       };
     });
   } catch (err) {

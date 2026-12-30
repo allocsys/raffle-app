@@ -166,6 +166,7 @@ export const ERROR_CODES = [
   "payload_too_large",
   "quoted_amount_too_small",
   "deposit_below_minimum",
+  "invalid_min_deposit",
   "rate_limited",
   "reference_required",
   "referrer_not_found",

@@ -49,7 +49,7 @@ import {
   type StarsQuote,
   type TopUpPayload,
 } from "@/lib/contracts";
-import { usePlatformRate, useStarsToUsdRate, useTonEnabled } from "@/lib/platformRate";
+import { usePlatformRate, useStarsToUsdRate, useMinDepositUsd, useTonEnabled } from "@/lib/platformRate";
 import {
   formatGrouped,
   isRialEntry,
@@ -168,7 +168,7 @@ let walletCache: {
 export function Wallet({ onStarsComplete }: WalletProps) {
   const { strings, dir, language } = useLanguage();
   const usdToTomanRate = usePlatformRate();
-  const starsMin = minDepositStars(useStarsToUsdRate());
+  const starsMin = minDepositStars(useStarsToUsdRate(), useMinDepositUsd());
   const starsText = (text: string) => text.replace("{min}", formatGrouped(starsMin, language));
   const tonEnabled = useTonEnabled();
   const [balanceUsd, setBalanceUsd] = useState(walletCache?.balanceUsd ?? 0);

@@ -149,16 +149,16 @@ export function validateWithdrawal(input: {
 }
 
 export const STARS_MIN = 1;
-export const MIN_DEPOSIT_USD = 1;
+export const DEFAULT_MIN_DEPOSIT_USD = 1;
 
-/** $1 in toman, rounded up to 10,000 so small rate moves don't fail the server check. */
-export function minDepositToman(usdToTomanRate: number): number {
-  return Math.ceil((MIN_DEPOSIT_USD * usdToTomanRate) / 10_000) * 10_000;
+/** The USD minimum in toman, rounded up to 10,000 so small rate moves don't fail the server check. */
+export function minDepositToman(usdToTomanRate: number, minUsd = DEFAULT_MIN_DEPOSIT_USD): number {
+  return Math.ceil((minUsd * usdToTomanRate) / 10_000) * 10_000;
 }
 
-/** Fewest Stars worth $1. */
-export function minDepositStars(starsToUsdRate: number): number {
-  return Math.max(STARS_MIN, Math.ceil(MIN_DEPOSIT_USD / starsToUsdRate - 1e-9));
+/** Fewest Stars worth the USD minimum. */
+export function minDepositStars(starsToUsdRate: number, minUsd = DEFAULT_MIN_DEPOSIT_USD): number {
+  return Math.max(STARS_MIN, Math.ceil(minUsd / starsToUsdRate - 1e-9));
 }
 export const STARS_MAX = 100_000;
 
